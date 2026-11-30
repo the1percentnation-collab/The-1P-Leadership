@@ -249,7 +249,7 @@ async function renderBetaProgress() {
         rv ? `${'★'.repeat(Number(rv.rating) || 0)} ${rv.status}` : null
       ].filter(Boolean);
       return `<div><strong>${escapeHtml(titles.get(sl) || sl)}</strong> · ${escapeHtml(bits.join(' · '))}</div>`;
-    }).join('') + `<a href="/beta-admin.html?view=progress" style="color:var(--red);">Open beta progress →</a>`;
+    }).join('') + `<a href="/beta-admin?view=progress" style="color:var(--red);">Open beta progress →</a>`;
   } catch (e) {
     host.innerHTML = '';
   }
@@ -515,7 +515,7 @@ function renderSideDeals() {
   }
   host.innerHTML = state.deals.map((o) => {
     const status = o.status === 'won' ? 'Won' : (o.status === 'lost' ? 'Lost' : dealStageLabel(o.stageId));
-    return `<a class="crm-mini-row" href="/opportunities.html" style="text-decoration:none;">
+    return `<a class="crm-mini-row" href="/opportunities" style="text-decoration:none;">
       <div class="crm-mini-main ct-trunc">
         <div class="crm-mini-title" title="${escapeHtml(o.title)}">${escapeHtml(o.title)}</div>
         <div class="crm-mini-sub">${escapeHtml(status)}${o.expectedCloseAt ? ' · close ' + fmtDate(o.expectedCloseAt) : ''}</div>
@@ -1296,7 +1296,7 @@ async function openSequenceModal() {
           <div class="crm-mini-sub">${(s.steps || []).length} step${(s.steps || []).length === 1 ? '' : 's'}</div>
         </div>
         <button class="crm-chip" data-seq-enroll="${escapeHtml(s.id)}">Enroll</button>
-      </div>`).join('') || '<div class="crm-subpanel-empty">No other active sequences. <a href="/sequences.html" style="color:var(--red);">Build one</a>.</div>'}
+      </div>`).join('') || '<div class="crm-subpanel-empty">No other active sequences. <a href="/sequences" style="color:var(--red);">Build one</a>.</div>'}
     <div id="seqm-err" class="auth-error" style="display:none;margin-top:8px;"></div>
     <div class="crm-modal-actions"><button type="button" class="btn btn-ghost" id="seqm-close">Close</button></div>`);
   $('seqm-close').addEventListener('click', closeModal);

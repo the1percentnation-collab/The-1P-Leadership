@@ -69,8 +69,8 @@ function render() {
         Imports match on email, so an updated list tops up what is already here.
       </div>
       <div class="crm-save-row" style="margin-top:16px;">
-        <a class="btn btn-ghost" href="/crm-import.html?companyId=${encodeURIComponent(state.companyId)}">Import contacts from CSV</a>
-        <a class="btn btn-ghost" href="/crm.html">Export from Contacts</a>
+        <a class="btn btn-ghost" href="/crm-import?companyId=${encodeURIComponent(state.companyId)}">Import contacts from CSV</a>
+        <a class="btn btn-ghost" href="/crm">Export from Contacts</a>
       </div>
     </div>
 

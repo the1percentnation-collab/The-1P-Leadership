@@ -206,8 +206,8 @@ function cardHtml(state, firstVisit) {
       <ul class="hub-setup-list">${items}</ul>
 
       <div class="hub-setup-actions">
-        <a class="btn btn-primary" href="/profile.html">Complete my profile →</a>
-        <a class="btn btn-ghost" href="/courses.html">Browse courses</a>
+        <a class="btn btn-primary" href="/profile">Complete my profile →</a>
+        <a class="btn btn-ghost" href="/courses">Browse courses</a>
       </div>
     </div>`;
 }

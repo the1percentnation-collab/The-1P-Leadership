@@ -74,7 +74,9 @@
         say("You're on the list. Welcome to the Nation.", 'ok');
         nlEmail.value = '';
       } catch (err) {
-        say((err && err.message) || 'We could not sign you up just now. Email the1percentnation@gmail.com and we will add you.', 'error');
+        var em = String((err && err.message) || '').trim();
+        var shown = /^functions\/(invalid-argument|resource-exhausted|failed-precondition)$/.test(String((err && err.code) || '')) && em && !/^internal$/i.test(em);
+        say(shown ? em : 'We could not sign you up just now. Email the1percentnation@gmail.com and we will add you.', 'error');
       } finally {
         nlBtn.disabled = false;
       }

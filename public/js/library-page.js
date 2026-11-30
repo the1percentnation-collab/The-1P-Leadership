@@ -149,7 +149,7 @@ async function renderLibrary() {
       <div class="lib-empty">
         <h2>Your shelf is empty, for now</h2>
         Books and audiobooks you own live here, ready on any device. They come with the courses and bundles you enroll in, or on their own below.
-        <div style="margin-top:22px;"><a class="btn btn-primary" href="/bundle.html">See The Complete I Can't Experience →</a></div>
+        <div style="margin-top:22px;"><a class="btn btn-primary" href="/bundle">See The Complete I Can't Experience →</a></div>
       </div>
       ${availableSection(available)}`;
     return;

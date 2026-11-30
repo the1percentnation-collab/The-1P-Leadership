@@ -123,7 +123,7 @@ async function openThread(convId) {
 
   host.innerHTML = `
     <div class="sms-thread-head">
-      <a href="/contact.html?id=${encodeURIComponent(convId)}" class="sms-thread-name">${escapeHtml(contactName(convId, conv && conv.contactPhone))}</a>
+      <a href="/contact?id=${encodeURIComponent(convId)}" class="sms-thread-name">${escapeHtml(contactName(convId, conv && conv.contactPhone))}</a>
       <span class="crm-mini-sub">${escapeHtml((conv && conv.contactPhone) || '')}</span>
       <span style="flex:1;"></span>
       <button class="crm-quick-btn" id="sms-call" ${state.contacts[convId] ? '' : 'disabled'} title="Call this contact">&#9742; Call</button>

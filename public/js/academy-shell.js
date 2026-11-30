@@ -147,7 +147,7 @@ function group(label, items, current) {
 function sidebarHtml({ current, role }) {
   const staff = privilegedNav(role);
   return `
-    <a class="ak-brand" href="/dashboard.html" aria-label="The One Percent Academy">
+    <a class="ak-brand" href="/dashboard" aria-label="The One Percent Academy">
       <img class="ak-brand-mark" src="/assets/academy-logo.png" alt="">
       <span class="ak-brand-text">
         <span class="ak-brand-1">The One Percent</span>

@@ -291,7 +291,7 @@ async function renderCertTab(root, course) {
         Your A.L.I.G.N. Practitioner License is valid through
         ${esc(status.certification.licenseExpiresAt ? new Date(status.certification.licenseExpiresAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : '')}.
       </p>
-      <a href="/certificate.html?course=${CLC_SLUG}" style="color:#fff;background:#1e6b2f;border-radius:8px;padding:8px 14px;font-size:13px;text-decoration:none;">View your certificate →</a>
+      <a href="/certificate?course=${CLC_SLUG}" style="color:#fff;background:#1e6b2f;border-radius:8px;padding:8px 14px;font-size:13px;text-decoration:none;">View your certificate →</a>
     </div>` : '';
 
   slot.innerHTML = `

@@ -920,7 +920,7 @@ function renderLeaderboard() {
 
   const rowsHtml = rows.length
     ? rows.slice(0, 10).map((r, i) => `
-        <a class="c-leader-row" href="/profile.html?uid=${encodeURIComponent(r.uid)}">
+        <a class="c-leader-row" href="/profile?uid=${encodeURIComponent(r.uid)}">
           <span class="c-leader-rank">${i + 1}</span>
           ${avatarHtml({ avatarUrl: r.avatarUrl, displayName: r.displayName }, 28)}
           <span class="c-leader-name">${escapeHtml(r.displayName || 'Unknown')}</span>
@@ -1024,7 +1024,7 @@ function renderGroupInfoCard() {
   const channelCount = state.channels.length;
 
   const avatarsHtml = memberRows.map((m) => `
-    <a class="c-group-card-avatar" href="/profile.html?uid=${encodeURIComponent(m.uid)}"
+    <a class="c-group-card-avatar" href="/profile?uid=${encodeURIComponent(m.uid)}"
        title="${escapeHtml(m.displayName || '')}">
       ${avatarHtml({ avatarUrl: m.avatarUrl, displayName: m.displayName }, 30)}
     </a>
@@ -1605,7 +1605,7 @@ function postCardHtml(p) {
   return `
     <article class="c-post ${p.pinned ? 'is-pinned' : ''}" id="post-${p.id}" data-post="${p.id}">
       <header class="c-post-head">
-        <a class="c-post-author" href="/profile.html?uid=${encodeURIComponent(p.authorUid)}">
+        <a class="c-post-author" href="/profile?uid=${encodeURIComponent(p.authorUid)}">
           ${avatarHtml({ authorAvatar: p.authorAvatar, authorName: p.authorName }, 40)}
           <div class="c-post-who">
             <div class="c-post-name">${escapeHtml(p.authorName || 'Unknown')} ${roleBadgeHtml(p.authorRole)} ${levelBadgeHtml(p.authorUid)}</div>
@@ -1791,7 +1791,7 @@ function commentHtml(c, p) {
       ${avatarHtml({ authorAvatar: c.authorAvatar, authorName: c.authorName }, 30)}
       <div class="c-comment-body">
         <div class="c-comment-head">
-          <a class="c-comment-name" href="/profile.html?uid=${encodeURIComponent(c.authorUid)}">${escapeHtml(c.authorName || 'Unknown')}</a>
+          <a class="c-comment-name" href="/profile?uid=${encodeURIComponent(c.authorUid)}">${escapeHtml(c.authorName || 'Unknown')}</a>
           <span class="c-comment-time">${fmtRelative(c.createdAt)}</span>
           ${del}
         </div>

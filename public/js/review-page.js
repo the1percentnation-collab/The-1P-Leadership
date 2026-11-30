@@ -39,7 +39,7 @@ function thanksHtml(title, rating) {
     <div class="rv-links">
       <a href="${courseUrl()}">See the course page →</a>
       ${amazon && rating >= 4 ? `<a href="${amazon}" target="_blank" rel="noopener">Loved the book too? Leave it an Amazon review →</a>` : ''}
-      <a href="/dashboard.html" style="color:var(--gray-light);">Back to the Academy</a>
+      <a href="/dashboard" style="color:var(--gray-light);">Back to the Academy</a>
     </div>`;
 }
 
@@ -124,7 +124,7 @@ async function boot() {
       <p class="cm-lead" style="margin-top:12px;">
         Reviews open once you finish every module. Finish the course, then come back and tell us how it landed.
       </p>
-      <div class="rv-links"><a href="/courses.html?course=${encodeURIComponent(slug)}">Back to the course →</a></div>`);
+      <div class="rv-links"><a href="/courses?course=${encodeURIComponent(slug)}">Back to the course →</a></div>`);
     return;
   }
 

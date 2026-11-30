@@ -680,7 +680,7 @@ function summaryTabHtml(mod) {
           </a>
         </div>
         <div style="margin-top:12px;">
-          <a href="/bundle.html"
+          <a href="/bundle"
             style="font-size:12px;color:#AAAAAA;text-decoration:underline;text-underline-offset:3px;">
             Know someone who needs this? Share the bundle →
           </a>

@@ -532,7 +532,7 @@ function renderDone() {
       ` : ''}
       <div class="crm-save-row" style="margin-top:20px;">
         <button class="btn btn-ghost" id="import-another">Import another file</button>
-        <a class="btn btn-primary" href="/crm.html">Go to Contacts</a>
+        <a class="btn btn-primary" href="/crm">Go to Contacts</a>
       </div>
     </div>
   `;

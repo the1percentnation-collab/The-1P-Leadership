@@ -1082,7 +1082,7 @@ export function renderTextWithMentions(text) {
     const safeUid = encodeURIComponent(p.uid);
     html = html.replace(
       ` MENTION_${i} `,
-      `<a class="c-mention" href="/profile.html?uid=${safeUid}">@${safeName}</a>`
+      `<a class="c-mention" href="/profile?uid=${safeUid}">@${safeName}</a>`
     );
   });
   return { html, mentionedUids };

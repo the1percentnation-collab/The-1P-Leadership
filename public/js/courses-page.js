@@ -110,7 +110,7 @@ function renderSidebar(activeSlug) {
   })).join('');
 
   list.innerHTML = entries + `
-    <a class="courses-sidebar-browse" href="/courses.html">
+    <a class="courses-sidebar-browse" href="/courses">
       <span>+ Browse all courses</span>
     </a>
   `;
@@ -204,7 +204,7 @@ function renderAvailableCourses() {
     statusBadge: c.status === 'beta'
       ? `<span class="course-badge is-beta">Beta</span>`
       : `<span class="course-badge is-live">Enrolled</span>`,
-    action: `<a class="course-card-btn" href="/courses.html?course=${encodeURIComponent(c.slug)}">Continue →</a>`
+    action: `<a class="course-card-btn" href="/courses?course=${encodeURIComponent(c.slug)}">Continue →</a>`
   })).join('');
   const mySection = enrolled.length ? `
     <div class="library-head">
@@ -376,8 +376,8 @@ function roadmapHtml(course, { modules, completedSet, currentId, certHref = null
       <header class="roadmap-hero">
         <div class="academy-badge-row"><span class="academy-badge"><img class="academy-badge-mark" src="/assets/academy-logo.png" alt="">Academy Course</span></div>
         <nav class="courses-crumbs roadmap-crumbs" aria-label="Breadcrumb">
-          <a href="/dashboard.html">The One Percent Academy</a>
-          <a href="/courses.html">Courses</a>
+          <a href="/dashboard">The One Percent Academy</a>
+          <a href="/courses">Courses</a>
           <span class="is-current" aria-current="page">${escapeHtml(course.short || course.title)}</span>
         </nav>
         <div class="academy-eyebrow">${escapeHtml(course.eyebrow || 'Course Roadmap')}</div>
@@ -400,7 +400,7 @@ function roadmapHtml(course, { modules, completedSet, currentId, certHref = null
         </div>
 
         <div class="roadmap-hero-cta">
-          <a class="btn ${isComplete && certHref ? 'btn-ghost' : 'btn-primary'}" href="/courses.html?course=${encodeURIComponent(course.slug)}&module=${nextId}">${escapeHtml(primaryCtaText)}</a>
+          <a class="btn ${isComplete && certHref ? 'btn-ghost' : 'btn-primary'}" href="/courses?course=${encodeURIComponent(course.slug)}&module=${nextId}">${escapeHtml(primaryCtaText)}</a>
           ${isComplete && certHref ? `<a class="btn btn-primary" href="${escapeHtml(certHref)}">Get your certificate →</a>` : ''}
         </div>
       </header>
@@ -443,8 +443,8 @@ async function renderRoadmap(course, { preview = false, commitment = null } = {}
         <header class="roadmap-hero">
           <div class="academy-badge-row"><span class="academy-badge"><img class="academy-badge-mark" src="/assets/academy-logo.png" alt="">Academy Course</span></div>
           <nav class="courses-crumbs roadmap-crumbs" aria-label="Breadcrumb">
-            <a href="/dashboard.html">The One Percent Academy</a>
-            <a href="/courses.html">Courses</a>
+            <a href="/dashboard">The One Percent Academy</a>
+            <a href="/courses">Courses</a>
             <span class="is-current" aria-current="page">${escapeHtml(course.short || course.title)}</span>
           </nav>
           <div class="academy-eyebrow">${escapeHtml(course.eyebrow || 'Course')}</div>
@@ -578,7 +578,7 @@ function renderCommitmentCard(slot, course, c, { total, done }) {
     <div class="cm-rc-stat"><span>Time left</span><strong class="${daysLeft < 0 ? 'is-behind' : ''}">${left}</strong></div>
     <div class="cm-rc-stat"><span>Progress</span><strong>${Math.round(actual * 100)}%</strong></div>
     <div class="cm-rc-stat"><span>Pace</span><strong class="${behind ? 'is-behind' : ''}">${pace}</strong></div>
-    <a class="cm-rc-edit" href="/commit.html?course=${encodeURIComponent(course.slug)}&edit=1">${daysLeft < 0 ? 'Reset deadline →' : 'Edit plan'}</a>`;
+    <a class="cm-rc-edit" href="/commit?course=${encodeURIComponent(course.slug)}&edit=1">${daysLeft < 0 ? 'Reset deadline →' : 'Edit plan'}</a>`;
   const hero = slot.querySelector('.roadmap-hero');
   if (hero) hero.after(card); else slot.firstElementChild ? slot.firstElementChild.prepend(card) : slot.prepend(card);
 }
@@ -609,8 +609,8 @@ function renderComingSoon(course) {
       <p>${escapeHtml(course.subtitle || '')}</p>
       <p class="course-soon-payment-note">Enrollment opens soon — secure checkout is being set up. Check back shortly to register.</p>
       <div class="course-soon-actions">
-        <a class="btn btn-primary" href="/course.html?course=${encodeURIComponent(course.slug)}">View course details →</a>
-        <a class="btn btn-ghost" href="/courses.html">← Back to Course Library</a>
+        <a class="btn btn-primary" href="/course?course=${encodeURIComponent(course.slug)}">View course details →</a>
+        <a class="btn btn-ghost" href="/courses">← Back to Course Library</a>
       </div>
     </div>
   `;
@@ -622,7 +622,7 @@ function renderPreviewBanner(course) {
   const main = $('courses-main');
   if (!main || $('owner-preview-banner')) return;
   const editLink = course.contentSource === 'firestore'
-    ? `<a href="/manage-courses.html?content=${encodeURIComponent(course.slug)}" target="_blank" rel="noopener" style="color:#fff; text-decoration:underline;">✎ Edit content</a>`
+    ? `<a href="/manage-courses?content=${encodeURIComponent(course.slug)}" target="_blank" rel="noopener" style="color:#fff; text-decoration:underline;">✎ Edit content</a>`
     : '';
   const banner = document.createElement('div');
   banner.id = 'owner-preview-banner';

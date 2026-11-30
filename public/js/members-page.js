@@ -20,7 +20,7 @@ function memberCardHtml(m) {
     : role === 'admin' ? `<span class="c-role-badge c-role-admin">Admin</span>` : '';
   const bio = m.bio ? escapeHtml(m.bio).slice(0, 120) : 'No bio yet.';
   return `
-    <a class="c-member-card" href="/profile.html?uid=${encodeURIComponent(m.uid)}">
+    <a class="c-member-card" href="/profile?uid=${encodeURIComponent(m.uid)}">
       ${avatarHtml(m, 56)}
       <div class="c-member-name">${escapeHtml(m.displayName || m.email || 'Member')} ${roleBadge}</div>
       <div class="c-member-bio">${bio}</div>

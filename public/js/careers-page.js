@@ -10,6 +10,7 @@
 // holds it to that.
 
 import { TEAMS, NOT_SURE, openRoles, roleByKey } from './careers-data.js';
+import { friendlyError } from './friendly-error.js';
 
 // Firebase is loaded on submit, not up front, so the postings render even
 // when the SDK is slow or blocked. Started early in the background so the
@@ -129,7 +130,7 @@ async function submit(e) {
     // Never show the confirmation on failure: it would promise a reply that
     // never comes.
     console.warn('[join] inquiry failed', err);
-    show((err && err.message) || 'We could not send that. Email anthonybrown@the1pnation.com and we will pick it up there.', true);
+    show(friendlyError(err, 'We could not send that. Email anthonybrown@the1pnation.com and we will pick it up there.'), true);
     btn.disabled = false;
     btn.textContent = label;
     return;

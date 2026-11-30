@@ -269,7 +269,7 @@ function renderEnrollments() {
     return `
       <div class="crm-mini-row">
         <div class="crm-mini-main">
-          <div class="crm-mini-title"><a href="/contact.html?id=${encodeURIComponent(e.contactId)}" style="color:inherit;text-decoration:none;">${escapeHtml(e.contactName || e.contactId)}</a>
+          <div class="crm-mini-title"><a href="/contact?id=${encodeURIComponent(e.contactId)}" style="color:inherit;text-decoration:none;">${escapeHtml(e.contactName || e.contactId)}</a>
             <span class="crm-mini-sub">${escapeHtml(e.sequenceName || (seq && seq.name) || '')}</span></div>
           <div class="crm-mini-sub">Step ${(Number(e.currentStep) || 0) + 1} of ${total} · next ${fmtDateTime(e.nextRunAt)}${e.lastOutcome ? ' · last: ' + escapeHtml(e.lastOutcome) : ''}</div>
         </div>

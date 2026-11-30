@@ -82,8 +82,9 @@ async function loadRoster() {
     });
   }
 
-  // Total modules — known to frontend but we don't import modules.js here; use 8 buckets max.
-  const TOTAL = 8;
+  // The Leader Coach has seven modules (modules.js); the members and profile
+  // pages divide by the same seven, so the three screens agree.
+  const TOTAL = 7;
   if (!rows.length) {
     body.innerHTML = `<tr><td colspan="7" style="color:var(--gray-mid);">No employees yet.</td></tr>`;
     return;

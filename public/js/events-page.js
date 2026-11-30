@@ -879,7 +879,7 @@ async function main() {
 function renderPublicHeader() {
   const chip = $('user-chip');
   if (chip) {
-    chip.innerHTML = `<a class="back-to-main" href="/login.html?next=${encodeURIComponent('/events.html')}">Member Portal →</a>`;
+    chip.innerHTML = `<a class="back-to-main" href="/login?next=${encodeURIComponent('/events.html')}">Member Portal →</a>`;
   }
 }
 

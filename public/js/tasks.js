@@ -41,7 +41,7 @@ function taskRowHtml(t) {
       <button class="task-check ${checked ? 'checked' : ''}" data-toggle="${t.id}" aria-label="Toggle">${checked ? '✓' : ''}</button>
       <div class="task-main">
         ${t.contactId
-          ? `<a class="task-title" href="/contact.html?id=${encodeURIComponent(t.contactId)}" style="text-decoration:none;">${escapeHtml(t.title)}</a>`
+          ? `<a class="task-title" href="/contact?id=${encodeURIComponent(t.contactId)}" style="text-decoration:none;">${escapeHtml(t.title)}</a>`
           : `<div class="task-title">${escapeHtml(t.title)}</div>`}
         <div class="task-meta">${meta.join('<span>·</span>')}</div>
       </div>

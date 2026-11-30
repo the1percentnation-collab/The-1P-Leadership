@@ -69,7 +69,7 @@ function drillHtml(rows, emptyText) {
   return `<div class="rep-drill">
     ${shown.map((c) => {
       const f = contactFreshness(c);
-      return `<a class="rep-drill-row" href="/contact.html?id=${encodeURIComponent(c.id)}">
+      return `<a class="rep-drill-row" href="/contact?id=${encodeURIComponent(c.id)}">
         <span class="rep-drill-name">${escapeHtml(c.name || 'Unnamed')}</span>
         <span class="rep-drill-meta">${escapeHtml(c.companyName || '')}</span>
         <span class="crm-fresh-pill" style="--fresh-color:${f.color}">${escapeHtml(f.never ? 'Never' : f.short)}</span>

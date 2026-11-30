@@ -102,7 +102,7 @@ function shadowedSection() {
     ${rows.map((r) => `
       <div class="ai-evidence-row">
         <div class="ai-ev-main">
-          <a class="rep-drill-name" href="/contact.html?id=${encodeURIComponent(r.contactId)}">${escapeHtml(r.contactName || r.contactId)}</a>
+          <a class="rep-drill-name" href="/contact?id=${encodeURIComponent(r.contactId)}">${escapeHtml(r.contactName || r.contactId)}</a>
           <span class="ai-ev-move">${escapeHtml(stageLabel(r.from))} → <strong>${escapeHtml(stageLabel(r.to))}</strong></span>
           ${r.automationWarnings.length
             ? `<span class="ai-ev-warn" title="${escapeHtml(r.automationWarnings.map((w) => w.sequenceName).join(', '))}">would trigger ${r.automationWarnings.length} sequence${r.automationWarnings.length === 1 ? '' : 's'}</span>`

@@ -245,7 +245,7 @@ function renderMain() {
     <div class="card dial-lead">
       <div class="dial-lead-head">
         <div>
-          <a class="dial-lead-name" href="/contact.html?id=${encodeURIComponent(c.id)}">${escapeHtml(c.name || 'Unnamed')}</a>
+          <a class="dial-lead-name" href="/contact?id=${encodeURIComponent(c.id)}">${escapeHtml(c.name || 'Unnamed')}</a>
           <div class="crm-mini-sub">
             ${escapeHtml(c.phone || 'no phone')}
             ${c.companyName ? ' · ' + escapeHtml(c.companyName) : ''}

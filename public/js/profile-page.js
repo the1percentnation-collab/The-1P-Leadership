@@ -183,7 +183,7 @@ function renderEdit(me) {
         <section class="profile-section" id="privacy-section">
           <div class="profile-section-head">
             <h3>Privacy &amp; your data</h3>
-            <p>Download a copy of your personal data, or permanently delete your account. See our <a href="/privacy.html">Privacy Policy</a>.</p>
+            <p>Download a copy of your personal data, or permanently delete your account. See our <a href="/privacy">Privacy Policy</a>.</p>
           </div>
           <div class="profile-privacy-actions" style="display:flex;flex-wrap:wrap;gap:12px;align-items:center;">
             <button class="btn btn-ghost" id="data-export-btn" type="button">Download my data</button>

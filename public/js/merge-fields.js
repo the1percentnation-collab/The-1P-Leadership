@@ -150,7 +150,7 @@ export function mountTemplatePicker({ host, input, channel = 'sms', companyId, c
 
     const foot = `
       <div class="tpl-picker-foot">
-        <a href="/crm-settings.html?companyId=${encodeURIComponent(companyId)}#templates">Manage templates</a>
+        <a href="/crm-settings?companyId=${encodeURIComponent(companyId)}#templates">Manage templates</a>
         <span class="tpl-fields-hint" title="${MERGE_FIELDS.map((f) => '{{' + f.token + '}} — ' + f.label).join('\n')}">merge fields</span>
       </div>`;
 

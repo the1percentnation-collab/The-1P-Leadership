@@ -11,6 +11,8 @@
 // Firebase loads in the background and is awaited only on submit, so the
 // form works the moment the page paints.
 
+import { friendlyError } from './friendly-error.js';
+
 const $ = (id) => document.getElementById(id);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -76,7 +78,7 @@ async function submit(e) {
     // Never show the confirmation on failure: it would promise a reply that
     // never comes.
     console.warn('[speaking] request failed', err);
-    show((err && err.message) || 'We could not send that. Email anthonybrown@the1pnation.com and we will pick it up there.', true);
+    show(friendlyError(err, 'We could not send that. Email anthonybrown@the1pnation.com and we will pick it up there.'), true);
     btn.disabled = false;
     btn.textContent = label;
     return;

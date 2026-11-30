@@ -47,7 +47,7 @@ async function loadCompanies() {
         <td class="num">${Number(c.seatsUsed) || 0}/${Number(c.seatCount) || 0} <button class="btn btn-ghost" data-edit-seats="${d.id}" style="padding:2px 8px; font-size:11px; margin-left:8px;">edit</button></td>
         <td class="num">${(c.adminUids || []).length}</td>
         <td>${escapeHtml(c.tier || '—')}</td>
-        <td><a class="user-chip-link" href="/admin.html?companyId=${encodeURIComponent(d.id)}">Open</a></td>
+        <td><a class="user-chip-link" href="/admin?companyId=${encodeURIComponent(d.id)}">Open</a></td>
       </tr>`;
     }).join('');
     body.querySelectorAll('[data-edit-seats]').forEach((b) => {
