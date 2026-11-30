@@ -857,8 +857,14 @@ function clientIp(request) {
   const raw = request && request.rawRequest;
   if (!raw) return 'unknown';
   const fwd = (raw.headers && (raw.headers['x-forwarded-for'] || raw.headers['X-Forwarded-For'])) || '';
-  if (fwd) return String(fwd).split(',')[0].trim();
-  return (raw.ip || (raw.connection && raw.connection.remoteAddress) || 'unknown');
+  // Google's front end APPENDS the address it saw, so the right-most entry is
+  // the only one a caller cannot forge. Reading the first entry let anyone
+  // rotate past every limit with a made-up header.
+  if (fwd) {
+    const hops = String(fwd).split(',').map((x) => x.trim()).filter(Boolean);
+    if (hops.length) return hops[hops.length - 1];
+  }
+  return (raw.ip|| (raw.connection && raw.connection.remoteAddress) || 'unknown');
 }
 
 /**
@@ -1714,7 +1720,23 @@ exports.onUserCreated = onDocumentCreated(
     const snap = event.data;
     if (!snap) return;
     const user = snap.data();
-    if (!user || !user.email) return;
+    if (!user) return;
+    // The profile doc is written from the browser, so its email field is only
+    // a claim. Everything below hands out access, CRM records and mail on the
+    // strength of the address, so take it from Auth, which owns it.
+    try {
+      const authUser = await admin.auth().getUser(event.params.uid);
+      user.email = authUser.email || null;
+    } catch (e) {
+      // No Auth account behind this uid means the doc was written by the
+      // Admin SDK (a browser cannot write one without signing in), so its
+      // email field is ours and can be kept. Any other failure stops here.
+      if (!e || e.code !== 'auth/user-not-found') {
+        console.error('[onUserCreated] auth lookup failed:', e && e.message);
+        return;
+      }
+    }
+    if (!user.email) return;
 
     // Access granted before the account existed (beta testers, comps).
     try {
@@ -3120,7 +3142,12 @@ async function resolveCompanyForSource(db, sourceKey) {
 // signed-up member from a plain lead. Neither `source` nor `stage` is
 // overwritten on an existing contact: a lead who came in from a form and
 // later creates an account keeps its original attribution.
-async function upsertCrmContact(db, companyId, { name, email, phone, address, companyName, source, tags, contactId, memberUid }) {
+//
+// `publicForm` marks a submission nobody signed in for. Anyone can type any
+// address into those forms, so on an existing contact they may only fill
+// blanks: overwriting the name or phone would let a stranger redirect a
+// customer's texts and calls to their own number.
+async function upsertCrmContact(db, companyId, { name, email, phone, address, companyName, source, tags, contactId, memberUid, publicForm }) {
   const colRef = db.collection('companies').doc(companyId).collection('contacts');
   const FV = admin.firestore.FieldValue;
   let ref = null;
@@ -3139,10 +3166,16 @@ async function upsertCrmContact(db, companyId, { name, email, phone, address, co
 
   if (ref) {
     const patch = { updatedAt: FV.serverTimestamp(), lastActivityAt: FV.serverTimestamp() };
-    if (name) patch.name = name;
-    if (phone) patch.phone = phone;
-    if (address) patch.address = address;
-    if (companyName) patch.companyName = companyName;
+    let have = {};
+    if (publicForm) {
+      try { const cur = await ref.get(); have = cur.exists ? cur.data() : {}; } catch (e) {}
+    }
+    const blank = (v) => v == null || String(v).trim() === '' || v === 'Member';
+    const may = (key) => !publicForm || blank(have[key]);
+    if (name && may('name')) patch.name = name;
+    if (phone && may('phone')) patch.phone = phone;
+    if (address && may('address')) patch.address = address;
+    if (companyName && may('companyName')) patch.companyName = companyName;
     if (memberUid) patch.memberUid = memberUid;
     if (tags && tags.length) patch.tags = FV.arrayUnion(...tags);
     await ref.set(patch, { merge: true });
@@ -6128,6 +6161,11 @@ exports.saveCourseCommitment = onCall(async (request) => {
   return { ok: true };
 });
 
+// The Leader Coach was confirmed live as a paid course on 2026-09-12 (see
+// docs/launch-runbook.md). Accounts older than that may carry free progress
+// from before it was sold.
+const LEGACY_CLC_CUTOFF_MS = Date.UTC(2026, 8, 12);
+
 exports.enrollFree = onCall(async (request) => {
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in required.');
@@ -6143,6 +6181,19 @@ exports.enrollFree = onCall(async (request) => {
   // exists — namespaced docs from other courses don't count.
   const legacy = !!(request.data && request.data.legacy) && slug === '1p-clc-leader';
   if (legacy) {
+    // Progress docs are written from the browser, so on their own they prove
+    // nothing: anyone could write one and walk into the paid course. The
+    // account's creation time comes from Auth and cannot be forged, so the
+    // free pass is limited to accounts that existed before the course was
+    // sold. Move LEGACY_CLC_CUTOFF_MS if the real cutover was a different day.
+    let createdMs = Date.now();
+    try {
+      const au = await admin.auth().getUser(uid);
+      createdMs = Date.parse(au.metadata && au.metadata.creationTime) || Date.now();
+    } catch (e) { /* treated as a new account */ }
+    if (createdMs >= LEGACY_CLC_CUTOFF_MS) {
+      throw new HttpsError('failed-precondition', 'No prior progress found.');
+    }
     const prog = await db.collection('users').doc(uid).collection('progress').get();
     const hasLegacy = prog.docs.some((d) => isLegacyClcProgressId(d.id));
     if (!hasLegacy) throw new HttpsError('failed-precondition', 'No prior progress found.');
@@ -9215,10 +9266,194 @@ exports.claimArcCopy = onCall({ secrets: [sendgridKey] }, async (request) => {
   return { ok: true, already: false, readUrl };
 });
 
+// Stripe moved an invoice's subscription link under `parent` in its 2025
+// API versions. Read both shapes so installment counting and membership
+// billing keep working whichever version the webhook endpoint is pinned to.
+function invoiceSubscriptionDetails(invoice) {
+  return (invoice && invoice.subscription_details)
+    || (invoice && invoice.parent && invoice.parent.subscription_details)
+    || null;
+}
+function invoiceSubscriptionId(invoice) {
+  if (!invoice) return null;
+  const direct = invoice.subscription;
+  if (direct) return String(typeof direct === 'object' ? direct.id : direct);
+  const d = invoiceSubscriptionDetails(invoice);
+  const viaParent = d && d.subscription;
+  return viaParent ? String(typeof viaParent === 'object' ? viaParent.id : viaParent) : null;
+}
+function invoiceSubscriptionMeta(invoice) {
+  const d = invoiceSubscriptionDetails(invoice);
+  return (d && d.metadata) || null;
+}
+
+// What a refunded one-time purchase should lose: everything its checkout
+// granted, minus anything another standing purchase, comp or grant still
+// covers. Pure, so it can be tested without Stripe or Firestore.
+function refundRevocation({ grantedSlugs, grantedBooks, keptSlugs, keptBooks }) {
+  const keepS = new Set((keptSlugs || []).map(String));
+  const keepB = new Set((keptBooks || []).map(String));
+  return {
+    slugs: [...new Set((grantedSlugs || []).map(String))].filter((s) => s && !keepS.has(s)),
+    books: [...new Set((grantedBooks || []).map(String))].filter((b) => b && !keepB.has(b))
+  };
+}
+
+// charge.refunded / charge.dispute.created.
+//
+// A FULL refund of a one-time purchase takes back what the purchase granted
+// and voids an unpaid affiliate commission. A partial refund is recorded and
+// changes no access. A dispute is recorded and holds the commission, but
+// access stays until the dispute is decided, since disputes can be won.
+// Subscription charges (memberships, installment plans) are not unwound here:
+// cancelling the subscription already ends access through
+// customer.subscription.deleted. Every case emails the owner.
+async function handleRefundOrDispute(db, stripe, event) {
+  const FV = admin.firestore.FieldValue;
+  const obj = event.data.object;
+  const isDispute = event.type === 'charge.dispute.created';
+  const pi = obj.payment_intent ? String(typeof obj.payment_intent === 'object' ? obj.payment_intent.id : obj.payment_intent) : null;
+  const fullRefund = !isDispute && obj.refunded === true;
+  const amount = ((isDispute ? obj.amount : obj.amount_refunded) || 0) / 100;
+  const what = isDispute ? 'Dispute opened' : (fullRefund ? 'Full refund' : 'Partial refund');
+  const notes = [];
+
+  let session = null;
+  if (pi) {
+    try {
+      const list = await stripe.checkout.sessions.list({ payment_intent: pi, limit: 1 });
+      session = (list && list.data && list.data[0]) || null;
+    } catch (e) {
+      console.warn('[refund] session lookup failed:', e && e.message);
+    }
+  }
+  const m = (session && session.metadata) || {};
+  const uid = m.uid || (session && session.client_reference_id) || null;
+
+  if (!session || !uid) {
+    notes.push('No one-time checkout matched this charge (a subscription payment, or a sale made outside the site). Nothing was changed automatically.');
+  } else {
+    const status = isDispute ? 'disputed' : (fullRefund ? 'refunded' : 'partially_refunded');
+    const split = (v) => String(v || '').split(',').map((x) => x.trim()).filter(Boolean);
+    const userRef = db.collection('users').doc(uid);
+    const purchaseRef = userRef.collection('purchases').doc(session.id);
+    const stamp = { status, refundedAmount: amount, statusUpdatedAt: FV.serverTimestamp() };
+    const [purchaseSnap, orderSnap] = await Promise.all([
+      purchaseRef.get(), db.collection('orders').doc(session.id).get()
+    ]);
+    if (purchaseSnap.exists) await purchaseRef.set(stamp, { merge: true });
+    if (orderSnap.exists) {
+      await orderSnap.ref.set({
+        refundStatus: status, refundedAmount: amount, refundedAt: FV.serverTimestamp()
+      }, { merge: true });
+      if (fullRefund && ['new', 'needs-address'].includes(String(orderSnap.data().status || ''))) {
+        notes.push('This order has not shipped yet. Do not ship it.');
+      }
+    }
+
+    // Affiliate commission: void it on a full refund, hold it on a dispute.
+    if (m.refCode && (fullRefund || isDispute)) {
+      const affRef = db.collection('affiliates').doc(String(m.refCode));
+      const refRef = affRef.collection('referrals').doc(session.id);
+      const refSnap = await refRef.get();
+      if (refSnap.exists) {
+        const r = refSnap.data();
+        if (r.status === 'pending' && fullRefund) {
+          await refRef.set({ status: 'void', voidedAt: FV.serverTimestamp(), voidReason: 'refunded' }, { merge: true });
+          await affRef.set({
+            totalSales: FV.increment(-(Number(r.saleAmount) || 0)),
+            totalCommission: FV.increment(-(Number(r.commission) || 0)),
+            saleCount: FV.increment(-1)
+          }, { merge: true });
+          notes.push(`Affiliate commission for ${m.refCode} was voided.`);
+        } else if (r.status === 'pending' && isDispute) {
+          await refRef.set({ status: 'held', heldAt: FV.serverTimestamp(), heldReason: 'disputed' }, { merge: true });
+          notes.push(`Affiliate commission for ${m.refCode} is on hold until the dispute is decided.`);
+        } else if (r.status !== 'pending' && r.status !== 'void' && r.status !== 'held') {
+          notes.push(`Affiliate commission for ${m.refCode} was already marked "${r.status}". Settle it with the affiliate by hand.`);
+        }
+      }
+    }
+
+    if (fullRefund && session.mode === 'payment') {
+      const grantedSlugs = m.courseSlug ? [m.courseSlug, ...split(m.enrollsAlso)] : [];
+      let grantedBooks = split(m.grantsBooks);
+      if (m.courseSlug && m.grantsBooks == null) {
+        grantedBooks = booksForCourse(m.courseSlug, {}, await fulfillmentDocs(db, m.courseSlug, {}));
+      }
+      // What else on the account still holds these up.
+      const keptSlugs = [];
+      const keptBooks = [];
+      const dead = ['refunded', 'canceled', 'failed', 'revoked'];
+      const others = await userRef.collection('purchases').get();
+      for (const pd of others.docs) {
+        if (pd.id === session.id) continue;
+        const p = pd.data();
+        const slug = String(p.courseSlug || '').trim();
+        if (!slug || dead.includes(String(p.status || ''))) continue;
+        const cSnap = await db.collection('courses').doc(slug).get();
+        const c = cSnap.exists ? cSnap.data() : {};
+        keptSlugs.push(slug, ...courseFulfillment(slug, c).enrollsAlso);
+        keptBooks.push(...booksForCourse(slug, c, await fulfillmentDocs(db, slug, c)));
+      }
+      const otherOrders = await db.collection('orders').where('uid', '==', uid).get();
+      otherOrders.docs.forEach((od) => {
+        if (od.id === session.id) return;
+        const o = od.data();
+        if (o.refundStatus === 'refunded') return;
+        (Array.isArray(o.grantsBooks) ? o.grantsBooks : []).forEach((b) => keptBooks.push(String(b)));
+      });
+      const { slugs, books } = refundRevocation({ grantedSlugs, grantedBooks, keptSlugs, keptBooks });
+      if (slugs.length || books.length) {
+        await userRef.set({
+          ...(slugs.length ? { enrolledCourseSlugs: FV.arrayRemove(...slugs) } : {}),
+          ...(books.length ? { ownedBookIds: FV.arrayRemove(...books) } : {})
+        }, { merge: true });
+      }
+      notes.push(slugs.length ? `Course access removed: ${slugs.join(', ')}.` : 'No course access was removed.');
+      if (books.length) notes.push(`Library books removed: ${books.join(', ')}.`);
+      if (m.memberCredit) notes.push('This purchase used the member certification credit. Restore it by hand if the member should get it back.');
+      if (m.productId && !split(m.grantsBooks).length) notes.push('Physical product: restock it by hand in the store console if it comes back.');
+    } else if (fullRefund) {
+      notes.push('This was a subscription checkout. Access follows the subscription, so cancel it in Stripe if it should end.');
+    } else if (isDispute) {
+      notes.push('Access was left in place. Respond to the dispute in Stripe; remove access by hand if you lose it.');
+    } else {
+      notes.push('Access was left in place.');
+    }
+  }
+
+  try {
+    if (emailConfigured()) {
+      const buyer = (session && session.customer_details && session.customer_details.email)
+        || (obj.billing_details && obj.billing_details.email) || 'unknown buyer';
+      const item = m.courseSlug || m.productId || m.kind || 'unmatched charge';
+      const lines = [
+        `${what}: $${amount.toFixed(2)}`,
+        `Buyer: ${buyer}`,
+        `Item: ${item}`,
+        '',
+        ...notes
+      ];
+      await sendEmail({
+        to: NOTIFY_EMAIL,
+        from: { email: FROM_EMAIL, name: FROM_NAME_DEFAULT },
+        subject: `${what}: $${amount.toFixed(2)} (${item})`,
+        text: lines.join('\n'),
+        html: lines.map((l) => `<p>${escapeHtmlBasic(l)}</p>`).join(''),
+        customArgs: { type: 'refund_notification' }
+      });
+    }
+  } catch (e) {
+    console.warn('[refund] owner alert failed:', e && e.message);
+  }
+}
+
 // stripeWebhook — enrolls buyers after checkout and revokes subscription
 // access on cancellation. Configure the endpoint in the Stripe dashboard to
 // send: checkout.session.completed, customer.subscription.deleted,
-// customer.subscription.updated, invoice.paid, invoice.payment_failed.
+// customer.subscription.updated, invoice.paid, invoice.payment_failed,
+// charge.refunded, charge.dispute.created.
 exports.stripeWebhook = onRequest(
   // sendgridKey: the purchase confirmation goes out from here.
   { cors: false, invoker: 'public', secrets: [...STRIPE_SECRETS, sendgridKey] },
@@ -9243,16 +9478,44 @@ exports.stripeWebhook = onRequest(
 
     const db = admin.firestore();
 
-    // Idempotency: each Stripe event is processed once.
+    // Idempotency: each Stripe event is processed once. The event is CLAIMED
+    // with create() before any side effect, so two deliveries of the same
+    // event cannot both run (a read-then-write check let them, doubling
+    // inventory, commission and payment counts). A failed run releases the
+    // claim so Stripe's retry can process it; a claim left behind by a crash
+    // is taken over after ten minutes.
     const evRef = db.collection('stripeEvents').doc(event.id);
-    const seen = await evRef.get();
-    if (seen.exists) {
-      res.status(200).send('ok (duplicate)');
-      return;
+    try {
+      await evRef.create({
+        type: event.type,
+        status: 'processing',
+        startedAt: admin.firestore.FieldValue.serverTimestamp()
+      });
+    } catch (claimErr) {
+      const seen = await evRef.get();
+      const d = seen.exists ? seen.data() : null;
+      const startedMs = d && d.startedAt && d.startedAt.toMillis ? d.startedAt.toMillis() : 0;
+      const stale = d && d.status === 'processing' && startedMs && (Date.now() - startedMs > 10 * 60 * 1000);
+      if (!seen.exists) {
+        console.error('[stripeWebhook] could not claim event:', claimErr && claimErr.message);
+        res.status(500).send('claim failed');
+        return;
+      }
+      if (!stale) {
+        res.status(200).send('ok (duplicate)');
+        return;
+      }
     }
 
+    // A checkout paid by a delayed method (bank debit) completes before the
+    // money arrives. Nothing is granted until it is actually paid; the
+    // async_payment_succeeded event carries the same session when it clears.
+    const isCheckoutEvent = event.type === 'checkout.session.completed'
+      || event.type === 'checkout.session.async_payment_succeeded';
+    const checkoutUnpaid = isCheckoutEvent && event.data.object.payment_status === 'unpaid';
+
     try {
-      if (event.type === 'checkout.session.completed') {
+      if (isCheckoutEvent && !checkoutUnpaid) {
         const session = event.data.object;
         const uid = (session.metadata && session.metadata.uid) || session.client_reference_id;
         const courseSlug = session.metadata && session.metadata.courseSlug;
@@ -9472,11 +9735,14 @@ exports.stripeWebhook = onRequest(
           if (session.mode === 'subscription' && session.subscription) {
             // Index for cancellation handling.
             const installments = Number(session.metadata && session.metadata.installments) || null;
+            // Merged, and with no paidCount: the first invoice.paid can land
+            // before this event, and a plain set here used to wipe the
+            // payment it had counted, billing the buyer one month too many.
             await db.collection('stripeSubscriptions').doc(String(session.subscription)).set({
               uid, courseSlug, sessionId: session.id,
-              ...(installments ? { installments, paidCount: 0 } : {}),
+              ...(installments ? { installments } : {}),
               createdAt: admin.firestore.FieldValue.serverTimestamp()
-            });
+            }, { merge: true });
           }
 
           // Affiliate commission — the code + rate were validated and locked
@@ -9569,20 +9835,36 @@ exports.stripeWebhook = onRequest(
         // and the purchase is marked paid in full so the later
         // customer.subscription.deleted event does NOT revoke access.
         const invoice = event.data.object;
-        const subId = invoice.subscription;
+        const subId = invoiceSubscriptionId(invoice);
         if (subId) {
           const idxRef = db.collection('stripeSubscriptions').doc(String(subId));
           const idx = await idxRef.get();
-          const meta = idx.exists ? idx.data() : null;
-          // A membership invoice can arrive before its checkout event, so the
+          let meta = idx.exists ? idx.data() : null;
+          // An invoice can arrive before its checkout event, so the
           // subscription's own metadata stands in until the index exists.
-          const subMeta = (invoice.subscription_details && invoice.subscription_details.metadata) || null;
+          const subMeta = invoiceSubscriptionMeta(invoice);
           if ((meta && meta.kind === 'membership') || (!meta && subMeta && subMeta.kind === 'membership')) {
             await handleMembershipInvoicePaid(db, invoice, meta || subMeta);
           }
-          if (meta && meta.installments) {
-            const paidCount = (Number(meta.paidCount) || 0) + 1;
-            await idxRef.set({ paidCount }, { merge: true });
+          const planLength = Number((meta && meta.installments) || (subMeta && subMeta.installments)) || 0;
+          if (planLength) {
+            // Count the payment inside a transaction, creating the index from
+            // the subscription metadata when this invoice beat the checkout
+            // event here. Skipping an uncounted first payment is what made a
+            // six-payment plan bill seven times.
+            const paidCount = await db.runTransaction(async (tx) => {
+              const cur = await tx.get(idxRef);
+              const d = cur.exists ? cur.data() : {};
+              const next = (Number(d.paidCount) || 0) + 1;
+              tx.set(idxRef, {
+                paidCount: next,
+                installments: planLength,
+                ...(d.uid || !subMeta || !subMeta.uid ? {} : { uid: subMeta.uid }),
+                ...(d.courseSlug || !subMeta || !subMeta.courseSlug ? {} : { courseSlug: subMeta.courseSlug })
+              }, { merge: true });
+              return next;
+            });
+            meta = { ...(meta || {}), installments: planLength };
             if (meta.uid && meta.sessionId && meta.courseSlug) {
               await db.collection('users').doc(meta.uid).collection('purchases').doc(meta.sessionId)
                 .set({ status: paidCount >= meta.installments ? 'paid_in_full' : 'active' }, { merge: true });
@@ -9634,9 +9916,11 @@ exports.stripeWebhook = onRequest(
               .set({ status: 'canceled' }, { merge: true });
           }
         }
+      } else if (event.type === 'charge.refunded' || event.type === 'charge.dispute.created') {
+        await handleRefundOrDispute(db, stripe, event);
       } else if (event.type === 'invoice.payment_failed') {
         const invoice = event.data.object;
-        const subId = invoice.subscription;
+        const subId = invoiceSubscriptionId(invoice);
         if (subId) {
           const idx = await db.collection('stripeSubscriptions').doc(String(subId)).get();
           if (idx.exists && idx.data().kind === 'membership' && idx.data().uid) {
@@ -9654,11 +9938,14 @@ exports.stripeWebhook = onRequest(
 
       await evRef.set({
         type: event.type,
+        status: 'done',
         processedAt: admin.firestore.FieldValue.serverTimestamp()
       });
       res.status(200).send('ok');
     } catch (e) {
       console.error('[stripeWebhook] handler error:', e);
+      // Release the claim so the retry is processed rather than skipped.
+      try { await evRef.delete(); } catch (delErr) {}
       // Non-2xx so Stripe retries.
       res.status(500).send('handler error');
     }
@@ -11007,8 +11294,16 @@ exports.voicemailAudio = onRequest({ cors: false, invoker: 'public' }, async (re
       return;
     }
     if (!drop.storagePath) { res.status(404).send('no audio'); return; }
+    // storagePath can be edited from the browser. Without this check an admin
+    // of any company could repoint a drop at a paid book or another tenant's
+    // file and fetch it through this public endpoint.
+    const dropPath = String(drop.storagePath);
+    if (!dropPath.startsWith(`companies/${cid}/voicemails/`) || dropPath.includes('..')) {
+      res.status(403).send('forbidden');
+      return;
+    }
 
-    const file = admin.storage().bucket().file(drop.storagePath);
+    const file = admin.storage().bucket().file(dropPath);
     const [exists] = await file.exists();
     if (!exists) { res.status(404).send('no audio'); return; }
 
@@ -15932,11 +16227,12 @@ exports.registerServiceInterest = onCall(async (request) => {
   const ref = await upsertCrmContact(db, companyId, {
     name: name || null, email, phone,
     companyName: businessName,
-    source: 'Financial Services', tags
+    source: 'Financial Services', tags, publicForm: true
   });
   // The bookkeeping form is a declared SMS opt-in point and sends per-channel
   // consent; the waitlist form shows no SMS box and sends only the boolean.
   await recordFormConsent(db, ref, {
+    phone,
     parsed: parsedConsent, source: 'Financial services', channel: 'financial-services',
     fallbackText: `Opted in via financial services form (${service.label})`
   });
@@ -16138,7 +16434,7 @@ function parseFormConsent(data) {
  * A form that shows no SMS box must not send `consents`, or it would record
  * a decline for a choice the person was never offered.
  */
-async function recordFormConsent(db, ref, { parsed, source, channel, fallbackText }) {
+async function recordFormConsent(db, ref, { parsed, source, channel, fallbackText, phone }) {
   const FV = admin.firestore.FieldValue;
   const { hasChannels, smsConsent, marketingConsent, consent, consentTextFor } = parsed;
   const consentPatch = {};
@@ -16146,7 +16442,23 @@ async function recordFormConsent(db, ref, { parsed, source, channel, fallbackTex
   if (hasChannels) {
     const prior = await ref.get();
     const priorSms = prior.exists ? prior.data().smsConsent : undefined;
-    if (smsConsent) {
+    // SMS consent belongs to a phone number. If the form carried a different
+    // number from the one on file, the person at the keyboard has not shown
+    // they own the number we would text, so nothing is granted. Staff see the
+    // submitted number on the timeline and can confirm it with the contact.
+    const digits = (v) => String(v || '').replace(/\D/g, '').slice(-10);
+    const onFile = prior.exists ? digits(prior.data().phone) : '';
+    const mismatch = !!(smsConsent && phone !== undefined && onFile && digits(phone) !== onFile);
+    if (mismatch) {
+      smsOutcome = 'held';
+      await ref.collection('activities').add({
+        type: 'consent_held',
+        description: `${source} form: SMS opt-in came with a different phone number (${String(phone || 'none').slice(0, 40)}). `
+          + 'The number on file was kept and no SMS consent was recorded. Confirm with the contact before changing it.',
+        actorUid: 'system', actorName: 'Consent capture',
+        createdAt: FV.serverTimestamp()
+      });
+    } else if (smsConsent) {
       consentPatch.smsConsent = true;
       consentPatch.smsConsentAt = FV.serverTimestamp();
       consentPatch.smsConsentText = consentTextFor('sms') || fallbackText;
@@ -16234,9 +16546,10 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
     if (fields.book_title) tags.push(`Preview: ${String(fields.book_title).slice(0, 60)}`);
   }
   const ref = await upsertCrmContact(db, companyId, {
-    name, email, phone, source: form.source, tags
+    name, email, phone, source: form.source, tags, publicForm: true
   });
   await recordFormConsent(db, ref, {
+    phone,
     parsed: parsedConsent, source: form.source, channel: formType,
     fallbackText: `Opted in via ${form.source.toLowerCase()} form`
   });
@@ -18095,7 +18408,7 @@ async function handleMembershipInvoicePaid(db, invoice, meta) {
       status: 'active',
       ...(meta.plan ? { plan: meta.plan } : {}),
       ...(meta.billing ? { billing: meta.billing } : {}),
-      ...(invoice.subscription ? { subscriptionId: String(invoice.subscription) } : {}),
+      ...(invoiceSubscriptionId(invoice) ? { subscriptionId: invoiceSubscriptionId(invoice) } : {}),
       paidMonths: admin.firestore.FieldValue.increment(months),
       ...(periodEnd ? { currentPeriodEnd: admin.firestore.Timestamp.fromMillis(periodEnd) } : {}),
       lastPaidAt: admin.firestore.FieldValue.serverTimestamp(),

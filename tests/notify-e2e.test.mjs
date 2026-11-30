@@ -189,8 +189,26 @@ await t('an I Can\'t tester with lesson progress is refused Leader Coach', async
   assert(!(u.enrolledCourseSlugs || []).includes('1p-clc-leader'), 'Leader Coach was granted');
 });
 
+// Progress docs are written from the browser, so a brand-new account that
+// plants one must not be waved into the paid course.
+await t('a new account with planted legacy progress is refused Leader Coach', async () => {
+  const { uid, token } = await signUp('planted@e2e.test');
+  await admin((db) => setDoc(doc(db, `users/${uid}/progress/2`), { completed: true }));
+  const res = await enrollLegacy(token);
+  assert(res.error && /prior progress/i.test(res.error.message), 'expected a refusal, got ' + JSON.stringify(res));
+  const u = await read(`users/${uid}`);
+  assert(!(u && u.enrolledCourseSlugs || []).includes('1p-clc-leader'), 'Leader Coach was granted');
+});
+
 await t('a genuine legacy CLC student still keeps their access', async () => {
   const { uid, token } = await signUp('legacy@e2e.test');
+  // Backdate the account to before the course was sold: the free pass is
+  // only for accounts that existed then.
+  const back = await fetch(`http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/projects/${PROJECT}/accounts:update`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: 'Bearer owner' },
+    body: JSON.stringify({ localId: uid, createdAt: String(Date.UTC(2026, 5, 1)) })
+  });
+  assert(back.ok, 'could not backdate the test account: ' + (await back.text()));
   await admin((db) => setDoc(doc(db, `users/${uid}/progress/2`), { completed: true }));
   const res = await enrollLegacy(token);
   assert(res.result && res.result.ok, 'legacy student refused: ' + JSON.stringify(res));

@@ -92,8 +92,8 @@ async function loadRoster() {
     const cc = typeof r.completedCount === 'number' ? r.completedCount : 0;
     const pct = Math.min(100, Math.round((cc / TOTAL) * 100));
     return `<tr>
-      <td>${r.displayName}</td>
-      <td>${r.email}</td>
+      <td>${escapeHtml(r.displayName)}</td>
+      <td>${escapeHtml(r.email)}</td>
       <td>
         <div style="display:flex; align-items:center; gap:8px;">
           <div style="flex:1; max-width:120px; height:4px; background:var(--border); border-radius:2px; overflow:hidden;">
@@ -104,10 +104,10 @@ async function loadRoster() {
       </td>
       <td class="num">${cc}</td>
       <td>${fmtTs(r.lastActiveAt)}</td>
-      <td><span class="pill ${r.capstoneStatus === '—' ? 'pill-muted' : 'pill-warn'}">${r.capstoneStatus}</span></td>
+      <td><span class="pill ${r.capstoneStatus === '—' ? 'pill-muted' : 'pill-warn'}">${escapeHtml(r.capstoneStatus)}</span></td>
       <td style="display:flex; gap:6px; white-space:nowrap;">
-        <button class="btn btn-ghost" data-revoke="${r.uid}" title="Remove from this company — keeps user account + personal progress.">Remove from company</button>
-        <button class="btn btn-ghost roster-delete" data-delete="${r.uid}" data-email="${escapeHtml(r.email)}" title="Permanently delete this user — wipes account, progress, enrollments.">Delete user</button>
+        <button class="btn btn-ghost" data-revoke="${escapeHtml(r.uid)}" title="Remove from this company — keeps user account + personal progress.">Remove from company</button>
+        <button class="btn btn-ghost roster-delete" data-delete="${escapeHtml(r.uid)}" data-email="${escapeHtml(r.email)}" title="Permanently delete this user — wipes account, progress, enrollments.">Delete user</button>
       </td>
     </tr>`;
   }).join('');

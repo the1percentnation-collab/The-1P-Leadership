@@ -245,7 +245,7 @@
       // Must be a same-site path. "//evil.com" also starts with "/" and is a
       // protocol-relative URL, so it has to be excluded explicitly or `next`
       // becomes an open redirect off the site.
-      return n && n.startsWith('/') && !n.startsWith('//') ? n : '/dashboard';
+      return n && n.startsWith('/') && !n.startsWith('//') && !/[\\\u0000-\u001f]/.test(n) ? n : '/dashboard';
     }
 
     // Someone sent here on the way to something (a checkout) who has no

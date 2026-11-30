@@ -105,7 +105,7 @@
       const n = new URLSearchParams(location.search).get('next');
       // Same-site only: "//evil.com" starts with "/" but is protocol-relative,
       // which would turn `next` into an open redirect.
-      return n && n.startsWith('/') && !n.startsWith('//') ? n : '/dashboard';
+      return n && n.startsWith('/') && !n.startsWith('//') && !/[\\\u0000-\u001f]/.test(n) ? n : '/dashboard';
     }
 
     if (!firebaseReady) showErr('Authentication service is unreachable. Check your connection and retry.');

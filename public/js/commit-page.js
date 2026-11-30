@@ -29,7 +29,7 @@ const editing = params.get('edit') === '1';
 function nextUrl() {
   const n = params.get('next');
   // Same-site only: "//evil.com" starts with "/" but is protocol-relative.
-  if (n && n.startsWith('/') && !n.startsWith('//')) return n;
+  if (n && n.startsWith('/') && !n.startsWith('//') && !/[\\\u0000-\u001f]/.test(n)) return n;
   return `/courses.html?course=${encodeURIComponent(slug)}`;
 }
 

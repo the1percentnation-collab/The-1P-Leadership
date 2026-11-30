@@ -347,7 +347,7 @@ await t('member CANNOT create their user doc already owning a book',
   })));
 
 await t('member CAN create their user doc with an empty library',
-  () => assertSucceeds(setDoc(doc(env.authenticatedContext('fresh2').firestore(), 'users/fresh2'), {
+  () => assertSucceeds(setDoc(doc(env.authenticatedContext('fresh2', { email: 'fresh2@x.com' }).firestore(), 'users/fresh2'), {
     email: 'fresh2@x.com', role: 'user', ownedBookIds: []
   })));
 
@@ -671,6 +671,57 @@ await t('company admin CANNOT mark a campaign sent or sending from the client',
   ]));
 await t('a company member who is not an admin CANNOT approve a campaign',
   () => assertFails(updateDoc(doc(emp, 'companies/co1/campaigns/cDraft'), { status: 'approved' })));
+
+// ── Identity and tenancy guards ─────────────────────────────────────
+// The profile email is what parked course grants, CRM links and the owner's
+// admin lookup match on, so it may only ever be the account's own address.
+await t('a new account CANNOT claim someone else\'s email on its profile',
+  () => assertFails(setDoc(doc(env.authenticatedContext('thief', { email: 'thief@x.com' }).firestore(), 'users/thief'), {
+    email: 'tester@x.com', role: 'user'
+  })));
+await t('a new account CAN create a profile with no email field',
+  () => assertSucceeds(setDoc(doc(env.authenticatedContext('noemail').firestore(), 'users/noemail'), {
+    role: 'user', displayName: 'No Email'
+  })));
+await t('a member CANNOT change their profile email to another address',
+  () => assertFails(updateDoc(doc(env.authenticatedContext('solo', { email: 'solo@x.com' }).firestore(), 'users/solo'), {
+    email: 'tester@x.com'
+  })));
+await t('a member CAN still edit their profile with the email untouched',
+  () => assertSucceeds(updateDoc(doc(solo, 'users/solo'), { displayName: 'Solo' })));
+
+await t('a company admin CANNOT raise their own seat count',
+  () => assertFails(updateDoc(doc(adm, 'companies/co1'), { seatCount: 9999 })));
+await t('a company admin CANNOT change their own tier',
+  () => assertFails(updateDoc(doc(adm, 'companies/co1'), { tier: 'enterprise' })));
+await t('a company admin CAN still edit ordinary company settings',
+  () => assertSucceeds(updateDoc(doc(adm, 'companies/co1'), { name: 'Co One Renamed' })));
+
+await t('an outsider CANNOT plant a roster row in a company they are not in',
+  () => assertFails(setDoc(doc(solo, 'companies/co1/members/solo'), { uid: 'solo', displayName: 'Planted' })));
+await t('a member of another company CANNOT plant a roster row',
+  () => assertFails(setDoc(doc(emp2, 'companies/co1/members/emp2'), { uid: 'emp2', displayName: 'Planted' })));
+await t('a company member CAN mirror their own progress digest',
+  () => assertSucceeds(setDoc(doc(env.authenticatedContext('emp', { email: 'emp@x.com' }).firestore(), 'companies/co1/members/emp'), {
+    uid: 'emp', email: 'emp@x.com', displayName: 'Emp', avatarUrl: null, bio: null, role: 'user',
+    completedCount: 2, currentModule: 2, lastActiveAt: new Date()
+  }, { merge: true })));
+await t('a company member CANNOT label their roster row as an admin',
+  () => assertFails(setDoc(doc(emp, 'companies/co1/members/emp'), { role: 'admin' }, { merge: true })));
+await t('a company member CANNOT write fields outside the digest',
+  () => assertFails(setDoc(doc(emp, 'companies/co1/members/emp'), { seatOverride: true }, { merge: true })));
+
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'companies/co1/voicemailDrops/d1'), {
+    name: 'Greeting', storagePath: 'companies/co1/voicemails/a.wav', playToken: 'tok'
+  });
+});
+await t('a company admin CAN rename a voicemail drop',
+  () => assertSucceeds(updateDoc(doc(adm, 'companies/co1/voicemailDrops/d1'), { name: 'New name' })));
+await t('a company admin CANNOT repoint a voicemail drop at another file',
+  () => assertFails(updateDoc(doc(adm, 'companies/co1/voicemailDrops/d1'), { storagePath: 'books/i-cant/book.epub' })));
+await t('a company admin CANNOT create a voicemail drop outside their folder',
+  () => assertFails(setDoc(doc(adm, 'companies/co1/voicemailDrops/d2'), { name: 'x', storagePath: 'companies/co2/voicemails/a.wav' })));
 
 await env.cleanup();
 
