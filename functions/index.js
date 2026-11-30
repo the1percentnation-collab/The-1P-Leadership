@@ -980,7 +980,11 @@ exports.acceptInvite = onCall(async (request) => {
     const displayName = (request.auth.token && request.auth.token.name) || null;
     const userPatch = {
       companyId,
-      role: userSnap.exists && userSnap.data().role === 'owner' ? 'owner' : 'user',
+      // Joining a company never lowers a role. This used to reset everyone
+      // but the owner to 'user', so an admin who accepted an invite lost
+      // their admin access.
+      role: userSnap.exists && ['owner', 'admin'].includes(userSnap.data().role)
+        ? userSnap.data().role : 'user',
       lastActiveAt: admin.firestore.FieldValue.serverTimestamp()
     };
     if (!userSnap.exists) {
@@ -1672,7 +1676,7 @@ exports.onInviteCreated = onDocumentCreated(
       const htmlBody = `
         <div style="font-family:Arial,sans-serif;color:#222;max-width:560px;margin:0 auto;">
           <h2 style="color:#CC1B1B;margin-bottom:8px;">Welcome to 1P Leadership</h2>
-          <p>You've been invited to join <strong>${companyName}</strong> on The 1P Leadership dashboard.</p>
+          <p>You've been invited to join <strong>${escapeHtmlBasic(companyName)}</strong> on The 1P Leadership dashboard.</p>
           <p><a href="${link}" style="display:inline-block;background:#CC1B1B;color:#fff;padding:12px 24px;border-radius:4px;text-decoration:none;font-weight:600;">Accept invite</a></p>
           <p style="color:#666;font-size:12px;">Or paste this link into your browser:<br/><a href="${link}">${link}</a></p>
           <hr style="border:none;border-top:1px solid #eee;margin:24px 0;"/>
@@ -10028,8 +10032,15 @@ exports.stripeWebhook = onRequest(
           // A completed installment plan ending is not a cancellation —
           // the buyer paid in full and keeps access.
         } else if (meta && meta.uid && meta.courseSlug) {
+          // A subscription that unlocked other courses takes those with it,
+          // the same way buying it granted them.
+          let alsoSlugs = [];
+          try {
+            const cs = await db.collection('courses').doc(String(meta.courseSlug)).get();
+            alsoSlugs = courseFulfillment(String(meta.courseSlug), cs.exists ? cs.data() : {}).enrollsAlso;
+          } catch (e) { /* the course itself is still removed below */ }
           await db.collection('users').doc(meta.uid).set({
-            enrolledCourseSlugs: admin.firestore.FieldValue.arrayRemove(meta.courseSlug)
+            enrolledCourseSlugs: admin.firestore.FieldValue.arrayRemove(meta.courseSlug, ...alsoSlugs)
           }, { merge: true });
           if (meta.sessionId) {
             await db.collection('users').doc(meta.uid).collection('purchases').doc(meta.sessionId)
@@ -13520,7 +13531,7 @@ async function promoteLaunchedItems(db, { dryRun = false } = {}) {
 
 const OPN_COURSES = [
   { slug: '1p-clc',              title: '1P Certified Life Coach',          price: 3497, modules: 8, eyebrow: 'Certification · 16 Weeks', desc: 'Certified in 16 weeks: live weekly coaching, a certification exam, a reviewed session, and an A.L.I.G.N. Practitioner License.' },
-  { slug: 'bundle-icant',        title: 'The Complete I Can\'t Experience', price: 197, modules: 10, eyebrow: 'Best Value · Book + Course', desc: 'The course plus a paperback of I Can\'t: Is Not A Strategy shipped to you. One module per chapter; every workbook is the book\'s own exercise.' },
+  { slug: 'bundle-icant',        title: 'The Complete I Can\'t Experience', price: 197, modules: 10, eyebrow: 'Best Value · Book + Course', desc: 'The course plus the book I Can\'t: Is Not A Strategy in your digital library. A print edition that also ships the paperback is $227 plus shipping. One module per chapter; every workbook is the book\'s own exercise.' },
   { slug: 'icant',               title: 'I Can\'t: The Course',             price: 197, modules: 10, eyebrow: 'Self-paced', desc: 'The companion to the book, one module per chapter. Not sold separately: it is included in The Complete I Can\'t Experience.' },
   { slug: 'mindset-foundations', title: 'Mindset Foundations',              price: 197, modules: 5,  eyebrow: 'Self-paced', desc: 'Rewire how you relate to success, setbacks, and self.' },
   { slug: 'business-alignment',  title: 'Business Alignment',               price: 297, modules: 6,  eyebrow: 'Self-paced', desc: 'Build a business that reflects your values and sustains your life.' },

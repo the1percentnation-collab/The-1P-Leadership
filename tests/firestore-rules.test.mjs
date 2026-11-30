@@ -737,6 +737,18 @@ await t('a member CANNOT badge their own post as an owner',
 await t('the owner CAN post in #announcements with their badge',
   () => assertSucceeds(setDoc(doc(owner, 'posts/pNew4'), post({ authorUid: 'own', category: 'announcements', authorRole: 'owner' }))));
 
+// ── Likes on a company's private posts ─────────────────────────────
+await env.withSecurityRulesDisabled(async (ctx) => {
+  await setDoc(doc(ctx.firestore(), 'posts/pCo2/likes/emp2'), { at: new Date() });
+  await setDoc(doc(ctx.firestore(), 'posts/pGlobal/likes/solo'), { at: new Date() });
+});
+await t('a member CAN read their own like',
+  () => assertSucceeds(getDoc(doc(emp2, 'posts/pCo2/likes/emp2'))));
+await t('a member of another company CANNOT read who liked a private post',
+  () => assertFails(getDoc(doc(emp, 'posts/pCo2/likes/emp2'))));
+await t('anyone signed in CAN read likes on a global post',
+  () => assertSucceeds(getDoc(doc(emp, 'posts/pGlobal/likes/solo'))));
+
 await env.cleanup();
 
 let failed = 0;

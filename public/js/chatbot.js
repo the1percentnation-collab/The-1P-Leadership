@@ -385,7 +385,25 @@ function wireUp(root) {
 
   fab.addEventListener('click', () => isOpen ? closePanel() : openPanel());
   closeBtn.addEventListener('click', closePanel);
-  panel.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePanel(); });
+  // The panel announces itself as a modal dialog, so it has to behave like
+  // one for keyboard users: Escape closes it from anywhere, and Tab cycles
+  // through the panel's own controls instead of slipping out to the page
+  // behind (where Escape, bound to the panel alone, then stopped working).
+  document.addEventListener('keydown', (e) => {
+    if (!isOpen) return;
+    if (e.key === 'Escape') { closePanel(); return; }
+    if (e.key !== 'Tab') return;
+    const stops = Array.from(panel.querySelectorAll(
+      'a[href], button:not([disabled]), textarea:not([disabled]), input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    )).filter((el) => el.offsetParent !== null);
+    if (!stops.length) return;
+    const first = stops[0];
+    const last = stops[stops.length - 1];
+    const here = document.activeElement;
+    if (!panel.contains(here)) { e.preventDefault(); first.focus(); }
+    else if (e.shiftKey && here === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && here === last) { e.preventDefault(); first.focus(); }
+  });
 
   // ── Auto-grow textarea ──
   input.addEventListener('input', () => {

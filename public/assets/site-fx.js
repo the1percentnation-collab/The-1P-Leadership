@@ -39,7 +39,27 @@
     };
     if (burger) burger.addEventListener('click', function () { setMenu(!nav.classList.contains('menu-open')); });
     nav.querySelectorAll('.mobile-menu a').forEach(function (a) { a.addEventListener('click', function () { setMenu(false); }); });
-    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setMenu(false); });
+    // Keyboard: Escape closes the menu and hands focus back to the button
+    // that opened it, and Tab stays inside the open menu instead of running
+    // on into the page hidden behind it.
+    document.addEventListener('keydown', function (e) {
+      if (!nav.classList.contains('menu-open')) return;
+      if (e.key === 'Escape') {
+        setMenu(false);
+        if (burger) burger.focus();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      var stops = [burger].concat(Array.prototype.slice.call(nav.querySelectorAll('.mobile-menu a, .mobile-menu button')))
+        .filter(function (el) { return el && el.offsetParent !== null; });
+      if (!stops.length) return;
+      var first = stops[0];
+      var last = stops[stops.length - 1];
+      var here = document.activeElement;
+      if (stops.indexOf(here) === -1) { e.preventDefault(); first.focus(); }
+      else if (e.shiftKey && here === first) { e.preventDefault(); last.focus(); }
+      else if (!e.shiftKey && here === last) { e.preventDefault(); first.focus(); }
+    });
   }
 
   /* ── Newsletter → portal CRM (js/newsletter-lead.js) ───────── */

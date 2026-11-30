@@ -284,6 +284,24 @@ async function refreshModules() {
   renderRail();
 }
 
+// A new lesson's id is one past the highest id EVER used in this course, not
+// the highest still present. Progress is stored per lesson id, so reusing the
+// id of a deleted lesson handed the new one every completion the old one had.
+async function nextLessonId() {
+  const present = S.modules.reduce((mx, m) => Math.max(mx, Number(m.id) || 0), 0);
+  let used = Number((S.course && S.course.lastLessonId) || 0);
+  try {
+    const snap = await getDoc(doc(db, 'courses', S.slug));
+    if (snap.exists()) used = Math.max(used, Number(snap.data().lastLessonId) || 0);
+  } catch (e) { /* fall back to what is on screen */ }
+  const id = Math.max(present, used) + 1;
+  try {
+    await setDoc(doc(db, 'courses', S.slug), { lastLessonId: id }, { merge: true });
+    if (S.course) S.course.lastLessonId = id;
+  } catch (e) { console.warn('[course-builder] lastLessonId not saved', e); }
+  return id;
+}
+
 async function syncModuleCount() {
   try {
     const snap = await getDocs(collection(db, 'courses', S.slug, 'modules'));
@@ -615,7 +633,7 @@ async function saveModule() {
 async function addLesson() {
   if (!confirmDiscard()) return;
   try {
-    const id = S.modules.reduce((mx, m) => Math.max(mx, m.id), 0) + 1;
+    const id = await nextLessonId();
     const stub = {
       id,
       title: 'New lesson',

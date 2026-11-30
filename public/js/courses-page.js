@@ -595,6 +595,30 @@ function showSection(id) {
 }
 
 function showWelcome()    { showSection('workspace-welcome'); }
+
+function showPurchasePending(course) {
+  const host = $('workspace-welcome');
+  if (!host || document.getElementById('purchase-pending')) return;
+  const note = document.createElement('div');
+  note.id = 'purchase-pending';
+  note.setAttribute('role', 'status');
+  note.style.cssText = 'border:1px solid var(--red,#E60306);border-radius:10px;padding:16px 18px;margin:0 0 18px;background:rgba(230,3,6,0.06);';
+  note.innerHTML = `<strong>Thank you. Your payment went through.</strong><br>
+    We are finishing the setup for ${escapeHtml(course.title || 'your course')}. This page will open it as soon as it is ready, usually within a minute.
+    You do not need to pay again. If it has not opened after a few minutes, <a href="/contact-us">contact us</a> and we will sort it out.`;
+  host.prepend(note);
+  let tries = 0;
+  const timer = setInterval(async () => {
+    tries += 1;
+    try { await loadEnrollments({ force: true }); } catch (e) {}
+    if (isEnrolled(course.slug)) {
+      clearInterval(timer);
+      location.replace(`/courses?course=${encodeURIComponent(course.slug)}`);
+    } else if (tries >= 24) {
+      clearInterval(timer);
+    }
+  }, 5000);
+}
 function showRoadmap()    { showSection('workspace-roadmap'); }
 function showModule()     { showSection('workspace-player'); }
 function showComingSoon() { showSection('workspace-coming-soon'); }
@@ -735,6 +759,10 @@ async function main() {
     // and surface it in the Available list.
     renderSidebar(null);
     showWelcome();
+    // Back from checkout but the enrollment has not landed yet. Say so,
+    // rather than showing "Join Course" again to someone who just paid, and
+    // keep checking quietly so the course opens by itself when it arrives.
+    if (urlParam('purchase') === 'success') showPurchasePending(course);
   } else if (moduleId != null) {
     // Module view — mount the shared course player at the requested module.
     renderSidebar(course.slug);

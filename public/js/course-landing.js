@@ -29,6 +29,7 @@ import { renderTopbar } from './topbar.js';
 import { renderShell } from './academy-shell.js';
 import { loadEnrollments, isEnrolled, enrollInCourse } from './enrollments.js';
 import { getRefCode } from './referral.js';
+import { normalizeCourse, visibleOn } from './catalog-core.js';
 
 const root = () => document.getElementById('cl-root');
 
@@ -165,10 +166,10 @@ function curriculumHtml(course) {
         <summary>
           <span class="cl-sec-chev">›</span>
           <span class="cl-sec-title">${escapeHtml(s.title)}</span>
-          <span class="cl-sec-meta">${s.lessons.length} lessons${mins ? ` · ${fmtTotal(mins)}` : ''}</span>
+          <span class="cl-sec-meta">${(s.lessons || []).length} lessons${mins ? ` · ${fmtTotal(mins)}` : ''}</span>
         </summary>
         <ul class="cl-lessons">
-          ${s.lessons.map((l) => `
+          ${(s.lessons || []).map((l) => `
             <li>
               <span class="cl-lesson-icon">${l.kind === 'assessment' ? '📊' : l.kind === 'practice' ? '🔁' : '▶'}</span>
               <span class="cl-lesson-title">${escapeHtml(l.t)}</span>
@@ -293,7 +294,10 @@ function instructorHtml() {
 
 function moreCoursesHtml(course) {
   const others = getCourses()
-    .filter((c) => c.slug !== course.slug && !c.optionOf && !isToolkitItem(c)).slice(0, 5);
+    // Only what the catalog would list: a course in beta, one sold only
+    // inside a bundle, or one taken off the site must not be advertised here.
+    .filter((c) => c.slug !== course.slug && !c.optionOf && !isToolkitItem(c)
+      && visibleOn(normalizeCourse(c), 'site')).slice(0, 5);
   if (!others.length) return '';
   const rows = others.map((c) => {
     const p = priceInfo(c);

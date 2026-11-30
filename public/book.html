@@ -307,44 +307,44 @@
 
       <div class="form-row">
         <div class="field" id="f-wrap-name">
-          <label class="field-label">Full Name <span class="field-required">*</span></label>
-          <input class="field-input" type="text" name="full_name" placeholder="Your full name" autocomplete="name">
+          <label for="f-full_name" class="field-label">Full Name <span class="field-required">*</span></label>
+          <input id="f-full_name" class="field-input" type="text" name="full_name" placeholder="Your full name" autocomplete="name">
           <div class="field-error">Name is required.</div>
         </div>
         <div class="field" id="f-wrap-phone">
-          <label class="field-label">Phone</label>
-          <input class="field-input" type="tel" name="phone" placeholder="+1 (555) 000-0000" autocomplete="tel">
+          <label for="f-phone" class="field-label">Phone</label>
+          <input id="f-phone" class="field-input" type="tel" name="phone" placeholder="+1 (555) 000-0000" autocomplete="tel">
           <div class="field-error">Phone is required.</div>
         </div>
       </div>
 
       <div class="field" id="f-wrap-email">
-        <label class="field-label">Work Email <span class="field-required">*</span></label>
-        <input class="field-input" type="email" name="email" placeholder="you@company.com" autocomplete="email">
+        <label for="f-email" class="field-label">Work Email <span class="field-required">*</span></label>
+        <input id="f-email" class="field-input" type="email" name="email" placeholder="you@company.com" autocomplete="email">
         <div class="field-error">A valid email is required.</div>
       </div>
 
       <div class="form-row">
         <div class="field">
-          <label class="field-label">Company / Organization</label>
-          <input class="field-input" type="text" name="company" placeholder="Acme Inc." autocomplete="organization">
+          <label for="f-company" class="field-label">Company / Organization</label>
+          <input id="f-company" class="field-input" type="text" name="company" placeholder="Acme Inc." autocomplete="organization">
         </div>
         <div class="field">
-          <label class="field-label">Your Role</label>
-          <input class="field-input" type="text" name="role" placeholder="e.g. VP of Sales">
+          <label for="f-role" class="field-label">Your Role</label>
+          <input id="f-role" class="field-input" type="text" name="role" placeholder="e.g. VP of Sales">
         </div>
       </div>
 
       <div class="form-row">
         <div class="field">
-          <label class="field-label">Team / Audience Size</label>
-          <select class="field-select" name="team_size">
+          <label for="f-team_size" class="field-label">Team / Audience Size</label>
+          <select id="f-team_size" class="field-select" name="team_size">
             <option value="" disabled selected>Select size</option>
             <option>1–9</option><option>10–30</option><option>30–50</option><option>50–100</option><option>100+</option>
           </select>
         </div>
         <div class="field" id="f-wrap-format">
-          <label class="field-label">Preferred Format</label>
+          <label for="f-format" class="field-label">Preferred Format</label>
           <select class="field-select" name="format" id="f-format">
             <option value="" disabled selected>Select format</option>
           </select>
@@ -353,12 +353,12 @@
 
       <div class="form-row">
         <div class="field">
-          <label class="field-label">Preferred Date(s)</label>
-          <input class="field-input" type="text" name="dates" placeholder="e.g. week of June 16, or flexible">
+          <label for="f-dates" class="field-label">Preferred Date(s)</label>
+          <input id="f-dates" class="field-input" type="text" name="dates" placeholder="e.g. week of June 16, or flexible">
         </div>
         <div class="field">
-          <label class="field-label">Budget Range</label>
-          <select class="field-select" name="budget">
+          <label for="f-budget" class="field-label">Budget Range</label>
+          <select id="f-budget" class="field-select" name="budget">
             <option value="" disabled selected>Select range</option>
             <option>Under $5,000</option><option>$5,000 to $12,000</option><option>$12,000 to $30,000</option><option>$30,000+</option><option>12-month annual program</option><option>Not sure yet</option>
           </select>
@@ -366,7 +366,7 @@
       </div>
 
       <div class="field">
-        <label class="field-label">What are you hoping to achieve? <span class="field-required">*</span></label>
+        <label for="f-goals" class="field-label">What are you hoping to achieve? <span class="field-required">*</span></label>
         <textarea class="field-textarea" name="goals" id="f-goals" placeholder="Tell us about your team, the challenge, and the outcome you want..."></textarea>
         <div class="field-error" id="err-goals">Please share a little context.</div>
       </div>
