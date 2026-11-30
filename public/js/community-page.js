@@ -6,7 +6,7 @@ import { ensureOnboarded } from './onboarding-guard.js';
 import { getRoleInfo } from './roles.js';
 import { renderTopbar, renderTopbarEarly, teardownTopbar } from './topbar.js';
 import {
-  listPosts, createPost, deletePost, toggleLike, hasLiked,
+  listPosts, createPost, deletePost, toggleLike, hasLiked, getPostById,
   listComments, addComment, deleteComment,
   getUserProfile, touchCommunityVisit,
   listChannels, getPinnedPostForChannel, setPostPinned, createChannelDoc, isValidChannelKey,
@@ -97,9 +97,37 @@ function handleHashScroll() {
       setTimeout(() => card.classList.remove('c-post-flash'), 1500);
       return;
     }
-    if (++tries < 12) setTimeout(tick, 200);
+    if (++tries < 12) { setTimeout(tick, 200); return; }
+    // Not among the posts on screen: it is older than the live window. Fetch
+    // that one post and show it, so a notification or search link always
+    // lands on what it points at instead of on an unrelated feed.
+    openLinkedPost(postId);
   }
   tick();
+}
+
+let _linkedPostFetch = null;
+async function openLinkedPost(postId) {
+  if (_linkedPostFetch === postId) return;
+  _linkedPostFetch = postId;
+  try {
+    const post = await getPostById(postId, activePrivateChannel());
+    if (!post || state.posts.some((p) => p.id === post.id)) return;
+    const stamp = (p) => (p.createdAt && p.createdAt.toMillis ? p.createdAt.toMillis() : 0);
+    // Flagged so paging does not treat this out-of-sequence post as the
+    // bottom of the feed and skip everything between.
+    state.posts = [...state.posts, { ...post, _linked: true }].sort((a, b) => stamp(b) - stamp(a));
+    if (await hasLiked(post.id, activePrivateChannel()).catch(() => false)) state.likedIds.add(post.id);
+    renderFeed();
+    const card = document.getElementById(`post-${postId}`);
+    if (card) {
+      card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      card.classList.add('c-post-flash');
+      setTimeout(() => card.classList.remove('c-post-flash'), 1500);
+    }
+  } finally {
+    _linkedPostFetch = null;
+  }
 }
 
 // ── Locked channel view ───────────────────────────────────────────────────
@@ -1441,6 +1469,7 @@ function renderNewPostsToast() {
 function oldestShownStamp() {
   let oldest = null;
   state.posts.forEach((p) => {
+    if (p._linked) return;
     const t = p.createdAt && p.createdAt.toMillis ? p.createdAt.toMillis() : 0;
     if (t && (!oldest || t < oldest.toMillis())) oldest = p.createdAt;
   });

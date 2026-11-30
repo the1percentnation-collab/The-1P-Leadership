@@ -4196,9 +4196,11 @@ async function applyPointsDelta(db, uid, pointsDelta, counters) {
     // merge: true deep-merges maps, so a pruned key has to be explicitly
     // deleted; leaving it out would simply preserve the old value.
     const daily = Object.assign({}, stat.dailyPoints || {});
-    const today = utcDayKey();
+    // In the member's own zone once touchDailyStreak has recorded it, so an
+    // evening's points land on that evening and not on UTC's tomorrow.
+    const today = zoneDayKey(new Date(), stat.timeZone);
     daily[today] = Math.max(0, Number(daily[today] || 0) + pointsDelta);
-    const cutoff = utcDayKey(new Date(Date.now() - DAILY_WINDOW_DAYS * 24 * 60 * 60 * 1000));
+    const cutoff = zoneDayKey(new Date(Date.now() - DAILY_WINDOW_DAYS * 24 * 60 * 60 * 1000), stat.timeZone);
     Object.keys(daily).forEach((k) => {
       if (k < cutoff) daily[k] = admin.firestore.FieldValue.delete();
     });
@@ -4284,6 +4286,70 @@ exports.getLeaderboard = onCall(async (request) => {
   return { ok: true, scope, rows };
 });
 
+// The parts of a profile a member filled in to be seen by other members.
+// Never the email, phone, enrolments or anything billing-related.
+const PUBLIC_PROFILE_FIELDS = [
+  'displayName', 'avatarUrl', 'bio', 'profession', 'company', 'location',
+  'industry', 'pronouns', 'communityGoals', 'linkedinUrl', 'website'
+];
+
+// Pure: what one member may see of another. Returns null when the viewer has
+// no business seeing this profile (a member of a different company).
+function publicProfileFor({ target, targetUid, viewer, viewerIsOwner }) {
+  if (!target) return null;
+  const t = target || {};
+  const v = viewer || {};
+  const staff = (r) => r === 'owner' || r === 'admin';
+  const visible = viewerIsOwner
+    || staff(v.role)
+    || staff(t.role)                       // the team is visible to everyone
+    || !t.companyId                         // individual members post in the shared community
+    || (v.companyId && v.companyId === t.companyId);
+  if (!visible) return null;
+  const out = { uid: targetUid, role: staff(t.role) ? t.role : 'user' };
+  PUBLIC_PROFILE_FIELDS.forEach((k) => {
+    const val = t[k];
+    if (typeof val === 'string' && val.trim()) out[k] = val.trim().slice(0, 2000);
+  });
+  if (!out.displayName) out.displayName = 'Member';
+  out.statsPoints = Number(t.statsPoints || 0);
+  return out;
+}
+
+/**
+ * getMemberProfile({ uid }) — callable. The public side of another member's
+ * profile.
+ *
+ * Member docs are readable only by the member, the owner and their company
+ * admin, so every author link and @mention in the community opened a blank
+ * "Member" card: the bio and links people filled in were shown to nobody.
+ * This returns a fixed projection of safe fields through the Admin SDK, the
+ * same way getLeaderboard does, instead of loosening the rules on the doc.
+ */
+exports.getMemberProfile = onCall(async (request) => {
+  const callerUid = request.auth && request.auth.uid;
+  if (!callerUid) throw new HttpsError('unauthenticated', 'Sign in required.');
+  const targetUid = String((request.data && request.data.uid) || '').trim();
+  if (!targetUid || targetUid.length > 128 || targetUid.includes('/')) {
+    throw new HttpsError('invalid-argument', 'uid is required.');
+  }
+  const db = admin.firestore();
+  await rateLimitCaller(db, request, { action: 'getMemberProfile', max: 120, windowSec: 600 });
+
+  const [targetSnap, viewerSnap] = await Promise.all([
+    db.collection('users').doc(targetUid).get(),
+    db.collection('users').doc(callerUid).get()
+  ]);
+  const profile = publicProfileFor({
+    target: targetSnap.exists ? targetSnap.data() : null,
+    targetUid,
+    viewer: viewerSnap.exists ? viewerSnap.data() : null,
+    viewerIsOwner: !!(request.auth.token && request.auth.token.role === 'owner')
+  });
+  if (!profile) throw new HttpsError('not-found', 'Profile not found.');
+  return { ok: true, profile };
+});
+
 // ────────────────────────────────────────────────────────────────
 // Daily streak
 //
@@ -4301,6 +4367,50 @@ function utcDayKey(date) {
   const m = String(d.getUTCMonth() + 1).padStart(2, '0');
   const day = String(d.getUTCDate()).padStart(2, '0');
   return `${d.getUTCFullYear()}-${m}-${day}`;
+}
+
+// A time zone name the runtime recognises, or null. The name arrives from the
+// browser, so it is checked before it is stored or used.
+function safeTimeZone(tz) {
+  const name = typeof tz === 'string' ? tz.trim() : '';
+  if (!name || name.length > 64 || !/^[A-Za-z0-9_+\-/]+$/.test(name)) return null;
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: name });
+    return name;
+  } catch (e) {
+    return null;
+  }
+}
+
+// YYYY-MM-DD as read on the wall clock of `timeZone`; UTC when there is none.
+// public/js/points-history.js carries the same function for the chart.
+function zoneDayKey(date, timeZone) {
+  const d = date || new Date();
+  const tz = safeTimeZone(timeZone);
+  if (!tz) return utcDayKey(d);
+  const parts = new Intl.DateTimeFormat('en-CA', {
+    timeZone: tz, year: 'numeric', month: '2-digit', day: '2-digit'
+  }).formatToParts(d);
+  const get = (t) => parts.find((x) => x.type === t).value;
+  return `${get('year')}-${get('month')}-${get('day')}`;
+}
+
+// What a visit does to a streak. Pure, so the day arithmetic can be tested.
+//   - same day as the last visit: nothing changes;
+//   - the day after: the streak grows;
+//   - anything later: it starts over;
+//   - a "today" EARLIER than the last recorded day: nothing changes. That
+//     happens once per member, when their days move from UTC to their own
+//     zone and an evening visit reads as the day before the UTC date already
+//     stored. Treating it as a gap would wipe a streak they earned.
+function nextStreak({ last, today, current, longest }) {
+  const cur = Number(current || 0);
+  const best = Number(longest || 0);
+  if (last && last >= today) {
+    return { current: cur || 1, longest: Math.max(best, cur || 1), day: last, changed: false };
+  }
+  const next = last && last === previousUtcDayKey(today) ? cur + 1 : 1;
+  return { current: next, longest: Math.max(best, next), day: today, changed: true };
 }
 
 function previousUtcDayKey(dayKey) {
@@ -4339,35 +4449,44 @@ exports.touchDailyStreak = onCall(async (request) => {
   }
   const userRef = db.collection('users').doc(uid);
   const statRef = userRef.collection('stats').doc('aggregate');
-  const today = utcDayKey();
+  // The page reports the member's zone so "today" is their day. A US member
+  // visiting at 6pm one day and 9pm the next used to skip a UTC day and lose
+  // the streak.
+  const sentZone = safeTimeZone(request.data && request.data.tz);
 
   return await db.runTransaction(async (tx) => {
     const [statSnap, userSnap] = await Promise.all([tx.get(statRef), tx.get(userRef)]);
     const stat = statSnap.exists ? statSnap.data() : {};
     const last = stat.lastActiveDay || null;
+    const timeZone = sentZone || safeTimeZone(stat.timeZone);
+    const today = zoneDayKey(new Date(), timeZone);
+    const verdict = nextStreak({
+      last, today, current: stat.currentStreak, longest: stat.longestStreak
+    });
+    const zoneChanged = !!timeZone && timeZone !== stat.timeZone;
 
-    // Already counted today — read-only path, no write at all.
-    if (last === today) {
+    // Already counted today: no streak write. The zone is still recorded the
+    // first time it is seen, so the points chart can key days the same way.
+    if (!verdict.changed) {
+      if (zoneChanged) tx.set(statRef, { timeZone }, { merge: true });
       return {
         ok: true,
-        currentStreak: Number(stat.currentStreak || 1),
-        longestStreak: Number(stat.longestStreak || stat.currentStreak || 1),
-        lastActiveDay: today,
+        currentStreak: verdict.current,
+        longestStreak: verdict.longest,
+        lastActiveDay: verdict.day,
+        timeZone: timeZone || null,
         incremented: false
       };
     }
 
-    // Consecutive if the last visit was literally yesterday; any longer gap
-    // starts over. A brand-new member lands on day one either way.
-    const current = last && last === previousUtcDayKey(today)
-      ? Number(stat.currentStreak || 0) + 1
-      : 1;
-    const longest = Math.max(Number(stat.longestStreak || 0), current);
+    const current = verdict.current;
+    const longest = verdict.longest;
 
     tx.set(statRef, {
       lastActiveDay: today,
       currentStreak: current,
       longestStreak: longest,
+      ...(timeZone ? { timeZone } : {}),
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
 
@@ -4386,6 +4505,7 @@ exports.touchDailyStreak = onCall(async (request) => {
       currentStreak: current,
       longestStreak: longest,
       lastActiveDay: today,
+      timeZone: timeZone || null,
       incremented: true
     };
   });

@@ -831,12 +831,19 @@ function renderMe(user, profile, stats, streak) {
 // bars, it is about the member rather than the standings (the leaderboard
 // directly below already covers those), and a blank week reads as a blank
 // week instead of as a broken widget.
+// The member's IANA time zone, so a streak day is their day and not UTC's.
+function browserTimeZone() {
+  try { return Intl.DateTimeFormat().resolvedOptions().timeZone || null; } catch (e) { return null; }
+}
+
 function renderChart(stats) {
   const el = $('hub-chart');
   const note = $('hub-chart-note');
   if (!el) return;
 
-  const series = dailySeries(stats && stats.dailyPoints, { days: 7 });
+  // Days are counted in the zone the server keys them by (the member's own,
+  // once touchDailyStreak has recorded it), so today's bar is really today.
+  const series = dailySeries(stats && stats.dailyPoints, { days: 7, timeZone: (stats && stats.timeZone) || null });
   const total = seriesTotal(series);
   const max = Math.max(...series.map((d) => d.value));
 
@@ -1124,7 +1131,7 @@ async function main() {
     settle(firebaseReady && uid ? hasNewPostsSinceVisit({ role, companyId }) : Promise.resolve(false), false),
     settle(
       firebaseReady && uid
-        ? httpsCallable(functions, 'touchDailyStreak')({}).then((r) => r.data)
+        ? httpsCallable(functions, 'touchDailyStreak')({ tz: browserTimeZone() }).then((r) => r.data)
         : Promise.resolve(null),
       null
     ),
