@@ -74,7 +74,9 @@
         say("You're on the list. Welcome to the Nation.", 'ok');
         nlEmail.value = '';
       } catch (err) {
-        say((err && err.message) || 'We could not sign you up just now. Email the1percentnation@gmail.com and we will add you.', 'error');
+        var em = String((err && err.message) || '').trim();
+        var shown = /^functions\/(invalid-argument|resource-exhausted|failed-precondition)$/.test(String((err && err.code) || '')) && em && !/^internal$/i.test(em);
+        say(shown ? em : 'We could not sign you up just now. Email the1percentnation@gmail.com and we will add you.', 'error');
       } finally {
         nlBtn.disabled = false;
       }
@@ -320,4 +322,27 @@
   document.querySelectorAll('.hero-reveal').forEach(function (el, i) { setTimeout(function () { el.classList.add('in'); }, 900 + i * 180); });
   // Desktop card beside the copy, and the phone copy under the headline.
   document.querySelectorAll('.hero-card').forEach(function (card) { card.classList.add('in'); });
+})();
+
+/* Lazy video: a <video data-lazy-play> downloads nothing until it scrolls
+   into view, then plays; it pauses again when it leaves. A video hidden by
+   CSS (the phone layout swaps one for a still) never loads at all, and
+   visitors who asked for reduced motion get the poster and the controls. */
+(function () {
+  var vids = document.querySelectorAll('video[data-lazy-play]');
+  if (!vids.length) return;
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) { vids.forEach(function (v) { v.controls = true; }); return; }
+  if (!('IntersectionObserver' in window)) {
+    vids.forEach(function (v) { var p = v.play(); if (p && p.catch) p.catch(function () {}); });
+    return;
+  }
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) {
+      var v = en.target;
+      if (en.isIntersecting) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+      else if (!v.paused) v.pause();
+    });
+  }, { threshold: 0.25 });
+  vids.forEach(function (v) { io.observe(v); });
 })();

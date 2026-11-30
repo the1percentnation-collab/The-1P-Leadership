@@ -37,13 +37,13 @@
   <h1>STOP THE <span class="red">DAILY DIGEST</span>?</h1>
   <p>You'll stop getting the evening email about new community threads. Nothing else changes.</p>
   <p><button class="btn-submit" id="stop" type="button">Stop the digest</button></p>
-  <p><a href="/profile.html#notifications" style="color:var(--red);">Turn on push instead</a></p>
+  <p><a href="/profile#notifications" style="color:var(--red);">Turn on push instead</a></p>
 </div>
 
 <footer>
   <div class="footer-copy">© 2026 The One Percent Nation. All rights reserved.</div>
   <div class="footer-links">
-    <a href="/privacy.html">Privacy Policy</a>
+    <a href="/privacy">Privacy Policy</a>
     <a href="/">Back to Site</a>
   </div>
 </footer>
@@ -62,7 +62,7 @@
       wrap.innerHTML = data.ok
         ? '<h1>DIGEST <span class="red">STOPPED</span></h1>' +
           '<p>No more daily digest emails. Turn it back on any time in your profile under Notifications.</p>' +
-          '<p><a href="/community.html" style="color:var(--red);">Back to the community</a></p>'
+          '<p><a href="/community" style="color:var(--red);">Back to the community</a></p>'
         : '<h1>LINK <span class="red">EXPIRED</span></h1>' +
           '<p>This link is not valid. Turn the digest off in your profile under Notifications, or email <a href="mailto:the1percentnation@gmail.com" style="color:var(--red);">the1percentnation@gmail.com</a>.</p>';
     } catch {

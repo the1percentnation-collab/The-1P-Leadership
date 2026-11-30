@@ -85,7 +85,7 @@ export function mountCoursePlayer(config) {
 
     return `
       <div class="cp-sidebar-head">
-        <a class="cp-academy-lockup" href="/dashboard.html" aria-label="The One Percent Academy">
+        <a class="cp-academy-lockup" href="/dashboard" aria-label="The One Percent Academy">
           <img class="cp-academy-mark" src="/assets/academy-logo.png" alt="">
           <span class="cp-academy-words">
             <span class="cp-academy-line1">The One Percent</span>
@@ -101,7 +101,7 @@ export function mountCoursePlayer(config) {
       </div>
       <div class="cp-modlist">${items}</div>
       ${config.sidebarFooterHtml ? `<div class="cp-sidebar-foot">${config.sidebarFooterHtml()}</div>` : ''}
-      <a class="cp-sidebar-exit" href="/courses.html">← All Academy courses</a>`;
+      <a class="cp-sidebar-exit" href="/courses">← All Academy courses</a>`;
   }
 
   function moduleHtml(mod) {
@@ -180,9 +180,9 @@ export function mountCoursePlayer(config) {
             <button class="cp-toggle" id="cp-toggle" aria-label="Toggle module list">≡</button>
             <nav class="cp-crumbs" aria-label="Breadcrumb">
               <img class="cp-crumb-mark" src="/assets/academy-logo.png" alt="">
-              <a class="cp-crumb" href="/dashboard.html">The One Percent Academy</a>
+              <a class="cp-crumb" href="/dashboard">The One Percent Academy</a>
               <span class="cp-crumb-sep">/</span>
-              <a class="cp-crumb cp-crumb-mid" href="/courses.html">Courses</a>
+              <a class="cp-crumb cp-crumb-mid" href="/courses">Courses</a>
               <span class="cp-crumb-sep cp-crumb-sep-mid">/</span>
               <span class="cp-crumb is-current" aria-current="page">${esc(config.courseTitle || 'Course')}</span>
             </nav>

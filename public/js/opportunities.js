@@ -42,7 +42,7 @@ function oppCardHtml(o) {
   if (o.contactName) sub.push(escapeHtml(o.contactName));
   if (o.expectedCloseAt) sub.push('close ' + fmtDate(o.expectedCloseAt));
   return `
-    <a class="opp-card" href="/contact.html?id=${encodeURIComponent(o.contactId || '')}"
+    <a class="opp-card" href="/contact?id=${encodeURIComponent(o.contactId || '')}"
        draggable="true" data-opp-id="${o.id}" data-stage="${escapeHtml(o.stageId)}"
        data-contact="${escapeHtml(o.contactId || '')}">
       <div class="opp-card-title">${escapeHtml(o.title)}</div>
@@ -233,11 +233,11 @@ async function reload() {
 
 async function resolveCompanyId(uid, info) {
   let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (!companyId && info.isAdmin) {
+  if (info.isAdmin) {
     try {
       // Multi-company aware: honors ?companyId=, remembers the last pick,
       // and never silently lands an admin of two companies in the wrong one.
-      const resolved = await resolveCrmCompany(uid);
+      const resolved = await resolveCrmCompany(uid, { own: info.companyId || null });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }

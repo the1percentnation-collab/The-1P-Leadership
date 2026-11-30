@@ -14,6 +14,13 @@ import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/fireba
 
 const $ = (id) => document.getElementById(id);
 
+// Recording links are typed in by candidates. Only a plain web link may
+// become an href; anything else (a javascript: URL) opens nothing.
+function safeUrl(u) {
+  const v = String(u || '').trim();
+  return /^https?:\/\//i.test(v) ? v : '#';
+}
+
 function escapeHtml(s) {
   if (s == null) return '';
   return String(s)
@@ -140,7 +147,7 @@ function renderCapstones() {
         <div>
           <b>${escapeHtml(c.userName)}</b>
           <span style="font-size:11px;color:var(--gray-mid);"> · ${escapeHtml(c.uid)}</span><br>
-          <a href="${escapeHtml(c.sessionUrl || '#')}" target="_blank" rel="noopener" style="font-size:13px;">Open the recording ↗</a>
+          <a href="${escapeHtml(safeUrl(c.sessionUrl))}" target="_blank" rel="noopener" style="font-size:13px;">Open the recording ↗</a>
           ${c.notes ? `<div style="font-size:12px;color:var(--gray-light);margin-top:4px;">${escapeHtml(c.notes)}</div>` : ''}
         </div>
         <div style="font-size:11px;color:var(--gray-mid);">${escapeHtml(c.submittedAt || '')}</div>
@@ -202,7 +209,7 @@ function renderPractice() {
         <div>
           <b>${escapeHtml(p.userName)}</b>
           <span style="font-size:11px;color:var(--gray-mid);"> · after Module ${escapeHtml(String(p.module || '?'))}</span><br>
-          <a href="${escapeHtml(p.sessionUrl || '#')}" target="_blank" rel="noopener" style="font-size:13px;">Open the recording ↗</a>
+          <a href="${escapeHtml(safeUrl(p.sessionUrl))}" target="_blank" rel="noopener" style="font-size:13px;">Open the recording ↗</a>
           ${p.notes ? `<div style="font-size:12px;color:var(--gray-light);margin-top:4px;">${escapeHtml(p.notes)}</div>` : ''}
         </div>
         <div style="font-size:11px;color:var(--gray-mid);">${escapeHtml(p.submittedAt || '')}</div>

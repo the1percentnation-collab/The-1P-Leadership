@@ -230,7 +230,19 @@
   .prog-switch a { min-height: 44px; display: inline-flex; align-items: center; }
 }
 </style>
-  <link rel="canonical" href="https://the1pnation.com/book.html">
+  <link rel="canonical" href="https://the1pnation.com/book">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="The One Percent Nation">
+  <meta property="og:title" content="Book an Experience | The One Percent Nation">
+  <meta property="og:description" content="Request The Mindset Reset, Purpose Pathways, or Leadership Ascension for your team. Choose a format, share your goals, and we'll tailor the engagement to you.">
+  <meta property="og:url" content="https://the1pnation.com/book">
+  <meta property="og:image" content="https://the1pnation.com/assets/og-default.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Book an Experience | The One Percent Nation">
+  <meta name="twitter:description" content="Request The Mindset Reset, Purpose Pathways, or Leadership Ascension for your team. Choose a format, share your goals, and we'll tailor the engagement to you.">
+  <meta name="twitter:image" content="https://the1pnation.com/assets/og-default.jpg">
 </head>
 <body>
 
@@ -261,7 +273,7 @@
 
   <p style="margin-top:18px; font-size:14px; color:var(--gray-400);">
     Not sure which format fits? Start with the free
-    <a href="/corporate.html#audit" style="color:var(--red); font-weight:600; text-decoration:none;">Alignment Audit →</a>
+    <a href="/corporate#audit" style="color:var(--red); font-weight:600; text-decoration:none;">Alignment Audit →</a>
   </p>
 </div>
 
@@ -360,8 +372,8 @@
       </div>
 
       <label class="consent-item" id="consent">
-        <span class="consent-box" id="consent-box"></span>
-        <span class="consent-text">I agree to be contacted by <strong>The One Percent Nation</strong> about this booking request and understand my information will be handled per the privacy policy.</span>
+        <span class="consent-box" id="consent-box" role="checkbox" aria-checked="false" tabindex="0" aria-labelledby="consent-text"></span>
+        <span class="consent-text" id="consent-text">I agree to be contacted by <strong>The One Percent Nation</strong> about this booking request and understand my information will be handled per the privacy policy.</span>
       </label>
 
       <button type="submit" class="btn-submit" id="btn-submit">
@@ -373,11 +385,11 @@
 </div>
 
 <footer>
-  <div class="footer-copy">© 2025 The One Percent Nation. All rights reserved.</div>
+  <div class="footer-copy">© <span id="yr">2026</span> The One Percent Nation. All rights reserved.</div>
   <div class="footer-links">
     <a href="/">Back to Site</a>
     <a href="/corporate#programs">All Programs</a>
-    <a href="/webinar.html">Join a Webinar</a>
+    <a href="/webinar">Join a Webinar</a>
   </div>
 </footer>
 
@@ -489,9 +501,14 @@
   // Consent toggle
   let consentChecked = false;
   const consentBox = document.getElementById('consent-box');
+  // Space or Enter toggles it, so the form can be completed without a mouse.
+  consentBox.addEventListener('keydown', (e) => {
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); consentBox.click(); }
+  });
   document.getElementById('consent').addEventListener('click', () => {
     consentChecked = !consentChecked;
     consentBox.classList.toggle('checked', consentChecked);
+    consentBox.setAttribute('aria-checked', String(consentChecked));
   });
 
   // ─── Submit ───
@@ -569,5 +586,6 @@
   document.querySelectorAll('.fade-up').forEach(el => obs.observe(el));
 </script>
 <script type="module" src="js/book-lead.js"></script>
+<script>(function(){var y=document.getElementById('yr');if(y)y.textContent=new Date().getFullYear();})();</script>
 </body>
 </html>

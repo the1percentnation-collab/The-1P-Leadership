@@ -63,8 +63,9 @@ const CRM_STARTERS = [
 ];
 
 const SIGN_IN_PROMPT =
-  'Hi — I\'m 1PN. Sign in and I can answer questions about the courses, your progress, '
-  + 'and what to take next. Create an account or sign in at /signup.html.';
+  'Hi, I\'m 1PN. I answer questions for signed-in members: the courses, your progress, '
+  + 'and what to take next. New here? Take a free 5-minute assessment at /assessments, '
+  + 'or book a call with Anthony at /book-a-call.';
 
 export function init() {
   if (_init) return;

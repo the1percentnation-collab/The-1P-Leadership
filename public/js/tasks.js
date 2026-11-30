@@ -10,6 +10,7 @@ import {
   listTasks, createTask, completeTask, reopenTask, deleteTask,
   listContacts, listCompanyAdmins, taskBucket, escapeHtml, fmtDate, toDate
 } from './crm.js';
+import { resolveCrmCompany } from './company-resolver.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -41,7 +42,7 @@ function taskRowHtml(t) {
       <button class="task-check ${checked ? 'checked' : ''}" data-toggle="${t.id}" aria-label="Toggle">${checked ? '✓' : ''}</button>
       <div class="task-main">
         ${t.contactId
-          ? `<a class="task-title" href="/contact.html?id=${encodeURIComponent(t.contactId)}" style="text-decoration:none;">${escapeHtml(t.title)}</a>`
+          ? `<a class="task-title" href="/contact?id=${encodeURIComponent(t.contactId)}" style="text-decoration:none;">${escapeHtml(t.title)}</a>`
           : `<div class="task-title">${escapeHtml(t.title)}</div>`}
         <div class="task-meta">${meta.join('<span>·</span>')}</div>
       </div>
@@ -200,11 +201,12 @@ async function reload() {
 
 async function resolveCompanyId(uid, info) {
   let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (!companyId && info.isAdmin) {
+  if (info.isAdmin) {
     try {
-      const q = query(collection(db, 'companies'), where('adminUids', 'array-contains', uid), limit(1));
-      const snap = await getDocs(q);
-      if (!snap.empty) companyId = snap.docs[0].id;
+      // Multi-company aware: honors ?companyId=, then the pick remembered
+      // from the switcher, then the user's own company.
+      const resolved = await resolveCrmCompany(uid, { own: info.companyId || null });
+      if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }
   return companyId;

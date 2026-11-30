@@ -135,95 +135,85 @@ export async function listPosts({ pageSize = 20, after = null, role = 'user', co
     }
   }
 
-  function applyCategoryClause(parts) {
-    if (category) parts.push(where('category', '==', category));
-    return parts;
-  }
+  // ── Public feed ────────────────────────────────────────────────────
+  // The feed is several queries merged by time: the member's company posts
+  // and the global ones, plus (for #general) an unfiltered pass that picks up
+  // old posts saved before channels existed, which have no category.
+  //
+  // All of them page on ONE cursor: the createdAt of the oldest post already
+  // shown. The cursor used to be the last document of the company query
+  // alone, so a company with no posts in a channel never advanced it ("Load
+  // more" reloaded page one forever) and posts between the two queries' cut
+  // points were skipped.
+  //
+  // A page is only trusted down to the newest "cut point" among queries that
+  // still have more to give; anything older might be missing a neighbour
+  // from another query, so it waits for the next page.
+  const ms = (p) => (p && p.createdAt && p.createdAt.toMillis ? p.createdAt.toMillis() : 0);
+  const scopes = role === 'owner' ? [[]]
+    : companyId ? [[where('companyId', '==', companyId)], [where('companyId', '==', null)]]
+      : [[where('companyId', '==', null)]];
+  const plans = [];
+  scopes.forEach((scope) => {
+    plans.push({ scope, filtered: !!category, legacy: false });
+    if (includeLegacyAsGeneral) plans.push({ scope, filtered: false, legacy: true });
+  });
 
-  async function runQ(base) {
-    const parts = applyCategoryClause([base]);
-    parts.push(orderBy('createdAt', 'desc'));
-    if (after) parts.push(startAfter(after));
-    parts.push(limit(pageSize));
-    const q = query(...parts);
-    const snap = await getDocs(q);
-    snap.forEach((d) => {
-      results.push({ id: d.id, ...d.data(), _snap: d });
-    });
-    if (!snap.empty) lastDoc = snap.docs[snap.docs.length - 1];
-  }
-
-  // Second-pass fetch for legacy posts (no `category` field) — only when the
-  // active channel is 'general'. We can't directly query "missing field", so
-  // we re-fetch without the where clause and filter client-side, dedup by id.
-  async function runLegacyMerge(base, into) {
-    const parts = [base, orderBy('createdAt', 'desc')];
-    if (after) parts.push(startAfter(after));
-    parts.push(limit(pageSize));
-    const snap = await getDocs(query(...parts));
-    const seen = new Set(into.map((p) => p.id));
-    snap.forEach((d) => {
-      if (seen.has(d.id)) return;
-      const data = d.data();
-      // Treat missing category as 'general'. Anything else is excluded.
-      if (data.category && data.category !== 'general') return;
-      into.push({ id: d.id, ...data, _snap: d });
-    });
-  }
-
+  let cursor = after;           // a createdAt Timestamp (or a doc snapshot)
+  let done = false;
+  const byId = new Map();
   try {
-    if (role === 'owner') {
-      // Owner: all posts.
-      await runQ(collection(db, 'posts'));
-      if (includeLegacyAsGeneral) await runLegacyMerge(collection(db, 'posts'), results);
-    } else if (companyId) {
-      // Company user: company posts + global.
-      await runQ(query(collection(db, 'posts'), where('companyId', '==', companyId)));
-      if (includeLegacyAsGeneral) {
-        await runLegacyMerge(query(collection(db, 'posts'), where('companyId', '==', companyId)), results);
-      }
-      // Second fetch for global posts.
-      const globalResults = [];
-      const gqBase = [collection(db, 'posts'), where('companyId', '==', null)];
-      if (category) gqBase.push(where('category', '==', category));
-      gqBase.push(orderBy('createdAt', 'desc'));
-      if (after) gqBase.push(startAfter(after));
-      gqBase.push(limit(pageSize));
-      try {
-        const gsnap = await getDocs(query(...gqBase));
-        gsnap.forEach((d) => globalResults.push({ id: d.id, ...d.data(), _snap: d }));
-        if (includeLegacyAsGeneral) {
-          await runLegacyMerge(query(collection(db, 'posts'), where('companyId', '==', null)), globalResults);
+    // A round can come back thin (the unfiltered pass may hold nothing for
+    // this channel), so keep going until the page fills or the feed ends.
+    for (let round = 0; round < 6 && byId.size < pageSize && !done; round++) {
+      const roundCursor = cursor;
+      const batches = await Promise.all(plans.map(async (pl, i) => {
+        const parts = [collection(db, 'posts'), ...pl.scope];
+        if (pl.filtered) parts.push(where('category', '==', category));
+        parts.push(orderBy('createdAt', 'desc'));
+        if (roundCursor) parts.push(startAfter(roundCursor));
+        parts.push(limit(pageSize));
+        try {
+          return { pl, snap: await getDocs(query(...parts)) };
+        } catch (e) {
+          // The first query is the feed itself; the others are extras (a
+          // missing index on one must not blank the page).
+          if (i === 0) throw e;
+          console.warn('[community] listPosts side query failed', e);
+          return { pl, snap: null };
         }
-      } catch (e) { /* missing index tolerated for v1 */ }
-      // Merge + resort.
-      const merged = [...results, ...globalResults];
-      merged.sort((a, b) => {
-        const ta = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
-        const tb = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
-        return tb - ta;
+      }));
+
+      let floorMs = 0;
+      let floorStamp = null;
+      batches.forEach(({ snap }) => {
+        if (!snap || snap.size < pageSize) return;          // this query is exhausted
+        const last = snap.docs[snap.docs.length - 1].data();
+        if (ms(last) > floorMs) { floorMs = ms(last); floorStamp = last.createdAt; }
       });
-      return { posts: merged.slice(0, pageSize), lastDoc, done: merged.length < pageSize };
-    } else {
-      // Individual buyer: only global posts.
-      await runQ(query(collection(db, 'posts'), where('companyId', '==', null)));
-      if (includeLegacyAsGeneral) {
-        await runLegacyMerge(query(collection(db, 'posts'), where('companyId', '==', null)), results);
-      }
+      batches.forEach(({ pl, snap }) => {
+        if (!snap) return;
+        snap.forEach((d) => {
+          const data = d.data();
+          // Legacy pass: no category counts as #general, anything else is not ours.
+          if (pl.legacy && data.category && data.category !== 'general') return;
+          if (floorMs && ms(data) < floorMs) return;
+          if (!byId.has(d.id)) byId.set(d.id, { id: d.id, ...data, _snap: d });
+        });
+      });
+      if (floorStamp) cursor = floorStamp; else done = true;
     }
   } catch (e) {
     console.warn('[community] listPosts failed', e);
     return { posts: [], lastDoc: null, done: true, error: e };
   }
 
-  // Re-sort owner/individual paths after potential legacy merge.
-  results.sort((a, b) => {
-    const ta = a.createdAt && a.createdAt.toMillis ? a.createdAt.toMillis() : 0;
-    const tb = b.createdAt && b.createdAt.toMillis ? b.createdAt.toMillis() : 0;
-    return tb - ta;
-  });
-
-  return { posts: results.slice(0, pageSize), lastDoc, done: results.length < pageSize };
+  const sorted = Array.from(byId.values()).sort((a, b) => ms(b) - ms(a));
+  if (sorted.length > pageSize) {
+    const page = sorted.slice(0, pageSize);
+    return { posts: page, lastDoc: page[page.length - 1].createdAt || cursor, done: false };
+  }
+  return { posts: sorted, lastDoc: cursor, done };
 }
 
 export async function getLatestPostTimestamp({ role = 'user', companyId = null } = {}) {
@@ -293,7 +283,8 @@ export async function createPost({ text, imageFile, companyId = null, author, ca
   if (!firebaseReady) throw new Error('Firebase unavailable');
   const user = auth.currentUser;
   if (!user) throw new Error('Not signed in');
-  if (!text || !text.trim()) throw new Error('Post text is required');
+  // A photo on its own is a post; only a post with neither is empty.
+  if ((!text || !text.trim()) && !imageFile) throw new Error('Write something or add a photo.');
   const cat = isValidChannelKey(category) ? category : 'general';
   const mentions = Array.isArray(mentionedUids)
     ? Array.from(new Set(mentionedUids.filter((u) => typeof u === 'string' && u))).slice(0, 10)
@@ -984,13 +975,19 @@ export function subscribeToFeed({ category = null, role = 'user', companyId = nu
   const includeLegacyAsGeneral = category === 'general';
   let live = true;
 
-  function buildQuery(base) {
+  // `filtered` adds the channel clause. #general runs BOTH: a filtered
+  // listener (so twenty newer posts in other channels cannot empty it) and an
+  // unfiltered one that only contributes old posts with no category.
+  function buildQuery(base, filtered) {
     const parts = [base];
-    if (category && !includeLegacyAsGeneral) parts.push(where('category', '==', category));
+    if (category && filtered) parts.push(where('category', '==', category));
     parts.push(orderBy('createdAt', 'desc'));
     parts.push(limit(pageSize));
     return query(...parts);
   }
+  // Which listeners currently hold each post. A post leaving one listener's
+  // window is only gone from the feed when no other listener still has it.
+  const holders = new Map();
 
   function emit(diffsBatch) {
     if (!live || typeof onChange !== 'function') return;
@@ -1008,19 +1005,21 @@ export function subscribeToFeed({ category = null, role = 'user', companyId = nu
       const data = { id: c.doc.id, ...c.doc.data(), _snap: c.doc };
       // Legacy fallback for #general: only include posts where category is
       // missing or === 'general'. Same logic listPosts uses.
-      if (includeLegacyAsGeneral && data.category && data.category !== 'general') {
-        if (merged.has(data.id)) {
+      const held = holders.get(data.id) || new Set();
+      const foreign = includeLegacyAsGeneral && data.category && data.category !== 'general';
+      if (c.type === 'removed' || foreign) {
+        held.delete(sourceTag);
+        if (held.size) holders.set(data.id, held); else holders.delete(data.id);
+        if (!held.size && merged.has(data.id)) {
           merged.delete(data.id);
           changes.push({ type: 'removed', post: data, oldIndex: c.oldIndex });
         }
-        return;
-      }
-      if (c.type === 'removed') {
-        merged.delete(data.id);
-        changes.push({ type: 'removed', post: data, oldIndex: c.oldIndex });
       } else {
+        const isNew = !merged.has(data.id);
+        held.add(sourceTag);
+        holders.set(data.id, held);
         merged.set(data.id, data);
-        changes.push({ type: c.type, post: data, oldIndex: c.oldIndex });
+        changes.push({ type: isNew ? c.type : 'modified', post: data, oldIndex: c.oldIndex });
       }
     });
     emit(changes);
@@ -1039,14 +1038,18 @@ export function subscribeToFeed({ category = null, role = 'user', companyId = nu
   if (privateChannel) {
     // One listener on the channel's own subcollection. Membership already
     // decided who is here, so there is no company/global split to merge.
-    watch(buildQuery(postsCol(privateChannel)), 'private');
-  } else if (role === 'owner') {
-    watch(buildQuery(collection(db, 'posts')), 'all');
-  } else if (companyId) {
-    watch(buildQuery(query(collection(db, 'posts'), where('companyId', '==', companyId))), 'company');
-    watch(buildQuery(query(collection(db, 'posts'), where('companyId', '==', null))), 'global');
+    watch(buildQuery(postsCol(privateChannel), true), 'private');
   } else {
-    watch(buildQuery(query(collection(db, 'posts'), where('companyId', '==', null))), 'global-only');
+    const bases = role === 'owner'
+      ? [['all', collection(db, 'posts')]]
+      : companyId
+        ? [['company', query(collection(db, 'posts'), where('companyId', '==', companyId))],
+           ['global', query(collection(db, 'posts'), where('companyId', '==', null))]]
+        : [['global-only', query(collection(db, 'posts'), where('companyId', '==', null))]];
+    bases.forEach(([tag, base]) => {
+      watch(buildQuery(base, true), tag);
+      if (includeLegacyAsGeneral) watch(buildQuery(base, false), tag + '-legacy');
+    });
   }
 
   return function unsubscribe() {
@@ -1082,7 +1085,7 @@ export function renderTextWithMentions(text) {
     const safeUid = encodeURIComponent(p.uid);
     html = html.replace(
       ` MENTION_${i} `,
-      `<a class="c-mention" href="/profile.html?uid=${safeUid}">@${safeName}</a>`
+      `<a class="c-mention" href="/profile?uid=${safeUid}">@${safeName}</a>`
     );
   });
   return { html, mentionedUids };

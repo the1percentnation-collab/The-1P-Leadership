@@ -725,11 +725,11 @@ async function openCampaignModal() {
 // ────────────────────────────────────────────────────────────────
 async function resolveCompanyId(uid, info) {
   let companyId = info.companyId || null;
-  if (!companyId && info.isAdmin) {
+  if (info.isAdmin) {
     try {
       // Multi-company aware: honors ?companyId=, remembers the last pick,
       // and never silently lands an admin of two companies in the wrong one.
-      const resolved = await resolveCrmCompany(uid);
+      const resolved = await resolveCrmCompany(uid, { own: info.companyId || null });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }

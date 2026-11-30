@@ -68,7 +68,7 @@
     var text = document.createElement('div');
     text.style.cssText = 'flex:1 1 320px;line-height:1.5;';
     text.innerHTML = 'We use cookies for sign-in and to measure site usage. See our ' +
-      '<a href="/privacy.html" style="color:#ff5a5c;">Privacy Policy</a>. ' +
+      '<a href="/privacy" style="color:#ff5a5c;">Privacy Policy</a>. ' +
       'You can accept analytics cookies or decline non-essential ones.';
 
     var btns = document.createElement('div');

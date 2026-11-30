@@ -12,6 +12,7 @@ import { listVisibleProducts, joinEarlyAccess, escapeHtml } from './products.js'
 import { normalizeProduct, visibleOn, ctaFor, sortForDisplay } from './catalog-core.js';
 import { fmtLaunchDate, launchCountdown } from './launch-date.js';
 import { openInterestModal } from './product-interest.js';
+import { friendlyError } from './friendly-error.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -49,7 +50,7 @@ function ctaHtml(item) {
     case 'notify':
       return `<button class="btn btn-primary" data-interest="${id}">Notify me</button>`;
     default:
-      return `<a class="btn btn-primary" href="/courses.html">View it →</a>`;
+      return `<a class="btn btn-primary" href="/courses">View it →</a>`;
   }
 }
 
@@ -132,7 +133,7 @@ async function buyProduct(btn) {
   } catch (err) {
     btn.disabled = false;
     btn.textContent = original;
-    alert(err.message || 'Could not start checkout. Please try again.');
+    alert(friendlyError(err, 'Could not start checkout. Please try again.'));
   }
 }
 
@@ -149,7 +150,7 @@ function wireEarlyAccess() {
       msg.className = 'pre-msg ok';
       $('early-form').reset();
     } catch (err) {
-      msg.textContent = err.message || String(err);
+      msg.textContent = friendlyError(err, 'We could not add you just now. Please try again.');
       msg.className = 'pre-msg err';
     }
   });

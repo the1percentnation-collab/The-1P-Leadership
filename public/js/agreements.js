@@ -141,7 +141,7 @@ async function renderList() {
       <td>${esc(fmtDate(x.a.event.date) || '—')}</td>
       <td>${esc(fmtMoney(computeFees(x.a).total))}</td>
       <td>${pill(x.raw.status)}</td>
-      <td class="ag-row-actions"><a class="btn btn-ghost btn-sm" href="/agreements.html?id=${encodeURIComponent(x.id)}">Open</a></td>
+      <td class="ag-row-actions"><a class="btn btn-ghost btn-sm" href="/agreements?id=${encodeURIComponent(x.id)}">Open</a></td>
     </tr>`).join('')
     : '<tr><td colspan="6" class="ag-muted">No agreements yet.</td></tr>';
 }
@@ -334,7 +334,7 @@ async function printIt() {
 
 async function openEditor(id) {
   const snap = await getDoc(doc(db, COL, id));
-  if (!snap.exists()) { gate('That agreement does not exist. <a href="/agreements.html" style="color:var(--red);">Back to all agreements</a>'); return; }
+  if (!snap.exists()) { gate('That agreement does not exist. <a href="/agreements" style="color:var(--red);">Back to all agreements</a>'); return; }
   current = { id, raw: snap.data(), data: normalizeAgreement(snap.data()) };
   $('view-editor').style.display = 'block';
   fillForm();

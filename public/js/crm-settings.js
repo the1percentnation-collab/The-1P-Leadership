@@ -69,8 +69,8 @@ function render() {
         Imports match on email, so an updated list tops up what is already here.
       </div>
       <div class="crm-save-row" style="margin-top:16px;">
-        <a class="btn btn-ghost" href="/crm-import.html?companyId=${encodeURIComponent(state.companyId)}">Import contacts from CSV</a>
-        <a class="btn btn-ghost" href="/crm.html">Export from Contacts</a>
+        <a class="btn btn-ghost" href="/crm-import?companyId=${encodeURIComponent(state.companyId)}">Import contacts from CSV</a>
+        <a class="btn btn-ghost" href="/crm">Export from Contacts</a>
       </div>
     </div>
 
@@ -850,11 +850,11 @@ async function main() {
 
   const content = renderCrmShell({ active: 'settings', title: 'CRM Settings', user: u, role: info.role });
   let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (!companyId && info.isAdmin) {
+  if (info.isAdmin) {
     try {
       // Multi-company aware: honors ?companyId=, remembers the last pick,
       // and never silently lands an admin of two companies in the wrong one.
-      const resolved = await resolveCrmCompany(u.uid);
+      const resolved = await resolveCrmCompany(u.uid, { own: info.companyId || null });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }

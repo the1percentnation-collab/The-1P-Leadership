@@ -521,7 +521,7 @@ function renderContinueCard() {
           <div class="academy-continue-title">No active courses yet</div>
           <div class="academy-continue-sub">Browse the Academy library and sign up for your first course — the work starts when you choose.</div>
         </div>
-        <a class="btn btn-primary btn-cta-pulse" href="/courses.html">Browse courses →</a>
+        <a class="btn btn-primary btn-cta-pulse" href="/courses">Browse courses →</a>
       </div>
     `;
     return;
@@ -866,7 +866,7 @@ function renderLeaderboard(rows, stats, uid) {
 
   if (!top.length) {
     list.innerHTML = `
-      <a class="hub-person" href="/community.html">
+      <a class="hub-person" href="/community">
         <span class="hub-person-face">1</span>
         <span class="hub-person-main">
           <span class="hub-person-name">The board is open</span>
@@ -879,7 +879,7 @@ function renderLeaderboard(rows, stats, uid) {
 
   const myRank = ranked.findIndex((r) => r.uid === uid);
   const row = (r, i, isMe) => `
-    <a class="hub-person${isMe ? ' is-me' : ''}" href="/community.html">
+    <a class="hub-person${isMe ? ' is-me' : ''}" href="/community">
       <span class="hub-person-rank">${i + 1}</span>
       <span class="hub-person-face">${r.avatarUrl
         ? `<img src="${escapeHtml(r.avatarUrl)}" alt="">`

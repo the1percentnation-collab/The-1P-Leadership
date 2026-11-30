@@ -79,7 +79,7 @@ export function renderCrmShell({ active = 'contacts', title = 'CRM', user = null
     <div class="crm-app">
       <div class="crm-drawer-scrim" id="crm-drawer-scrim" hidden></div>
       <aside class="crm-sidebar" id="crm-sidebar">
-        <a class="crm-sidebar-brand" href="/dashboard.html" aria-label="The One Percent Academy">
+        <a class="crm-sidebar-brand" href="/dashboard" aria-label="The One Percent Academy">
           <img src="/assets/academy-logo.png" alt="" class="crm-sidebar-logo">
           <span class="crm-sidebar-brandtext">CRM</span>
         </a>
@@ -157,7 +157,7 @@ export function renderCrmShell({ active = 'contacts', title = 'CRM', user = null
  */
 export function setCrmUnreadCount(n) {
   const count = Number(n) || 0;
-  const link = document.querySelector('.crm-nav-item[href="/conversations.html"]');
+  const link = document.querySelector('.crm-nav-item[href="/conversations"]');
   if (!link) return;
   let badge = link.querySelector('.crm-nav-unread');
   if (!count) { if (badge) badge.remove(); return; }

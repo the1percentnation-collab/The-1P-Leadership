@@ -11,6 +11,7 @@
     gtag("config", "G-RBH536HRZE");
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="robots" content="noindex">
   <title>Create account | The One Percent Academy</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -48,7 +49,7 @@
       </form>
 
       <div class="auth-footer">
-        <a href="/login.html" id="link-login">I already have an account</a>
+        <a href="/login" id="link-login">I already have an account</a>
       </div>
       <div class="auth-back">
         <a class="back-to-main" href="https://the1pnation.com">← Back to Main Site</a>
@@ -65,12 +66,12 @@
     // same-site-path check as login's nextUrl, so `next` is never an open redirect.
     function onboardingUrl() {
       const n = new URLSearchParams(location.search).get('next');
-      return n && n.startsWith('/') && !n.startsWith('//') ? '/onboarding?next=' + encodeURIComponent(n) : '/onboarding';
+      return n && n.startsWith('/') && !n.startsWith('//') && !/[\\\u0000-\u001f]/.test(n) ? '/onboarding?next=' + encodeURIComponent(n) : '/onboarding';
     }
     // "I already have an account" keeps the same destination.
     {
       const n = new URLSearchParams(location.search).get('next');
-      if (n && n.startsWith('/') && !n.startsWith('//')) $('link-login').href = '/login.html?next=' + encodeURIComponent(n);
+      if (n && n.startsWith('/') && !n.startsWith('//') && !/[\\\u0000-\u001f]/.test(n)) $('link-login').href = '/login.html?next=' + encodeURIComponent(n);
     }
     const msg = $('auth-msg');
     function showErr(txt) { msg.innerHTML = `<div class="auth-error">${txt}</div>`; }

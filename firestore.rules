@@ -160,7 +160,12 @@ service cloud.firestore {
                      // webhook; a user who could set it would open every
                      // membership course and the whole library for free.
                      && !('membershipActive' in request.resource.data)
-                     && !('membership' in request.resource.data));
+                     && !('membership' in request.resource.data)
+                     // The profile email is what grants, CRM links and owner
+                     // lookups match on, so it must be the account's own
+                     // address, never one typed in.
+                     && (request.resource.data.get('email', null) == null
+                         || request.resource.data.email == request.auth.token.email));
       // On UPDATE the privilege fields must be byte-for-byte unchanged from the
       // existing doc. (Owner writes bypass; server writes use the Admin SDK.)
       allow update: if isOwner() || (isSelf(uid)
@@ -189,7 +194,11 @@ service cloud.firestore {
                      // CRM link + welcome-email bookkeeping — server-only, same reasoning as create.
                      && request.resource.data.get('crmContactId', null) == resource.data.get('crmContactId', null)
                      && request.resource.data.get('crmCompanyId', null) == resource.data.get('crmCompanyId', null)
-                     && request.resource.data.get('welcomeEmailStatus', null) == resource.data.get('welcomeEmailStatus', null));
+                     && request.resource.data.get('welcomeEmailStatus', null) == resource.data.get('welcomeEmailStatus', null)
+                     // Email: left as it is, or set to the account's own address.
+                     && (request.resource.data.get('email', null) == resource.data.get('email', null)
+                         || request.resource.data.get('email', null) == null
+                         || request.resource.data.email == request.auth.token.email));
       allow delete: if isOwner();
 
       // users/{uid}/progress/{moduleId} — STRICTLY private to the user (and owner).
@@ -454,7 +463,8 @@ service cloud.firestore {
       allow update: if isOwner()
                     || (isSignedIn()
                         && request.auth.uid in resource.data.adminUids
-                        && request.resource.data.adminUids == resource.data.adminUids);
+                        && !request.resource.data.diff(resource.data).affectedKeys()
+                              .hasAny(['adminUids', 'seatCount', 'seatsUsed', 'tier']));
 
       // companies/{cid}/invites/{inviteId} — company admins and owner only.
       //
@@ -489,8 +499,33 @@ service cloud.firestore {
         allow delete: if isOwner() || isCompanyAdmin(cid);
         // Owner can write freely; members can update their own aggregate digest fields
         // (completedCount, lastActiveAt, capstoneStatus) but not reassign their uid.
-        allow create, update: if isOwner()
-                               || (isSignedIn() && request.auth.uid == mUid);
+        // The caller must really belong to this company (companyId is frozen
+        // against self-writes), and may only touch the digest fields the
+        // course player mirrors. Without both checks any signed-in user could
+        // plant a row, with any name or email, in any company's roster.
+        allow create: if isOwner()
+                       || (isSignedIn() && request.auth.uid == mUid
+                           && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+                           && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.companyId == cid
+                           && request.resource.data.keys().hasOnly(
+                                ['uid', 'displayName', 'email', 'avatarUrl', 'bio', 'role', 'completedCount',
+                                 'currentModule', 'lastActiveAt', 'capstoneStatus'])
+                           && request.resource.data.get('uid', mUid) == mUid
+                           && request.resource.data.get('role', 'user') ==
+                                get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user')
+                           && request.resource.data.get('email', null) in [null, request.auth.token.email]);
+        allow update: if isOwner()
+                       || (isSignedIn() && request.auth.uid == mUid
+                           && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+                           && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.companyId == cid
+                           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
+                                ['uid', 'displayName', 'email', 'avatarUrl', 'bio', 'role', 'completedCount',
+                                 'currentModule', 'lastActiveAt', 'capstoneStatus'])
+                           && request.resource.data.get('uid', mUid) == mUid
+                           && request.resource.data.get('role', 'user') ==
+                                get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user')
+                           && request.resource.data.get('email', null) in
+                                [null, request.auth.token.email, resource.data.get('email', null)]);
       }
 
       // ──────────────────────────────────────────────────────────────
@@ -621,8 +656,15 @@ service cloud.firestore {
       // fetches, so it is written server-side only.
       match /voicemailDrops/{dropId} {
         allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create, update: if (isOwner() || isCompanyAdmin(cid))
-                               && !request.resource.data.keys().hasAny(['playToken']);
+        // storagePath is what the public audio endpoint streams, so it must
+        // stay inside this company's voicemail folder and never move.
+        allow create: if (isOwner() || isCompanyAdmin(cid))
+                       && !request.resource.data.keys().hasAny(['playToken'])
+                       && (!('storagePath' in request.resource.data)
+                           || request.resource.data.storagePath.matches('^companies/' + cid + '/voicemails/[^/]+$'));
+        allow update: if (isOwner() || isCompanyAdmin(cid))
+                       && !request.resource.data.diff(resource.data).affectedKeys()
+                             .hasAny(['playToken', 'storagePath']);
         allow delete: if isOwner() || isCompanyAdmin(cid);
       }
 
@@ -737,6 +779,11 @@ service cloud.firestore {
         && request.resource.data.commentCount == 0
         && isLegalChannel(request.resource.data)
         && (!('pinned' in request.resource.data) || request.resource.data.pinned == false)
+        // #announcements is for the owner and admins, as its header says.
+        && (request.resource.data.get('category', 'general') != 'announcements' || isAnyAdmin())
+        // The badge beside a post is drawn from authorRole, so a member may
+        // not label their own post as written by an owner or admin.
+        && (request.resource.data.get('authorRole', 'user') == 'user' || isAnyAdmin())
         && (
           !('mentionedUids' in request.resource.data)
           || (request.resource.data.mentionedUids is list

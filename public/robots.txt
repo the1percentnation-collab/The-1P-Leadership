@@ -1,0 +1,6 @@
+# Staff and member pages carry their own noindex tag, so they are left
+# crawlable here: a crawler has to fetch a page to see that tag.
+User-agent: *
+Disallow: /api/
+
+Sitemap: https://the1pnation.com/sitemap.xml

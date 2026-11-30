@@ -95,7 +95,11 @@ export function parseCsv(text) {
 
 /** Quote a single value if it contains a delimiter, quote, or newline. */
 function csvCell(value) {
-  const s = value == null ? '' : String(value);
+  let s = value == null ? '' : String(value);
+  // A cell that starts with = + - @ runs as a formula when the export is
+  // opened in a spreadsheet, and names and sources here come from public
+  // forms. A leading apostrophe makes the cell plain text.
+  if (typeof value !== 'number' && /^[=+\-@\t\r]/.test(s)) s = `'${s}`;
   return /[",\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
 }
 

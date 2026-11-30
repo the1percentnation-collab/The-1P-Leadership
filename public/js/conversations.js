@@ -123,7 +123,7 @@ async function openThread(convId) {
 
   host.innerHTML = `
     <div class="sms-thread-head">
-      <a href="/contact.html?id=${encodeURIComponent(convId)}" class="sms-thread-name">${escapeHtml(contactName(convId, conv && conv.contactPhone))}</a>
+      <a href="/contact?id=${encodeURIComponent(convId)}" class="sms-thread-name">${escapeHtml(contactName(convId, conv && conv.contactPhone))}</a>
       <span class="crm-mini-sub">${escapeHtml((conv && conv.contactPhone) || '')}</span>
       <span style="flex:1;"></span>
       <button class="crm-quick-btn" id="sms-call" ${state.contacts[convId] ? '' : 'disabled'} title="Call this contact">&#9742; Call</button>
@@ -195,11 +195,11 @@ async function main() {
 
   const content = renderCrmShell({ active: 'conversations', title: 'Conversations', user: u, role: info.role });
   let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (!companyId && info.isAdmin) {
+  if (info.isAdmin) {
     try {
       // Multi-company aware: honors ?companyId=, remembers the last pick,
       // and never silently lands an admin of two companies in the wrong one.
-      const resolved = await resolveCrmCompany(u.uid);
+      const resolved = await resolveCrmCompany(u.uid, { own: info.companyId || null });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }

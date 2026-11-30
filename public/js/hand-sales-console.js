@@ -233,7 +233,7 @@ function orderCardHtml(o) {
             ${o.status === 'shipped' || o.status === 'done' ? '<button data-act="copy-shipped">Copy shipped message</button><button data-act="copy-review">Copy review ask</button>' : ''}
             ${o.status === 'shipped' || o.status === 'done' ? '<button data-act="ship">Update tracking</button>' : ''}
             ${isPaid(o) && o.status !== 'cancelled' ? '<button data-act="unpay">Mark unpaid</button>' : ''}
-            ${o.contactId ? `<a href="/contact.html?id=${encodeURIComponent(o.contactId)}">Open in CRM</a>` : ''}
+            ${o.contactId ? `<a href="/contact?id=${encodeURIComponent(o.contactId)}">Open in CRM</a>` : ''}
             ${o.status === 'cancelled' ? '<button data-act="reopen">Reopen</button>' : '<button data-act="cancel" class="danger">Cancel order</button>'}
           </div></details>` : `
           <select class="c-input crm-select hs-act" data-act="stripe-status">
@@ -573,12 +573,12 @@ function showCreated(res) {
   if (!isPaid(o)) {
     openSendForm(o, {
       title: `${o.invoiceNumber} created`,
-      lead: `Send them the invoice. A reminder to collect ${formatMoney(o.amountTotal)} is in <a href="/tasks.html">Tasks</a>${res.emailed ? `, and the invoice was emailed to ${esc(o.buyer.email)}` : ''}.`
+      lead: `Send them the invoice. A reminder to collect ${formatMoney(o.amountTotal)} is in <a href="/tasks">Tasks</a>${res.emailed ? `, and the invoice was emailed to ${esc(o.buyer.email)}` : ''}.`
     });
     return;
   }
   openModal(`${o.invoiceNumber} created`, `
-    <p class="hs-lead">Paid and on your list to ${o.delivery === 'hand' ? 'deliver' : 'ship'}. A reminder is in <a href="/tasks.html">Tasks</a>.</p>
+    <p class="hs-lead">Paid and on your list to ${o.delivery === 'hand' ? 'deliver' : 'ship'}. A reminder is in <a href="/tasks">Tasks</a>.</p>
     <div class="crm-modal-actions">
       <a class="btn btn-ghost" href="${esc(invoiceUrl(o))}" target="_blank" rel="noopener">Open invoice</a>
       <button class="btn btn-primary" data-close>Done</button>
@@ -687,7 +687,7 @@ function openSendForm(o, { title, lead, reminder = false } = {}) {
         } catch (e) {
           btn.disabled = false; btn.textContent = 'Text from CRM number';
           const consent = /consent|opted out/i.test(errMsg(e));
-          fail(e, consent ? ` <a href="/contact.html?id=${encodeURIComponent(o.contactId)}" target="_blank" rel="noopener">Open their record</a>${phoneText ? ', or use Text from my phone.' : '.'}` : '');
+          fail(e, consent ? ` <a href="/contact?id=${encodeURIComponent(o.contactId)}" target="_blank" rel="noopener">Open their record</a>${phoneText ? ', or use Text from my phone.' : '.'}` : '');
           return;
         }
         return done('sms', `${noun} texted to ${b.name || b.phone}.`);

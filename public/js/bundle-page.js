@@ -23,7 +23,10 @@ const COURSE_SLUG = 'icant';
 // Promo links: /bundle.html?promo=CODE pre-applies the code, so Anthony can
 // hand out one URL instead of a code to type. Validated and priced in by
 // createCheckoutSession; the client never trusts it.
-const PROMO = (new URLSearchParams(location.search).get('promo') || '').trim().toUpperCase() || null;
+// The code is echoed into the page, so it is cut down to the characters a
+// real code can contain. Anything else in the link is dropped.
+const PROMO = (new URLSearchParams(location.search).get('promo') || '')
+  .trim().toUpperCase().replace(/[^A-Z0-9_-]/g, '').slice(0, 40) || null;
 const COURSE_URL = `/courses.html?course=${encodeURIComponent(COURSE_SLUG)}`;
 
 const $ = (id) => document.getElementById(id);

@@ -102,7 +102,7 @@ function shadowedSection() {
     ${rows.map((r) => `
       <div class="ai-evidence-row">
         <div class="ai-ev-main">
-          <a class="rep-drill-name" href="/contact.html?id=${encodeURIComponent(r.contactId)}">${escapeHtml(r.contactName || r.contactId)}</a>
+          <a class="rep-drill-name" href="/contact?id=${encodeURIComponent(r.contactId)}">${escapeHtml(r.contactName || r.contactId)}</a>
           <span class="ai-ev-move">${escapeHtml(stageLabel(r.from))} → <strong>${escapeHtml(stageLabel(r.to))}</strong></span>
           ${r.automationWarnings.length
             ? `<span class="ai-ev-warn" title="${escapeHtml(r.automationWarnings.map((w) => w.sequenceName).join(', '))}">would trigger ${r.automationWarnings.length} sequence${r.automationWarnings.length === 1 ? '' : 's'}</span>`
@@ -288,9 +288,9 @@ async function main() {
   const content = renderCrmShell({ active: 'ai-log', title: 'AI Activity', user: u, role: info.role });
 
   let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (!companyId && info.isAdmin) {
+  if (info.isAdmin) {
     try {
-      const resolved = await resolveCrmCompany(u.uid);
+      const resolved = await resolveCrmCompany(u.uid, { own: info.companyId || null });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }

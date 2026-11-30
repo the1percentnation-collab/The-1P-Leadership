@@ -210,7 +210,7 @@ function applicantCard(t, { declined }) {
         <span>Applied ${fmtDate(t.appliedAt)}</span>
         <span>${t.hasAccount ? 'Has an account' : 'No account yet'}</span>
         ${t.phone ? `<span>${esc(t.phone)}</span>` : ''}
-        ${t.crmContactId ? `<a href="/contact.html?id=${encodeURIComponent(t.crmContactId)}" style="color:var(--red);">CRM record →</a>` : ''}
+        ${t.crmContactId ? `<a href="/contact?id=${encodeURIComponent(t.crmContactId)}" style="color:var(--red);">CRM record →</a>` : ''}
       </div>
       <div class="tester-actions">
         <button class="btn btn-primary" data-act="approve">${declined ? 'Approve anyway' : 'Approve &amp; grant access'}</button>
@@ -495,7 +495,7 @@ function renderProgressView() {
           <div class="tester-meta" style="margin-top:0;">
             ${t.phone ? `<span>${esc(t.phone)}</span>` : ''}
             <span>Last active ${fmtAgo(t.lastActiveAt)}</span>
-            ${t.crmContactId ? `<a href="/contact.html?id=${encodeURIComponent(t.crmContactId)}" style="color:var(--red);">CRM record →</a>` : ''}
+            ${t.crmContactId ? `<a href="/contact?id=${encodeURIComponent(t.crmContactId)}" style="color:var(--red);">CRM record →</a>` : ''}
           </div>
         </div>
         ${list.map(courseBlock).join('')}

@@ -36,19 +36,29 @@ export async function listAdminCompanies(uid) {
 
 /**
  * Resolve the company a CRM page should open.
- * Priority: explicit choice (?companyId=), the user's own companyId, the
- * remembered pick (if still valid), then the first company they admin.
+ * Priority: an explicit choice (?companyId=), then the pick remembered from
+ * the switcher (if the user still admins it), then the user's own companyId,
+ * then the first company they admin.
+ *
+ * The remembered pick outranks the user's own company on purpose. It used to
+ * be the other way round, so after switching to a second company every nav
+ * click (which carries no ?companyId=) snapped back to the first.
+ *
  * Returns { companyId, companies } — render a switcher when
  * companies.length > 1.
  */
-export async function resolveCrmCompany(uid, { preferred = null } = {}) {
+export async function resolveCrmCompany(uid, { preferred = null, own = null } = {}) {
   const companies = await listAdminCompanies(uid);
   const valid = (cid) => cid && companies.some((c) => c.id === cid);
+  let fromUrl = null;
+  try { fromUrl = new URLSearchParams(location.search).get('companyId'); } catch (e) {}
+  const explicit = preferred || fromUrl || null;
   let companyId = null;
-  if (valid(preferred)) companyId = preferred;
+  if (explicit) companyId = explicit;          // the page was asked for this one
   else if (valid(lsGet())) companyId = lsGet();
+  else if (own) companyId = own;
   else if (companies.length) companyId = companies[0].id;
-  if (companyId) rememberCompany(companyId);
+  if (valid(companyId)) rememberCompany(companyId);
   return { companyId, companies };
 }
 

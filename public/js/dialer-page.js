@@ -245,7 +245,7 @@ function renderMain() {
     <div class="card dial-lead">
       <div class="dial-lead-head">
         <div>
-          <a class="dial-lead-name" href="/contact.html?id=${encodeURIComponent(c.id)}">${escapeHtml(c.name || 'Unnamed')}</a>
+          <a class="dial-lead-name" href="/contact?id=${encodeURIComponent(c.id)}">${escapeHtml(c.name || 'Unnamed')}</a>
           <div class="crm-mini-sub">
             ${escapeHtml(c.phone || 'no phone')}
             ${c.companyName ? ' · ' + escapeHtml(c.companyName) : ''}
@@ -603,9 +603,9 @@ async function main() {
   const content = renderCrmShell({ active: 'dialer', title: 'Dialer', user: u, role: info.role });
   const params = new URLSearchParams(location.search);
   let companyId = params.get('companyId') || info.companyId || null;
-  if (!companyId) {
+  {
     try {
-      const resolved = await resolveCrmCompany(u.uid);
+      const resolved = await resolveCrmCompany(u.uid, { own: info.companyId || null });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }

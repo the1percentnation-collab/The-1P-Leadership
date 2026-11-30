@@ -8,6 +8,7 @@
 
 import { functions, firebaseReady } from './firebase.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { friendlyError } from './friendly-error.js';
 
 const $ = (id) => document.getElementById(id);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -77,7 +78,7 @@ function init() {
       console.warn('[corporate] audit request failed', e);
       btn.disabled = false;
       btn.textContent = 'Request my Alignment Audit →';
-      setMsg((e && e.message) || 'Could not send that. Please try again, or email anthonybrown@the1pnation.com.', 'err');
+      setMsg(friendlyError(e, 'Could not send that. Please try again, or email anthonybrown@the1pnation.com.'), 'err');
     }
   });
 }

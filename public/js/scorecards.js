@@ -132,7 +132,7 @@ async function renderList() {
       <td>${c.sc.sessionDate ? esc(new Date(c.sc.sessionDate + 'T12:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })) : '—'}</td>
       <td>${c.state === 'delivered' ? fmtDay(ms(c.raw.deliveredAt)) : fmtDue(c.due)}</td>
       <td><span class="sc-pill sc-pill-${c.state}">${DUE_LABEL[c.state]}</span></td>
-      <td class="sc-row-actions"><a class="btn btn-ghost btn-sm" href="/scorecards.html?id=${encodeURIComponent(c.id)}">Open</a></td>
+      <td class="sc-row-actions"><a class="btn btn-ghost btn-sm" href="/scorecards?id=${encodeURIComponent(c.id)}">Open</a></td>
     </tr>`).join('')
     : '<tr><td colspan="6" class="sc-muted">No scorecards yet.</td></tr>';
 }
@@ -388,7 +388,7 @@ async function removeScorecard() {
 
 async function openEditor(id) {
   const snap = await getDoc(doc(db, COL, id));
-  if (!snap.exists()) { gate('That scorecard does not exist. <a href="/scorecards.html" style="color:var(--red);">Back to all scorecards</a>'); return; }
+  if (!snap.exists()) { gate('That scorecard does not exist. <a href="/scorecards" style="color:var(--red);">Back to all scorecards</a>'); return; }
   current = { id, sc: normalizeScorecard(snap.data()) };
   $('view-editor').style.display = 'block';
   buildForm();

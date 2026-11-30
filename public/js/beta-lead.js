@@ -106,13 +106,13 @@ function showDone(state, email) {
     cta.innerHTML = '<a class="btn-primary" href="/onboarding">Set up your profile →</a>';
   } else if (state === 'signed-in') {
     text.textContent = `Your application is in and linked to your account (${email}). You are on the list for every course in beta. ${approved}`;
-    cta.innerHTML = '<a class="btn-primary" href="/courses.html">Go to my courses →</a>';
+    cta.innerHTML = '<a class="btn-primary" href="/courses">Go to my courses →</a>';
   } else {
     // An account already exists for this email but the password did not
     // match it. The application still landed, and approval finds the account
     // by email, so all that is left is for them to get back into it.
     text.textContent = `Your application is in. You already have an account with ${email}, so your beta access will be added to it when Anthony approves you. Sign in with your existing password to see it, or reset the password if you have lost it.`;
-    cta.innerHTML = '<a class="btn-primary" href="/login.html">Sign in →</a>';
+    cta.innerHTML = '<a class="btn-primary" href="/login">Sign in →</a>';
   }
 }
 

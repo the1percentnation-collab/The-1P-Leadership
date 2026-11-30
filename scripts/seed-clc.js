@@ -139,16 +139,25 @@ async function main() {
   }
 
   for (const m of MODULES) {
-    const { id, ...rest } = m;
-    await db.collection('courses').doc(SLUG).collection('modules').doc(String(id)).set({
+    const { id, published, ...rest } = m;
+    const ref = db.collection('courses').doc(SLUG).collection('modules').doc(String(id));
+    // Whether a module is published is decided in the course builder once the
+    // course is running. A re-seed (to add exam questions, say) must not put
+    // modules 2-8 back to draft mid-cohort, so the flag is only written the
+    // first time a module is created. seed-brief.js guards the same way.
+    const existing = await ref.get();
+    const keepPublished = existing.exists && typeof existing.data().published === 'boolean';
+    await ref.set({
       id,
       ...rest,
       html: rest.html.trim(),
       tagLabel: rest.pillar,
       sortOrder: id,
+      ...(keepPublished ? {} : { published: !!published }),
       updatedAt: admin.firestore.FieldValue.serverTimestamp()
     }, { merge: true });
-    console.log(`Module ${id} seeded (${rest.published ? 'published' : 'draft'})`);
+    const state = keepPublished ? existing.data().published : !!published;
+    console.log(`Module ${id} seeded (${state ? 'published' : 'draft'}${keepPublished ? ', kept as set in the builder' : ''})`);
   }
 
   // Founding cohort: $1,500 off $3,497 = $1,997, publicly capped at 20.

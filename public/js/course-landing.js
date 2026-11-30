@@ -90,11 +90,11 @@ function heroHtml(course) {
     <div class="cl-hero">
       <div class="cl-hero-inner">
         <div class="cl-hero-main">
-          <a class="cl-back" href="/courses.html"><span class="cl-back-arrow">←</span> Back to courses</a>
+          <a class="cl-back" href="/courses"><span class="cl-back-arrow">←</span> Back to courses</a>
           <nav class="cl-breadcrumb" aria-label="Breadcrumb">
-            <a href="/dashboard.html">Academy</a> <span>›</span>
-            <a href="/courses.html">Courses</a> <span>›</span>
-            <a href="/courses.html">${escapeHtml(course.category || 'All Courses')}</a>
+            <a href="/dashboard">Academy</a> <span>›</span>
+            <a href="/courses">Courses</a> <span>›</span>
+            <a href="/courses">${escapeHtml(course.category || 'All Courses')}</a>
           </nav>
           <h1 class="cl-title">${escapeHtml(course.title)}</h1>
           <p class="cl-subtitle">${escapeHtml(course.subtitle || '')}</p>
@@ -298,7 +298,7 @@ function moreCoursesHtml(course) {
   const rows = others.map((c) => {
     const p = priceInfo(c);
     return `
-      <a class="cl-more-row" href="/course.html?course=${encodeURIComponent(c.slug)}">
+      <a class="cl-more-row" href="/course?course=${encodeURIComponent(c.slug)}">
         <span class="cl-more-thumb">${escapeHtml((c.short || c.title).slice(0, 2).toUpperCase())}</span>
         <span class="cl-more-body">
           <span class="cl-more-title">${escapeHtml(c.title)}</span>
@@ -337,7 +337,7 @@ function purchaseCardHtml(course, { enrolled }) {
 
   let cta;
   if (enrolled) {
-    cta = `<a class="cl-cta" href="/courses.html?course=${encodeURIComponent(course.slug)}">Go to course →</a>`;
+    cta = `<a class="cl-cta" href="/courses?course=${encodeURIComponent(course.slug)}">Go to course →</a>`;
   } else if (isBundle) {
     cta = `<a class="cl-cta" href="${escapeHtml(course.bundleHref || '/bundle.html')}">${course.sellable === false ? 'Get it in the bundle →' : 'See bundle deal →'}</a>`;
   } else if (live) {
@@ -631,7 +631,7 @@ function notFoundHtml() {
     <div class="cl-body"><div class="cl-block" style="text-align:center; padding:80px 20px;">
       <h1 class="cl-title" style="font-size:34px;">Course not found</h1>
       <p class="cl-subtitle">This course may have moved or is no longer available.</p>
-      <a class="btn btn-primary" href="/courses.html" style="margin-top:16px; display:inline-block;">Browse the Course Library →</a>
+      <a class="btn btn-primary" href="/courses" style="margin-top:16px; display:inline-block;">Browse the Course Library →</a>
     </div></div>`;
 }
 

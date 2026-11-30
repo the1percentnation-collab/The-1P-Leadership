@@ -15,11 +15,35 @@ import {
   onAuthStateChanged
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 import {
-  doc, getDoc, setDoc, serverTimestamp
+  doc, getDoc, setDoc, serverTimestamp, arrayRemove
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
 
 const OWNER_EMAIL = 'the1percentnation@gmail.com';
+
+// Course progress, lesson notes and workbook answers are cached in this
+// browser under keys that carry no account id. When a DIFFERENT account signs
+// in on the same browser, that cache belongs to someone else: left in place it
+// was shown to the new account and uploaded into their record. It is cleared
+// here, before any page code reads it. The same account signing back in keeps
+// its cache, so nothing a member wrote on this device is lost.
+const LAST_UID_KEY = '1p_last_uid';
+const ACCOUNT_KEYS = ['1p_clc_state', 'icant-course-v1'];
+const ACCOUNT_PREFIXES = ['1p_note_', '1p_course_progress_', '1p_wb_'];
+function forgetOtherAccountsLocalData(uid) {
+  try {
+    const last = localStorage.getItem(LAST_UID_KEY);
+    if (last && last !== uid) {
+      const doomed = [];
+      for (let i = 0; i < localStorage.length; i++) {
+        const k = localStorage.key(i);
+        if (k && (ACCOUNT_KEYS.includes(k) || ACCOUNT_PREFIXES.some((p) => k.startsWith(p)))) doomed.push(k);
+      }
+      doomed.forEach((k) => localStorage.removeItem(k));
+    }
+    localStorage.setItem(LAST_UID_KEY, uid);
+  } catch (e) { /* storage blocked: nothing cached to leak */ }
+}
 
 let _authReadyResolve;
 const _authReadyPromise = new Promise((r) => { _authReadyResolve = r; });
@@ -28,6 +52,7 @@ let _currentUser = null;
 if (firebaseReady) {
   onAuthStateChanged(auth, (u) => {
     _currentUser = u;
+    if (u) forgetOtherAccountsLocalData(u.uid);
     _authReadyResolve(u);
   });
 } else {
@@ -130,6 +155,16 @@ export async function resetPassword(email) {
 export async function signOut() {
   // Drop the cached role first — after sign-out there is no currentUser to key it by.
   try { clearRoleCache(); } catch (e) {}
+  // Stop this device's push notifications for the account that is leaving,
+  // so a shared device does not keep showing their alerts to the next person.
+  try {
+    const token = localStorage.getItem('fcmTokenHere');
+    const u = auth.currentUser;
+    if (u && token && token !== 'off') {
+      await setDoc(doc(db, 'users', u.uid), { fcmTokens: arrayRemove(token) }, { merge: true });
+      localStorage.removeItem('fcmTokenHere');
+    }
+  } catch (e) { /* best effort; sign-out must still happen */ }
   return fbSignOut(auth);
 }
 

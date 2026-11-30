@@ -107,7 +107,7 @@ function actionsHtml(course) {
   return `
     <div class="cert-actions cert-noprint">
       <button class="btn btn-primary" id="cert-print">Print / Save as PDF</button>
-      <a class="btn btn-ghost" href="/courses.html?course=${encodeURIComponent(course.slug)}">← Back to course</a>
+      <a class="btn btn-ghost" href="/courses?course=${encodeURIComponent(course.slug)}">← Back to course</a>
     </div>`;
 }
 
@@ -139,19 +139,19 @@ async function main() {
     panel(messageHtml({
       title: 'Certificate not found',
       body: 'We could not find that course. Open it from your course library and try again.',
-      actions: '<a class="btn btn-primary" href="/courses.html">Go to Course Library</a>'
+      actions: '<a class="btn btn-primary" href="/courses">Go to Course Library</a>'
     }));
   } else if (course.certificate === false) {
     panel(messageHtml({
       title: 'No certificate for this course',
       body: `${course.title} does not issue a certificate of completion.`,
-      actions: `<a class="btn btn-primary" href="/courses.html?course=${encodeURIComponent(course.slug)}">Back to course</a>`
+      actions: `<a class="btn btn-primary" href="/courses?course=${encodeURIComponent(course.slug)}">Back to course</a>`
     }));
   } else if (!isEnrolled(course.slug) && !isAdmin) {
     panel(messageHtml({
       title: 'Not enrolled',
       body: `You are not enrolled in ${course.title}, so there is no certificate to issue yet.`,
-      actions: '<a class="btn btn-primary" href="/courses.html">Go to Course Library</a>'
+      actions: '<a class="btn btn-primary" href="/courses">Go to Course Library</a>'
     }));
   } else {
     const { done, total, pct, isComplete } = await loadCourseCompletion(course);
@@ -173,7 +173,7 @@ async function main() {
         panel(messageHtml({
           title: 'Certification not issued yet',
           body: 'The 1P Certified Life Coach credential is issued after you complete all modules, pass the written exam, have your recorded session approved, and log 25 approved practice hours. Track your progress on the Certification tab inside the course.',
-          actions: `<a class="btn btn-primary" href="/courses.html?course=${encodeURIComponent(course.slug)}">Open the course →</a>`
+          actions: `<a class="btn btn-primary" href="/courses?course=${encodeURIComponent(course.slug)}">Open the course →</a>`
         }));
         return;
       }
@@ -186,7 +186,7 @@ async function main() {
         body: total === 0
           ? `${course.title} has no lessons published yet, so there is nothing to certify.`
           : `You have completed ${done} of ${total} modules (${pct}%). Finish the remaining ${left} to unlock your certificate.`,
-        actions: `<a class="btn btn-primary" href="/courses.html?course=${encodeURIComponent(course.slug)}">Continue the course →</a>`
+        actions: `<a class="btn btn-primary" href="/courses?course=${encodeURIComponent(course.slug)}">Continue the course →</a>`
       }));
     } else {
       const uid = currentUser() ? currentUser().uid : '';
@@ -224,7 +224,7 @@ async function main() {
         certStylePickerHtml(style) +
         actionsHtml(course) +
         `<p class="cert-note cert-noprint">The name above comes from your profile —
-          <a href="/profile.html">update it there</a> if it should read differently.</p>`
+          <a href="/profile">update it there</a> if it should read differently.</p>`
       );
 
       const printBtn = $('cert-print');

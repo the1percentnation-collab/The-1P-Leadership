@@ -274,15 +274,16 @@
 
 <footer>
   <div class="footer-inner">
-    <div class="footer-copy">© 2025 The One Percent Nation. All rights reserved.</div>
+    <div class="footer-copy">© <span id="yr">2026</span> The One Percent Nation. All rights reserved.</div>
     <div class="footer-legal">
-      <a href="/privacy.html">Privacy Policy</a>
-      <a href="/terms.html">Terms of Service</a>
-      <a href="/contact-us.html">Contact</a>
+      <a href="/privacy">Privacy Policy</a>
+      <a href="/terms">Terms of Service</a>
+      <a href="/contact-us">Contact</a>
     </div>
   </div>
 </footer>
 
 <script type="module" src="/js/beta-lead.js"></script>
+<script>(function(){var y=document.getElementById('yr');if(y)y.textContent=new Date().getFullYear();})();</script>
 </body>
 </html>

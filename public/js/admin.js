@@ -82,8 +82,9 @@ async function loadRoster() {
     });
   }
 
-  // Total modules — known to frontend but we don't import modules.js here; use 8 buckets max.
-  const TOTAL = 8;
+  // The Leader Coach has seven modules (modules.js); the members and profile
+  // pages divide by the same seven, so the three screens agree.
+  const TOTAL = 7;
   if (!rows.length) {
     body.innerHTML = `<tr><td colspan="7" style="color:var(--gray-mid);">No employees yet.</td></tr>`;
     return;
@@ -92,8 +93,8 @@ async function loadRoster() {
     const cc = typeof r.completedCount === 'number' ? r.completedCount : 0;
     const pct = Math.min(100, Math.round((cc / TOTAL) * 100));
     return `<tr>
-      <td>${r.displayName}</td>
-      <td>${r.email}</td>
+      <td>${escapeHtml(r.displayName)}</td>
+      <td>${escapeHtml(r.email)}</td>
       <td>
         <div style="display:flex; align-items:center; gap:8px;">
           <div style="flex:1; max-width:120px; height:4px; background:var(--border); border-radius:2px; overflow:hidden;">
@@ -104,10 +105,10 @@ async function loadRoster() {
       </td>
       <td class="num">${cc}</td>
       <td>${fmtTs(r.lastActiveAt)}</td>
-      <td><span class="pill ${r.capstoneStatus === '—' ? 'pill-muted' : 'pill-warn'}">${r.capstoneStatus}</span></td>
+      <td><span class="pill ${r.capstoneStatus === '—' ? 'pill-muted' : 'pill-warn'}">${escapeHtml(r.capstoneStatus)}</span></td>
       <td style="display:flex; gap:6px; white-space:nowrap;">
-        <button class="btn btn-ghost" data-revoke="${r.uid}" title="Remove from this company — keeps user account + personal progress.">Remove from company</button>
-        <button class="btn btn-ghost roster-delete" data-delete="${r.uid}" data-email="${escapeHtml(r.email)}" title="Permanently delete this user — wipes account, progress, enrollments.">Delete user</button>
+        <button class="btn btn-ghost" data-revoke="${escapeHtml(r.uid)}" title="Remove from this company — keeps user account + personal progress.">Remove from company</button>
+        <button class="btn btn-ghost roster-delete" data-delete="${escapeHtml(r.uid)}" data-email="${escapeHtml(r.email)}" title="Permanently delete this user — wipes account, progress, enrollments.">Delete user</button>
       </td>
     </tr>`;
   }).join('');
@@ -243,11 +244,11 @@ async function main() {
   let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId;
 
   // If admin has no companyId but there's a company where their uid is in adminUids, try that.
-  if (!companyId && info.isAdmin) {
+  if (info.isAdmin) {
     try {
       // Multi-company aware: honors ?companyId=, remembers the last pick,
       // and never silently lands an admin of two companies in the wrong one.
-      const resolved = await resolveCrmCompany(u.uid);
+      const resolved = await resolveCrmCompany(u.uid, { own: info.companyId || null });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }

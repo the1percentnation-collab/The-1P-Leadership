@@ -34,7 +34,7 @@ const PANEL_HTML = `
       </button>
       <div class="crm-toolbar-actions" id="crm-toolbar-actions">
         <button class="btn btn-ghost" id="btn-export-csv" title="Download the contacts currently shown">Export CSV</button>
-        <a class="btn btn-ghost" id="btn-import-csv" href="/crm-import.html">Import CSV</a>
+        <a class="btn btn-ghost" id="btn-import-csv" href="/crm-import">Import CSV</a>
       </div>
     </div>
     <button class="btn btn-primary" id="btn-new-contact">+ New Contact</button>
@@ -411,7 +411,7 @@ function contactCardHtml(c) {
   if (owner) subparts.push(escapeHtml(owner.displayName || owner.email || 'Owner'));
   return `
     <div class="crm-card" draggable="true" data-contact-id="${c.id}" data-stage="${c.stage}">
-      <a class="crm-card-main" href="/contact.html?id=${encodeURIComponent(c.id)}">
+      <a class="crm-card-main" href="/contact?id=${encodeURIComponent(c.id)}">
         <div class="crm-card-head">
           <span class="crm-dot" style="background:${meta.color}"></span>
           <span class="crm-card-name">${escapeHtml(c.name || 'Unnamed')}</span>
@@ -633,7 +633,7 @@ function renderList() {
             return `
               <tr class="crm-list-row" data-contact-id="${c.id}">
                 <td>
-                  <a href="/contact.html?id=${encodeURIComponent(c.id)}" class="crm-list-name">${escapeHtml(c.name || 'Unnamed')}</a>
+                  <a href="/contact?id=${encodeURIComponent(c.id)}" class="crm-list-name">${escapeHtml(c.name || 'Unnamed')}</a>
                   ${unreadBadgeHtml(c)}
                 </td>
                 <td>${escapeHtml(c.email || '—')}</td>
@@ -810,11 +810,11 @@ async function refreshContacts() {
 
 async function resolveCompanyId(uid, info) {
   let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (!companyId && info.isAdmin) {
+  if (info.isAdmin) {
     try {
       // Multi-company aware: honors ?companyId=, remembers the last pick,
       // and never silently lands an admin of two companies in the wrong one.
-      const resolved = await resolveCrmCompany(uid);
+      const resolved = await resolveCrmCompany(uid, { own: info.companyId || null });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }

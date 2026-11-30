@@ -269,7 +269,7 @@ function renderEnrollments() {
     return `
       <div class="crm-mini-row">
         <div class="crm-mini-main">
-          <div class="crm-mini-title"><a href="/contact.html?id=${encodeURIComponent(e.contactId)}" style="color:inherit;text-decoration:none;">${escapeHtml(e.contactName || e.contactId)}</a>
+          <div class="crm-mini-title"><a href="/contact?id=${encodeURIComponent(e.contactId)}" style="color:inherit;text-decoration:none;">${escapeHtml(e.contactName || e.contactId)}</a>
             <span class="crm-mini-sub">${escapeHtml(e.sequenceName || (seq && seq.name) || '')}</span></div>
           <div class="crm-mini-sub">Step ${(Number(e.currentStep) || 0) + 1} of ${total} · next ${fmtDateTime(e.nextRunAt)}${e.lastOutcome ? ' · last: ' + escapeHtml(e.lastOutcome) : ''}</div>
         </div>
@@ -361,8 +361,8 @@ async function main() {
 
   const content = renderCrmShell({ active: 'sequences', title: 'Sequences', user: u, role: info.role });
   let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (!companyId) {
-    try { const r = await resolveCrmCompany(u.uid); if (r.companyId) companyId = r.companyId; } catch (e) {}
+  {
+    try { const r = await resolveCrmCompany(u.uid, { own: info.companyId || null }); if (r.companyId) companyId = r.companyId; } catch (e) {}
   }
   if (companyId) mountCrmCompanySwitcher(u.uid, companyId);
   if (!companyId) {

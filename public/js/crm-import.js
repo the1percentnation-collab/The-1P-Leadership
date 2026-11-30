@@ -532,7 +532,7 @@ function renderDone() {
       ` : ''}
       <div class="crm-save-row" style="margin-top:20px;">
         <button class="btn btn-ghost" id="import-another">Import another file</button>
-        <a class="btn btn-primary" href="/crm.html">Go to Contacts</a>
+        <a class="btn btn-primary" href="/crm">Go to Contacts</a>
       </div>
     </div>
   `;
@@ -570,9 +570,9 @@ async function main() {
   const content = renderCrmShell({ active: 'contacts', title: 'Import Contacts', user: u, role: info.role });
 
   let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (!companyId && info.isAdmin) {
+  if (info.isAdmin) {
     try {
-      const resolved = await resolveCrmCompany(u.uid);
+      const resolved = await resolveCrmCompany(u.uid, { own: info.companyId || null });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }

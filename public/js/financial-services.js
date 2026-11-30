@@ -8,6 +8,7 @@ import { functions, firebaseReady } from './firebase.js';
 import { onAuthReady, currentUser } from './auth.js';
 import { renderTopbarEarly } from './topbar.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { friendlyError } from './friendly-error.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -36,7 +37,7 @@ function bindForm({ formId, msgId, payload }) {
     } catch (e) {
       console.warn('[financial-services] submit failed', e);
       btn.disabled = false;
-      msg.textContent = (e && e.message) || 'Could not send. Please try again.';
+      msg.textContent = friendlyError(e, 'Could not send. Please try again.');
     }
   });
 }

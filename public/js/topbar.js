@@ -603,7 +603,7 @@ function renderSearchResults({ posts = [], people = [], loading = false, hint = 
     <div class="c-search-section">
       <div class="c-search-section-title">People</div>
       ${people.slice(0, 5).map((p) => `
-        <a class="c-search-row" href="/profile.html?uid=${encodeURIComponent(p.uid)}">
+        <a class="c-search-row" href="/profile?uid=${encodeURIComponent(p.uid)}">
           ${avatarHtml({ avatarUrl: p.avatarUrl, displayName: p.displayName }, 28)}
           <div class="c-search-row-body">
             <div class="c-search-row-title">${escapeHtml(p.displayName || 'Unknown')}</div>
@@ -674,7 +674,7 @@ export function renderTopbar({
     displayName,
     avatarUrl: (profile && profile.avatarUrl) || null
   };
-  const avatarHtmlStr = `<a href="/profile.html" class="c-avatar-link" title="Your profile">${avatarHtml(avatarObj, 28)}</a>`;
+  const avatarHtmlStr = `<a href="/profile" class="c-avatar-link" title="Your profile">${avatarHtml(avatarObj, 28)}</a>`;
 
   const bellHtml = withBell ? `
     <button class="c-bell" id="btn-bell" title="Notifications" aria-label="Notifications">
