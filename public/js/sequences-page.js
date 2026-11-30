@@ -361,8 +361,8 @@ async function main() {
 
   const content = renderCrmShell({ active: 'sequences', title: 'Sequences', user: u, role: info.role });
   let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (!companyId) {
-    try { const r = await resolveCrmCompany(u.uid); if (r.companyId) companyId = r.companyId; } catch (e) {}
+  {
+    try { const r = await resolveCrmCompany(u.uid, { own: info.companyId || null }); if (r.companyId) companyId = r.companyId; } catch (e) {}
   }
   if (companyId) mountCrmCompanySwitcher(u.uid, companyId);
   if (!companyId) {

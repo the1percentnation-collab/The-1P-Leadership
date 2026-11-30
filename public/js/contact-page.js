@@ -40,6 +40,7 @@ import { storedContactOrder, neighbours } from './crm-nav.js';
 import { signatureBlockHtml, DEFAULT_SIGNATURE } from './email-layout-core.js';
 import { dialer, onDialerEvent } from './dialer-core.js';
 import { mountTemplatePicker } from './merge-fields.js';
+import { resolveCrmCompany } from './company-resolver.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -95,12 +96,13 @@ function setStatus(msg, cls) {
 }
 
 async function resolveCompanyId(uid, info) {
-  let companyId = info.companyId || null;
-  if (!companyId && info.isAdmin) {
+  let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
+  if (info.isAdmin) {
     try {
-      const q = query(collection(db, 'companies'), where('adminUids', 'array-contains', uid), limit(1));
-      const snap = await getDocs(q);
-      if (!snap.empty) companyId = snap.docs[0].id;
+      // Multi-company aware: honors ?companyId=, then the pick remembered
+      // from the switcher, then the user's own company.
+      const resolved = await resolveCrmCompany(uid, { own: info.companyId || null });
+      if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }
   return companyId;

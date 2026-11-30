@@ -373,6 +373,13 @@ async function renderView(profile, viewer) {
   } catch (e) { /* count queries may not be allowed — fine */ }
 
   const pct = Math.min(100, Math.round((completedCount / TOTAL_MODULES) * 100));
+  // Members type these links in, so only a plain web address becomes a
+  // clickable link; a bare domain gets https:// and anything else is text.
+  const webHref = (v) => {
+    const t = String(v || '').trim();
+    if (/^https?:\/\//i.test(t)) return t;
+    return /^[a-z0-9.-]+\.[a-z]{2,}(\/\S*)?$/i.test(t) ? `https://${t}` : null;
+  };
   const linkRow = (label, val, href) => val ? `
     <div class="profile-view-link"><span class="profile-view-link-label">${label}</span>
       ${href ? `<a class="profile-view-link-val" href="${escapeHtml(href)}" target="_blank" rel="noopener">${escapeHtml(val)}</a>` : `<span class="profile-view-link-val">${escapeHtml(val)}</span>`}
@@ -401,8 +408,8 @@ async function renderView(profile, viewer) {
         ${(profile.linkedinUrl || profile.website) ? `
           <section class="profile-card">
             <div class="profile-card-head"><h2>Links</h2></div>
-            ${linkRow('LinkedIn', profile.linkedinUrl, profile.linkedinUrl)}
-            ${linkRow('Website', profile.website, profile.website)}
+            ${linkRow('LinkedIn', profile.linkedinUrl, webHref(profile.linkedinUrl))}
+            ${linkRow('Website', profile.website, webHref(profile.website))}
           </section>` : ''}
 
         <section class="profile-card">

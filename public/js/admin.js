@@ -244,11 +244,11 @@ async function main() {
   let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId;
 
   // If admin has no companyId but there's a company where their uid is in adminUids, try that.
-  if (!companyId && info.isAdmin) {
+  if (info.isAdmin) {
     try {
       // Multi-company aware: honors ?companyId=, remembers the last pick,
       // and never silently lands an admin of two companies in the wrong one.
-      const resolved = await resolveCrmCompany(u.uid);
+      const resolved = await resolveCrmCompany(u.uid, { own: info.companyId || null });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }

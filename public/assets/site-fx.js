@@ -323,3 +323,26 @@
   // Desktop card beside the copy, and the phone copy under the headline.
   document.querySelectorAll('.hero-card').forEach(function (card) { card.classList.add('in'); });
 })();
+
+/* Lazy video: a <video data-lazy-play> downloads nothing until it scrolls
+   into view, then plays; it pauses again when it leaves. A video hidden by
+   CSS (the phone layout swaps one for a still) never loads at all, and
+   visitors who asked for reduced motion get the poster and the controls. */
+(function () {
+  var vids = document.querySelectorAll('video[data-lazy-play]');
+  if (!vids.length) return;
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if (reduce) { vids.forEach(function (v) { v.controls = true; }); return; }
+  if (!('IntersectionObserver' in window)) {
+    vids.forEach(function (v) { var p = v.play(); if (p && p.catch) p.catch(function () {}); });
+    return;
+  }
+  var io = new IntersectionObserver(function (entries) {
+    entries.forEach(function (en) {
+      var v = en.target;
+      if (en.isIntersecting) { var p = v.play(); if (p && p.catch) p.catch(function () {}); }
+      else if (!v.paused) v.pause();
+    });
+  }, { threshold: 0.25 });
+  vids.forEach(function (v) { io.observe(v); });
+})();

@@ -10,6 +10,7 @@ import {
   listTasks, createTask, completeTask, reopenTask, deleteTask,
   listContacts, listCompanyAdmins, taskBucket, escapeHtml, fmtDate, toDate
 } from './crm.js';
+import { resolveCrmCompany } from './company-resolver.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -200,11 +201,12 @@ async function reload() {
 
 async function resolveCompanyId(uid, info) {
   let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (!companyId && info.isAdmin) {
+  if (info.isAdmin) {
     try {
-      const q = query(collection(db, 'companies'), where('adminUids', 'array-contains', uid), limit(1));
-      const snap = await getDocs(q);
-      if (!snap.empty) companyId = snap.docs[0].id;
+      // Multi-company aware: honors ?companyId=, then the pick remembered
+      // from the switcher, then the user's own company.
+      const resolved = await resolveCrmCompany(uid, { own: info.companyId || null });
+      if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }
   return companyId;

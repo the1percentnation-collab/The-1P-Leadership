@@ -16,6 +16,7 @@ import {
   setDoc, deleteDoc, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { resolveCrmCompany } from './company-resolver.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -814,11 +815,12 @@ async function openRegistrantsModal(event) {
 
 async function resolveCompanyId(uid, info) {
   let companyId = info.companyId || null;
-  if (!companyId && (info.role === 'admin' || info.role === 'owner')) {
+  if (info.role === 'admin' || info.role === 'owner') {
     try {
-      const q = query(collection(db, 'companies'), where('adminUids', 'array-contains', uid), limit(1));
-      const snap = await getDocs(q);
-      if (!snap.empty) companyId = snap.docs[0].id;
+      // Multi-company aware: honors ?companyId=, then the pick remembered
+      // from the switcher, then the user's own company.
+      const resolved = await resolveCrmCompany(uid, { own: info.companyId || null });
+      if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }
   return companyId;

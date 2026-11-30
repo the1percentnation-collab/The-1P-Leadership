@@ -363,7 +363,9 @@ async function renderStaffChannelPanel() {
 function renderComposer() {
   const ch = activeChannelMeta();
   const composer = $('composer');
-  const channelOpts = state.channels.map((c) => `
+  // Members cannot post in #announcements (the rules refuse it), so it is
+  // not offered to them.
+  const channelOpts = state.channels.filter((c) => c.key !== 'announcements' || isStaff()).map((c) => `
     <option value="${escapeHtml(c.key)}" ${c.key === state.activeChannel ? 'selected' : ''}>
       ${escapeHtml((c.emoji ? c.emoji + ' ' : '') + c.name)}
     </option>
@@ -1436,6 +1438,15 @@ function renderNewPostsToast() {
   toast.textContent = `${n} new ${n === 1 ? 'post' : 'posts'} ↑`;
 }
 
+function oldestShownStamp() {
+  let oldest = null;
+  state.posts.forEach((p) => {
+    const t = p.createdAt && p.createdAt.toMillis ? p.createdAt.toMillis() : 0;
+    if (t && (!oldest || t < oldest.toMillis())) oldest = p.createdAt;
+  });
+  return oldest;
+}
+
 // Kept for the "Load more" pagination path (older posts beyond live window).
 async function loadMore(reset = false) {
   if (state.loading || state.done) return;
@@ -1447,7 +1458,10 @@ async function loadMore(reset = false) {
   try {
     const { posts, lastDoc, done } = await listPosts({
       pageSize: 20,
-      after: state.lastDoc,
+      // The first page came from the live listener, which sets no cursor,
+      // so start below the oldest post on screen. Without this the first
+      // click fetched the twenty posts already shown and appeared to do nothing.
+      after: state.lastDoc || oldestShownStamp(),
       role: state.role,
       companyId: state.companyId,
       category: state.activeChannel,
@@ -1555,7 +1569,10 @@ function renderFeed() {
   feed.innerHTML = state.posts.map((p) => postCardHtml(p)).join('');
   state.posts.forEach((p) => bindPostCard(p));
   const lm = $('load-more');
-  if (lm) lm.style.display = state.done ? 'none' : 'inline-flex';
+  // Fewer than one page on screen and nothing paged yet means the live
+  // window already holds the whole channel, so there is nothing more to load.
+  const wholeChannelShown = !state.lastDoc && state.posts.length < 20;
+  if (lm) lm.style.display = (state.done || wholeChannelShown) ? 'none' : 'inline-flex';
   const feedLoading = $('feed-loading');
   if (feedLoading) feedLoading.textContent = '';
 }

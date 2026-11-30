@@ -779,6 +779,11 @@ service cloud.firestore {
         && request.resource.data.commentCount == 0
         && isLegalChannel(request.resource.data)
         && (!('pinned' in request.resource.data) || request.resource.data.pinned == false)
+        // #announcements is for the owner and admins, as its header says.
+        && (request.resource.data.get('category', 'general') != 'announcements' || isAnyAdmin())
+        // The badge beside a post is drawn from authorRole, so a member may
+        // not label their own post as written by an owner or admin.
+        && (request.resource.data.get('authorRole', 'user') == 'user' || isAnyAdmin())
         && (
           !('mentionedUids' in request.resource.data)
           || (request.resource.data.mentionedUids is list

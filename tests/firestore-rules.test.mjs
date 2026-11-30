@@ -723,6 +723,20 @@ await t('a company admin CANNOT repoint a voicemail drop at another file',
 await t('a company admin CANNOT create a voicemail drop outside their folder',
   () => assertFails(setDoc(doc(adm, 'companies/co1/voicemailDrops/d2'), { name: 'x', storagePath: 'companies/co2/voicemails/a.wav' })));
 
+// ── Community: announcements and role badges ───────────────────────
+const post = (over = {}) => ({
+  authorUid: 'solo', authorName: 'Solo', companyId: null, text: 'hello', category: 'general',
+  likeCount: 0, commentCount: 0, pinned: false, ...over
+});
+await t('a member CAN post in #general',
+  () => assertSucceeds(setDoc(doc(solo, 'posts/pNew1'), post())));
+await t('a member CANNOT post in #announcements',
+  () => assertFails(setDoc(doc(solo, 'posts/pNew2'), post({ category: 'announcements' }))));
+await t('a member CANNOT badge their own post as an owner',
+  () => assertFails(setDoc(doc(solo, 'posts/pNew3'), post({ authorRole: 'owner' }))));
+await t('the owner CAN post in #announcements with their badge',
+  () => assertSucceeds(setDoc(doc(owner, 'posts/pNew4'), post({ authorUid: 'own', category: 'announcements', authorRole: 'owner' }))));
+
 await env.cleanup();
 
 let failed = 0;

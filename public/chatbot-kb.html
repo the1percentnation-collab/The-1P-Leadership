@@ -392,8 +392,9 @@
 
       try {
         await saveKB({ id: editingId || undefined, title, body, order, active });
+        const wasEdit = !!editingId;   // closeModal() clears editingId
         closeModal();
-        toast(editingId ? 'Entry updated ✓' : 'Entry added ✓');
+        toast(wasEdit ? 'Entry updated ✓' : 'Entry added ✓');
         await loadEntries();
       } catch (e) {
         toast(`Error: ${e.message}`, 'err');

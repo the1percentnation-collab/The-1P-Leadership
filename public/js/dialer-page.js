@@ -603,9 +603,9 @@ async function main() {
   const content = renderCrmShell({ active: 'dialer', title: 'Dialer', user: u, role: info.role });
   const params = new URLSearchParams(location.search);
   let companyId = params.get('companyId') || info.companyId || null;
-  if (!companyId) {
+  {
     try {
-      const resolved = await resolveCrmCompany(u.uid);
+      const resolved = await resolveCrmCompany(u.uid, { own: info.companyId || null });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }
