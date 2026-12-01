@@ -16318,23 +16318,41 @@ exports.createRenewalCheckout = onCall({ secrets: STRIPE_SECRETS }, async (reque
 // ════════════════════════════════════════════════════════════════
 // Financial services — co-branded lead capture (Phase 3).
 //
-// The founder's insurance and securities licenses are in progress, NOT
-// held, so nothing here transacts or makes an offer: bookkeeping leads go
-// to the bookkeeping partner's CRM company (config/leadRouting), and the
-// insurance / investment waitlists stay with the academy. Keep it that
-// way until the licenses are in hand.
+// Three lines, three different standings:
+//
+//   Bookkeeping  — delivered by the partner firm (Royal Balance
+//                  Bookkeeping). Leads go to the partner's CRM company
+//                  through config/leadRouting['financial-services'].
+//   Insurance    — LIVE. The insurance license is held, so this is a real
+//                  inquiry form, worked like any other lead, and the owner
+//                  is emailed when one arrives. Leads go to the company at
+//                  config/leadRouting['insurance'] when that is set, and to
+//                  the academy CRM otherwise.
+//   Investments  — NOT live. The securities license is still in progress,
+//                  so this stays a waitlist: nothing is offered,
+//                  recommended or sold, and the page must keep saying so.
+//                  Do not turn it into an inquiry form until that license
+//                  is in hand.
+//
+// Nothing here transacts. Public wording stays "Licensed Financial Services
+// Professional"; never "financial advisor", "wealth manager" or "financial
+// planner".
 // ════════════════════════════════════════════════════════════════
 
 const FIN_SERVICES = {
   'bookkeeping': { label: 'Bookkeeping', tags: ['Financial Services', 'Bookkeeping'], routeKey: 'financial-services' },
-  'insurance-waitlist': { label: 'Insurance planning waitlist', tags: ['Financial Services', 'Insurance Waitlist'], routeKey: null },
+  'insurance': { label: 'Insurance', tags: ['Financial Services', 'Insurance'], routeKey: 'insurance', notify: true },
   'investments-waitlist': { label: 'Investment planning waitlist', tags: ['Financial Services', 'Investments Waitlist'], routeKey: null }
 };
+// A page cached from before insurance went live still posts the old key.
+// Treat it as the live inquiry it now is rather than refusing it.
+const FIN_SERVICE_ALIASES = { 'insurance-waitlist': 'insurance' };
 
-exports.registerServiceInterest = onCall(async (request) => {
+exports.registerServiceInterest = onCall({ secrets: [sendgridKey] }, async (request) => {
   const db = admin.firestore();
   const data = request.data || {};
-  const serviceKey = (data.service || '').toString().trim();
+  const sentKey = (data.service || '').toString().trim();
+  const serviceKey = FIN_SERVICE_ALIASES[sentKey] || sentKey;
   const service = FIN_SERVICES[serviceKey];
   if (!service) throw new HttpsError('invalid-argument', 'Unknown service.');
 
@@ -16374,6 +16392,17 @@ exports.registerServiceInterest = onCall(async (request) => {
     createdAt: FV.serverTimestamp(),
     meta: { service: serviceKey, notes }
   });
+
+  // A live service is someone asking to be contacted, so tell the owner now.
+  // notifyOwnerOfLead never throws; a failed email must not fail the form.
+  if (service.notify) {
+    await notifyOwnerOfLead({
+      source: `Financial Services: ${service.label}`,
+      name: name || null, email, phone,
+      fields: notes ? { 'What they asked about': notes } : {},
+      contactUrl: `${APP_BASE_URL}/contact.html?id=${encodeURIComponent(ref.id)}&companyId=${encodeURIComponent(companyId)}`
+    });
+  }
 
   return { ok: true, service: serviceKey };
 });

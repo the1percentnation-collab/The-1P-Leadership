@@ -62,7 +62,10 @@ const fsJs = rd('public/js/financial-services.js');
 t('financial-services bookkeeping form sends consents + consentText',
   /consents: \{ sms: \$\('bk-sms'\)\.checked, marketing: \$\('bk-mkt'\)\.checked \}/.test(fsJs) && /consentText: \{ sms: consentTextFor\('bk-sms'\)/.test(fsJs));
 t('financial-services waitlist form (no SMS box) does NOT send consents',
-  !/consents:[\s\S]*?service: \$\('wl-service'\)/.test(fsJs.slice(fsJs.indexOf("formId: 'wl-form'"))));
+  !/consents:/.test(fsJs.slice(fsJs.indexOf("formId: 'wl-form'"))));
+t('financial-services insurance form (no SMS box) does NOT send consents',
+  fsJs.includes("formId: 'ins-form'")
+    && !/consents:/.test(fsJs.slice(fsJs.indexOf("formId: 'ins-form'"), fsJs.indexOf("formId: 'wl-form'"))));
 const rsi = slice(src, 'exports.registerServiceInterest = onCall(', "type: 'service_interest'");
 t('registerServiceInterest records consent through the shared helper', /recordFormConsent\(db, ref/.test(rsi) && /parseFormConsent\(data\)/.test(rsi));
 const corpJs = rd('public/js/corporate.js');

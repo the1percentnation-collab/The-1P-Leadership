@@ -1,8 +1,10 @@
 // Financial services lead capture — public page, no purchase path.
 //
-// Bookkeeping requests route to the partner firm's CRM company via
-// config/leadRouting; the insurance / investment waitlists stay with the
-// academy. Everything goes through the registerServiceInterest callable.
+// Three forms, all through the registerServiceInterest callable:
+//   - Bookkeeping: routed to the partner firm's CRM company (Royal Balance
+//     Bookkeeping) via config/leadRouting.
+//   - Insurance: live. A real inquiry that is worked like any other lead.
+//   - Investment planning: still a waitlist until that license is held.
 
 import { functions, firebaseReady } from './firebase.js';
 import { onAuthReady, currentUser } from './auth.js';
@@ -64,11 +66,26 @@ async function main() {
     })
   });
 
+  // Insurance: callback only. No SMS boxes on this form, so it sends the
+  // plain boolean and never `consents` (tests/sms-gate holds it to that).
+  bindForm({
+    formId: 'ins-form',
+    msgId: 'ins-msg',
+    payload: () => ({
+      service: 'insurance',
+      name: $('ins-name').value.trim(),
+      email: $('ins-email').value.trim(),
+      phone: $('ins-phone').value.trim() || undefined,
+      notes: $('ins-notes').value.trim() || undefined,
+      consent: $('ins-consent').checked
+    })
+  });
+
   bindForm({
     formId: 'wl-form',
     msgId: 'wl-msg',
     payload: () => ({
-      service: $('wl-service').value,
+      service: 'investments-waitlist',
       name: $('wl-name').value.trim(),
       email: $('wl-email').value.trim(),
       consent: $('wl-consent').checked
