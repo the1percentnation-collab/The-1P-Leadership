@@ -47,6 +47,12 @@
     })();
   </script>
   <style>
+    .rb-hero { grid-template-columns: 1.1fr 0.9fr; }
+    .rb-logo img { display: block; width: 100%; max-width: 520px; height: auto; margin-left: auto; }
+    @media (max-width: 900px) {
+      .rb-hero { grid-template-columns: 1fr; }
+      .rb-logo img { max-width: 340px; margin: 8px 0 0; }
+    }
     .rb-note { border-left: 2px solid var(--red); padding: 4px 0 4px 18px; color: var(--gray-300); max-width: 68ch; }
     .rb-services { display: grid; grid-template-columns: repeat(3, 1fr); gap: 20px; }
     .rb-card { border: 1px solid var(--line); border-radius: 6px; padding: 26px 24px; background: rgba(255,255,255,0.02); min-width: 0; }
@@ -104,6 +110,7 @@
   <div class="hero-gridlines"></div>
   <div class="hero-spotlight"></div>
   <div class="wrap">
+    <div class="hero-grid rb-hero">
     <div>
       <div class="hero-eyebrow"><span class="tag">Partner &middot; Bookkeeping</span></div>
       <h1 class="display hero-title h-xl">
@@ -116,6 +123,10 @@
         <a class="btn btn-red magnetic" href="https://calendly.com/royalbalance" target="_blank" rel="noopener">Book a consultation with Royal Balance &rarr;</a>
         <a class="btn btn-ghost" href="#services">See what they do</a>
       </div>
+    </div>
+    <div class="rb-logo hero-reveal">
+      <img src="/assets/partners/royal-balance-logo.webp" alt="Royal Balance Bookkeeping logo" width="1200" height="374">
+    </div>
     </div>
   </div>
 </section>
