@@ -922,7 +922,16 @@ service cloud.firestore {
 
       // likes/{uid} — doc id must equal auth.uid.
       match /likes/{likeUid} {
-        allow read: if isSignedIn();
+        // Your own like, or the likes on a post you are allowed to see. This
+        // was open to every signed-in user, which let a member of one company
+        // read who liked another company's private posts.
+        allow read: if isSignedIn() && (
+          request.auth.uid == likeUid
+          || isOwner()
+          || get(/databases/$(database)/documents/posts/$(postId)).data.companyId == null
+          || get(/databases/$(database)/documents/posts/$(postId)).data.companyId
+               == get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('companyId', null)
+        );
         allow create, delete: if isSignedIn() && request.auth.uid == likeUid;
         allow update: if false;
       }

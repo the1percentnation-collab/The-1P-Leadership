@@ -347,6 +347,19 @@ export async function toggleLike(postId, privateChannel = null) {
   });
 }
 
+// One post by id, or null when it is gone or the rules do not let this
+// member read it. Used to open a post a notification or search result links
+// to when it is older than the page of posts on screen.
+export async function getPostById(postId, privateChannel = null) {
+  if (!firebaseReady || !postId) return null;
+  try {
+    const snap = await getDoc(postDocRef(privateChannel, postId));
+    return snap.exists() ? { id: snap.id, ...snap.data(), _snap: snap } : null;
+  } catch (e) {
+    return null;
+  }
+}
+
 export async function hasLiked(postId, privateChannel = null) {
   const user = auth.currentUser;
   if (!user) return false;

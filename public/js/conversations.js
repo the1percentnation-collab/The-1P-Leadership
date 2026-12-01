@@ -14,7 +14,7 @@ import { db, firebaseReady } from './firebase.js';
 import { onAuthReady } from './auth.js';
 import { getRoleInfo } from './roles.js';
 import { renderCrmShell, setCrmUnreadCount } from './crm-shell.js';
-import { collection, getDocs, query, where, limit } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { collection, getDocs, query, where, limit, orderBy, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { resolveCrmCompany, mountCrmCompanySwitcher } from './company-resolver.js';
 import { mountTemplatePicker } from './merge-fields.js';
 import { dialer } from './dialer-core.js';
@@ -112,6 +112,60 @@ function renderList() {
   }));
 }
 
+function bubblesHtml() {
+  return state.messages.length ? state.messages.map((m) => `
+        <div class="sms-bubble sms-${m.direction === 'out' ? 'out' : 'in'}">
+          <div class="sms-bubble-body">${escapeHtml(m.body || '')}</div>
+          <div class="sms-bubble-meta">${fmtDateTime(m.createdAt)}${m.status ? ' · ' + escapeHtml(m.status) : ''}</div>
+        </div>`).join('') : '<div class="crm-subpanel-empty">No messages yet.</div>';
+}
+
+// Live inbox. One small listener watches the most recently active
+// conversation; when it changes (a text arrives, a reply goes out from
+// another tab) the list is reloaded, and if the open thread is the one that
+// moved, its messages are redrawn in place. Only the message area is
+// replaced, so a reply being typed is left alone. Before this the inbox
+// showed new texts only after a manual reload.
+let _liveUnsub = null;
+function watchInbox() {
+  if (_liveUnsub) return;
+  let primed = false;
+  let lastSeen = '';
+  try {
+    _liveUnsub = onSnapshot(
+      query(collection(db, 'companies', state.companyId, 'conversations'), orderBy('lastMessageAt', 'desc'), limit(1)),
+      async (snap) => {
+        const top = snap.docs[0];
+        const stamp = top && top.data().lastMessageAt && top.data().lastMessageAt.toMillis
+          ? top.data().lastMessageAt.toMillis() : 0;
+        const sig = top ? `${top.id}:${stamp}:${top.data().unreadCount || 0}` : '';
+        if (!primed) { primed = true; lastSeen = sig; return; }   // the page just loaded this state itself
+        if (sig === lastSeen) return;
+        lastSeen = sig;
+        await refresh();
+        if (top && state.activeId === top.id) await redrawActiveMessages();
+      },
+      (err) => console.warn('[conversations] live inbox unavailable', err && err.message)
+    );
+  } catch (e) {
+    console.warn('[conversations] live inbox unavailable', e && e.message);
+  }
+}
+
+async function redrawActiveMessages() {
+  const convId = state.activeId;
+  const box = $('sms-messages');
+  if (!convId || !box) return;
+  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const fresh = await listMessages(state.companyId, convId);
+  if (state.activeId !== convId) return;                 // switched threads while loading
+  state.messages = fresh;
+  box.innerHTML = bubblesHtml();
+  if (nearBottom) box.scrollTop = box.scrollHeight;
+  const conv = state.convs.find((c) => c.id === convId);
+  if (conv && conv.unreadCount) { markConversationRead(state.companyId, convId); conv.unreadCount = 0; renderList(); }
+}
+
 async function openThread(convId) {
   state.activeId = convId;
   renderList();
@@ -129,11 +183,7 @@ async function openThread(convId) {
       <button class="crm-quick-btn" id="sms-call" ${state.contacts[convId] ? '' : 'disabled'} title="Call this contact">&#9742; Call</button>
     </div>
     <div class="sms-messages" id="sms-messages">
-      ${state.messages.length ? state.messages.map((m) => `
-        <div class="sms-bubble sms-${m.direction === 'out' ? 'out' : 'in'}">
-          <div class="sms-bubble-body">${escapeHtml(m.body || '')}</div>
-          <div class="sms-bubble-meta">${fmtDateTime(m.createdAt)}${m.status ? ' · ' + escapeHtml(m.status) : ''}</div>
-        </div>`).join('') : '<div class="crm-subpanel-empty">No messages yet.</div>'}
+      ${bubblesHtml()}
     </div>
     <form class="sms-composer" id="sms-composer">
       <span id="sms-tpl"></span>
@@ -217,6 +267,7 @@ async function main() {
   try { await dialer.configure({ companyId, uid: u.uid }); } catch (e) {}
   renderShellLayout();
   await refresh();
+  watchInbox();
 
   // Deep-link to a contact's thread: /conversations.html?contact=ID
   const target = new URLSearchParams(location.search).get('contact');

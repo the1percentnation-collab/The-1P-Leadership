@@ -503,6 +503,16 @@ async function main() {
         if (m.exists()) profile = { uid: urlUid, ...m.data() };
       } catch (e) {}
     }
+    // Everyone else: the public side of the profile (name, bio, links),
+    // served by a callable because member docs themselves stay private.
+    // Without this an author link opened a blank "Member" card.
+    if (!profile || !profile.bio) {
+      try {
+        const res = await httpsCallable(functions, 'getMemberProfile')({ uid: urlUid });
+        const pub = res && res.data && res.data.profile;
+        if (pub) profile = { ...(profile || {}), ...pub };
+      } catch (e) { /* not visible to this member, or gone */ }
+    }
     if (!profile) profile = { uid: urlUid, displayName: 'Member' };
     profile.uid = urlUid;
     await renderView(profile, me);
