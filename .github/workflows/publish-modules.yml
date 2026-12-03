@@ -1,0 +1,64 @@
+name: Publish course modules
+# Flips lessons from Draft to Published (scripts/publish-modules.js), the same
+# switch as "Published" + "Save lesson" in /manage-courses.html. Manual only.
+#
+# Writes only the `published` flag. Refuses lessons that look like early
+# sketches (under 5,000 characters) and module ids that do not exist. Run with
+# "dry run" first to see each lesson's title, state and length.
+on:
+  workflow_dispatch:
+    inputs:
+      slug:
+        description: 'Course slug (1p-clc = 1P Certified Life Coach)'
+        required: true
+        default: '1p-clc'
+      modules:
+        description: 'Module numbers, e.g. 2-8 or 2,3,5'
+        required: true
+        default: '2-8'
+      dry_run:
+        description: 'Report only, change nothing'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publish-modules
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Write service account key
+        id: sa
+        env:
+          SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THE_1P_LEADERSHIP }}
+        run: |
+          echo "$SA_JSON" > "$RUNNER_TEMP/sa.json"
+          echo "path=$RUNNER_TEMP/sa.json" >> "$GITHUB_OUTPUT"
+
+      - name: Install script dependencies
+        working-directory: scripts
+        run: npm ci
+
+      - name: Publish
+        working-directory: scripts
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.sa.outputs.path }}
+          SLUG: ${{ github.event.inputs.slug }}
+          MODULES: ${{ github.event.inputs.modules }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          args=(--slug "$SLUG" --modules "$MODULES")
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          node publish-modules.js "${args[@]}"
