@@ -77,11 +77,15 @@ async function loadCourses(db) {
   ]);
 
   const modsBySlug = {};
+  const draftsBySlug = {};
   moduleSnap.docs.forEach((d) => {
     const courseRef = d.ref.parent.parent;
     if (!courseRef || !courseRef.parent || courseRef.parent.id !== 'courses') return;
     const m = d.data() || {};
-    if (m.published === false) return;
+    // Drafts are invisible to members, so they are not modules a member can
+    // finish. They are counted, though: a member who has finished every
+    // published module of a course still being written is caught up, not done.
+    if (m.published === false) { draftsBySlug[courseRef.id] = (draftsBySlug[courseRef.id] || 0) + 1; return; }
     const id = /^\d+$/.test(d.id) ? Number(d.id) : d.id;
     (modsBySlug[courseRef.id] = modsBySlug[courseRef.id] || []).push({
       id,
@@ -100,6 +104,10 @@ async function loadCourses(db) {
       slug,
       title: data.title || slug,
       status: data.status || 'live',
+      // A bundle is a product that grants other courses (already expanded
+      // into enrolledCourseSlugs); it has no modules of its own.
+      isBundle: data.status === 'bundle' || data.isBundle === true,
+      draftModules: code ? 0 : (draftsBySlug[slug] || 0),
       certification: CERTIFICATION_SLUGS.includes(slug) || data.certification === true,
       progressId: code ? code.progressId : (id) => `${slug}__m${id}`,
       modules
@@ -228,7 +236,11 @@ function memberCourseSlugs(u, act, courses, membershipSlugs) {
   courses.forEach((c) => {
     if (c.modules.some((m) => (act.progress.get(c.progressId(m.id)) || {}).completed === true)) started.add(c.slug);
   });
-  return { access, all: [...new Set([...access, ...started])].filter((s) => courses.has(s)) };
+  const real = (s) => {
+    const c = courses.get(s);
+    return c && !c.isBundle && (c.modules.length > 0 || c.draftModules > 0);
+  };
+  return { access, all: [...new Set([...access, ...started])].filter(real) };
 }
 
 function capstoneStatus(course, act) {
@@ -288,8 +300,13 @@ function courseProgress(course, u, act, { access = true, detail = false } = {}) 
   });
   const total = modules.length;
   const completion = act.completions[course.slug];
-  const isComplete = !!completion || (total > 0 && done >= total);
-  const status = isComplete ? 'completed' : (done > 0 ? 'in_progress' : 'not_started');
+  const allPublishedDone = total > 0 && done >= total;
+  const isComplete = !!completion || (allPublishedDone && !course.draftModules);
+  // caught_up: finished everything published, but more modules are still in
+  // draft, so the course itself is not finished.
+  const status = isComplete ? 'completed'
+    : allPublishedDone ? 'caught_up'
+      : (done > 0 ? 'in_progress' : 'not_started');
 
   // The Leader Coach records where the member is on the user doc; every other
   // course is "the first module not yet finished".
@@ -300,7 +317,7 @@ function courseProgress(course, u, act, { access = true, detail = false } = {}) 
   }
   if (!current && !isComplete) {
     const next = modules.find((m) => !m.completed);
-    current = next ? next.title : null;
+    current = next ? next.title : (course.draftModules ? 'Waiting on the next module to be published' : null);
   }
 
   const out = {
@@ -311,6 +328,10 @@ function courseProgress(course, u, act, { access = true, detail = false } = {}) 
     percentComplete: total ? Math.round((done / total) * 100) : 0,
     modulesCompleted: done,
     modulesTotal: total,
+    ...(course.draftModules ? {
+      modulesNotYetPublished: course.draftModules,
+      note: `${total} of ${total + course.draftModules} modules are published; percentComplete counts published modules only.`
+    } : {}),
     currentModule: current,
     lastModuleCompletedAt: isoChicago(lastAt),
     completedAt: completion ? isoChicago(completion.completedAt) : null

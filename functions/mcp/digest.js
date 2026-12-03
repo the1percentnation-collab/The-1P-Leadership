@@ -52,10 +52,11 @@ async function collectDigest(db, now = Date.now()) {
       const thisWeek = (r.modules || []).filter((m) => m.completed && (data.toMillis(m.completedAt) || 0) >= since);
       members.push({
         name: data.memberName(u), email: u.email || null, course: r.course,
-        percentComplete: r.percentComplete, modulesThisWeek: thisWeek.length,
+        percentComplete: r.percentComplete, caughtUp: r.status === 'caught_up', modulesThisWeek: thisWeek.length,
         currentModule: r.currentModule, lastActive: shortDate(u.lastActiveAt), _last: last || 0
       });
-      if (r.status !== 'completed' && (!last || last < inactiveBefore)) {
+      const behind = r.status !== 'completed' && r.status !== 'caught_up';
+      if (behind && (!last || last < inactiveBefore)) {
         followUp.push({ name: data.memberName(u), email: u.email || null, course: r.course,
           percentComplete: r.percentComplete, lastActive: shortDate(u.lastActiveAt), _last: last || 0 });
       }
@@ -85,6 +86,7 @@ function renderText(d) {
   out.push(`New signups: ${d.newSignups.length} · New beta testers: ${d.newBeta.length} · `
     + `Capstones submitted: ${d.capstones.length} · Need follow-up: ${d.followUp.length}`);
   d.overview.forEach((c) => out.push(`  ${c.course}: ${c.enrolled} enrolled, ${c.inProgress} in progress, `
+    + `${c.caughtUp ? `${c.caughtUp} caught up (waiting on new modules), ` : ''}`
     + `${c.completed} completed, ${c.notStarted} not started`));
 
   out.push('', `NEW SIGNUPS (${d.newSignups.length})`);
@@ -101,7 +103,7 @@ function renderText(d) {
 
   out.push('', `MEMBER PROGRESS (${d.members.length})`);
   if (!d.members.length) out.push('  No members in a course yet.');
-  d.members.forEach((m) => out.push(`  ${line([m.name, m.course, `${m.percentComplete}%`,
+  d.members.forEach((m) => out.push(`  ${line([m.name, m.course, `${m.percentComplete}%${m.caughtUp ? ' of published (caught up)' : ''}`,
     `${m.modulesThisWeek} module${m.modulesThisWeek === 1 ? '' : 's'} this week`,
     m.currentModule ? `on: ${m.currentModule}` : null, `last active ${m.lastActive}`])}`));
 
