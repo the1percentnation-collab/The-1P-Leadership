@@ -7871,8 +7871,11 @@ const REVIEW_NUDGE_DAYS = 3;
 async function courseModuleTotal(db, slug, course) {
   const codeCount = CODE_COURSE_MODULE_COUNTS[slug];
   if (codeCount && (!course || course.contentSource !== 'firestore')) return codeCount;
+  // Draft lessons count. A member only ever sees published lessons, so a
+  // course released one lesson at a time would otherwise read as finished the
+  // moment someone completed the lessons that happen to be out so far.
   const snap = await db.collection('courses').doc(slug).collection('modules').get();
-  return snap.docs.filter((d) => d.data().published !== false).length;
+  return snap.size;
 }
 
 function reviewPageUrl(slug) {
