@@ -143,7 +143,8 @@ function buildServer(db) {
     inputSchema: {
       courseId: z.string().max(200).optional().describe('Course slug or title'),
       activeWithinDays: z.number().int().min(1).max(3650).optional(),
-      status: z.enum(['not_started', 'in_progress', 'completed']).optional(),
+      status: z.enum(['not_started', 'in_progress', 'caught_up', 'completed']).optional()
+        .describe('caught_up = finished every published module of a course that still has modules in draft'),
       limit: z.number().int().min(1).max(200).optional().describe('Default 50, max 200')
     },
     annotations: READ_ONLY
@@ -236,7 +237,7 @@ function courseOverview(users, catalog, activity, courseId) {
     if (!stats.has(c.slug)) {
       stats.set(c.slug, {
         courseId: c.slug, course: c.title, courseStatus: c.status,
-        enrolled: 0, notStarted: 0, inProgress: 0, completed: 0,
+        enrolled: 0, notStarted: 0, inProgress: 0, caughtUp: 0, completed: 0,
         capstonesSubmitted: 0, inactive14Days: 0
       });
     }
@@ -252,9 +253,12 @@ function courseOverview(users, catalog, activity, courseId) {
       s.enrolled += 1;
       if (r.status === 'completed') s.completed += 1;
       else if (r.status === 'in_progress') s.inProgress += 1;
+      else if (r.status === 'caught_up') s.caughtUp += 1;
       else s.notStarted += 1;
       if (r.capstone && r.capstone.status !== 'not started') s.capstonesSubmitted += 1;
-      if (r.status !== 'completed' && (!last || last < inactiveBefore)) s.inactive14Days += 1;
+      // Someone caught up is waiting on content, not falling behind.
+      const behind = r.status !== 'completed' && r.status !== 'caught_up';
+      if (behind && (!last || last < inactiveBefore)) s.inactive14Days += 1;
     });
   });
   const courses = [...stats.values()].sort((a, b) => b.enrolled - a.enrolled);

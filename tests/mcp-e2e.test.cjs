@@ -45,6 +45,16 @@ async function seed() {
   b.set(db.doc('courses/icant'), { title: "I Can't", status: 'live' });
   b.set(db.doc('courses/1p-clc-leader'), { title: '1P Certified Leader Coach', status: 'coming-soon' });
   b.set(db.doc('config/membership'), { includedSlugs: ['icant'] });
+  // A course still being written (one published module, one draft) and a bundle.
+  b.set(db.doc('courses/solo'), { title: 'Solo Course', status: 'live', contentSource: 'firestore' });
+  b.set(db.doc('courses/solo/modules/1'), { title: 'Only Published Lesson', sortOrder: 1, published: true });
+  b.set(db.doc('courses/solo/modules/2'), { title: 'Draft Two', sortOrder: 2, published: false });
+  b.set(db.doc('courses/bundle-x'), { title: 'The Bundle', status: 'bundle' });
+  b.set(db.doc('users/solo1'), {
+    displayName: 'Sam Solo', email: 'sam@example.com', enrolledCourseSlugs: ['solo', 'bundle-x'],
+    createdAt: daysAgo(100), lastActiveAt: daysAgo(60)
+  });
+  b.set(db.doc('users/solo1/progress/solo__m1'), { completed: true, completedAt: daysAgo(60) });
 
   b.set(db.doc('users/carm1'), {
     displayName: 'Carmela Ruiz', email: 'carmela@example.com', role: 'user', tier: 'individual',
@@ -194,6 +204,18 @@ async function call(client, name, args = {}) {
     const c = r.courses.find((x) => x.courseId === 'icant');
     assert.ok(c && c.hasAccess && c.modulesCompleted === 1 && c.modules[0].title === 'Start Here: How This Works');
   });
+  await ok('caught up on a course with drafts is not "completed"; bundles are hidden', async () => {
+    const r = await call(client, 'get_member_progress', { uid: 'solo1' });
+    assert.deepStrictEqual(r.courses.map((c) => c.courseId), ['solo']);
+    const c = r.courses[0];
+    assert.strictEqual(c.status, 'caught_up');
+    assert.strictEqual(c.modulesNotYetPublished, 1);
+    assert.match(c.note, /1 of 2 modules are published/);
+    const lm = await call(client, 'list_members', { status: 'caught_up' });
+    assert.deepStrictEqual(lm.rows.map((x) => x.uid), ['solo1']);
+    const ov = await call(client, 'course_overview', { courseId: 'solo' });
+    assert.deepStrictEqual([ov.courses[0].caughtUp, ov.courses[0].completed, ov.courses[0].inactive14Days], [1, 0, 0]);
+  });
   await ok('get_member_progress: unknown member / course → notFound', async () => {
     assert.ok((await call(client, 'get_member_progress', { email: 'ghost@example.com' })).notFound);
     assert.ok((await call(client, 'get_member_progress', { uid: 'carm1', courseId: 'underwater basket' })).notFound);
@@ -202,7 +224,7 @@ async function call(client, name, args = {}) {
 
   await ok('list_members: sorted by last active, filters work', async () => {
     const all = await call(client, 'list_members', {});
-    assert.deepStrictEqual(all.rows.map((r) => r.uid), ['carm1', 'mem1', 'lead1']);
+    assert.deepStrictEqual(all.rows.map((r) => r.uid), ['carm1', 'mem1', 'lead1', 'solo1']);
     const active = await call(client, 'list_members', { activeWithinDays: 7 });
     assert.deepStrictEqual(active.rows.map((r) => r.uid), ['carm1', 'mem1']);
     const lc = await call(client, 'list_members', { courseId: '1p-clc', status: 'in_progress' });
@@ -232,7 +254,7 @@ async function call(client, name, args = {}) {
 
   await ok('nothing was written by the MCP calls', async () => {
     const users = await db.collection('users').get();
-    assert.strictEqual(users.size, 3);
+    assert.strictEqual(users.size, 4);
     const carm = (await db.doc('users/carm1').get()).data();
     assert.strictEqual(carm.lastActiveAt.toMillis(), daysAgo(1).toMillis());
   });
