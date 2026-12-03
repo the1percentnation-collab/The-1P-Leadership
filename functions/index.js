@@ -19533,3 +19533,12 @@ async function handleInvoiceCheckout(db, session) {
     } catch (e) { console.warn('[handSales] paid notice failed:', e && e.message); }
   }
 }
+
+// ── 1P Portal MCP connector + owner digest ─────────────────────────────────
+// Read-only MCP server for the claude.ai connector, the weekly owner digest
+// and the (off by default) progress alerts. All of it lives in functions/mcp/;
+// this line is the only touch point with this file.
+Object.assign(exports, require('./mcp')({
+  admin, sendEmail, emailConfigured, timingSafeEqualStr, sendgridKey,
+  notifyEmail: NOTIFY_EMAIL, fromEmail: FROM_EMAIL
+}));
