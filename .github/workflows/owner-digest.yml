@@ -1,0 +1,80 @@
+# Weekly owner digest: Mondays, 7:00 AM Central.
+#
+# Calls the ownerDigest HTTP function (functions/mcp/digest.js), which emails
+# NOTIFY_EMAIL a summary of signups, beta testers, progress, capstones and
+# the 14-day follow-up list.
+#
+# Why a workflow and not onSchedule: this project's CI cannot manage Cloud
+# Scheduler jobs, so a scheduled function strands itself on deploy. See
+# tests/no-scheduled-functions.test.cjs.
+#
+# Auth reuses CRM_TICK_SECRET (the same header runAutomationTick takes), so
+# there is nothing new to configure if the CRM tick already runs.
+#
+# GitHub cron is UTC and has no DST. Two entries cover both: 12:00 UTC is
+# 7:00 AM CDT (summer), 13:00 UTC is 7:00 AM CST (winter). The guard step
+# runs only the one that lands at 7 AM in Chicago. GitHub can start a
+# scheduled run late (up to ~2h has been seen on this repo), so the guard
+# checks the hour the run was SCHEDULED for, not the hour it started.
+name: Owner weekly digest
+
+on:
+  schedule:
+    - cron: '0 12 * * 1'
+    - cron: '0 13 * * 1'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Return the digest text in the log without emailing it'
+        type: boolean
+        default: false
+
+permissions: {}
+
+concurrency:
+  group: owner-digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Send the digest
+        env:
+          DIGEST_URL: https://us-central1-the-1p-leadership.cloudfunctions.net/ownerDigest
+          CRM_TICK_SECRET: ${{ secrets.CRM_TICK_SECRET }}
+          EVENT: ${{ github.event_name }}
+          SCHEDULE: ${{ github.event.schedule }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          if [ "$EVENT" = "schedule" ]; then
+            # Which UTC hour is 7 AM in Chicago today (12 in CDT, 13 in CST)?
+            off=$(TZ=America/Chicago date +%z)        # -0600 or -0500
+            want=$(( 7 + 10#${off:1:2} ))
+            sched_hour=$(echo "$SCHEDULE" | awk '{print $2}')
+            if [ "$sched_hour" != "$want" ]; then
+              echo "This is the ${sched_hour}:00 UTC entry; 7 AM Central is ${want}:00 UTC today. Skipping."
+              exit 0
+            fi
+          fi
+          if [ -z "$CRM_TICK_SECRET" ]; then
+            echo "::error::CRM_TICK_SECRET is not set as a repository secret." >&2
+            exit 1
+          fi
+          url="$DIGEST_URL"
+          [ "$DRY_RUN" = "true" ] && url="$DIGEST_URL?dryRun=1"
+          code=$(curl -sS -o /tmp/digest.json -w '%{http_code}' -X POST "$url" \
+            -H "X-Tick-Secret: $CRM_TICK_SECRET" -H 'Content-Length: 0' --max-time 120 || true)
+          echo "HTTP $code"
+          if [ "$DRY_RUN" = "true" ]; then
+            python3 -c 'import json;d=json.load(open("/tmp/digest.json"));print(d.get("subject"));print(d.get("text"))' || cat /tmp/digest.json
+          else
+            cat /tmp/digest.json; echo
+          fi
+          case "$code" in
+            200) exit 0 ;;
+            503) echo "::error::The function is missing CRM_TICK_SECRET or email is not configured. Re-run the backend deploy." >&2; exit 1 ;;
+            403) echo "::error::The function rejected the secret; the repository secret and functions/.env disagree." >&2; exit 1 ;;
+            *)   echo "::error::Digest failed (HTTP $code)." >&2; exit 1 ;;
+          esac

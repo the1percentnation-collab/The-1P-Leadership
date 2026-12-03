@@ -86,6 +86,20 @@
                                     }
                         },
                         {
+                                    "source": "/mcp",
+                                    "function": {
+                                              "functionId": "mcp",
+                                              "region": "us-central1"
+                                    }
+                        },
+                        {
+                                    "source": "/mcp/**",
+                                    "function": {
+                                              "functionId": "mcp",
+                                              "region": "us-central1"
+                                    }
+                        },
+                        {
                                     "source": "/api/digest-unsubscribe",
                                     "function": {
                                               "functionId": "digestUnsubscribe",
