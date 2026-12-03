@@ -19543,5 +19543,11 @@ async function handleInvoiceCheckout(db, session) {
 // this line is the only touch point with this file.
 Object.assign(exports, require('./mcp')({
   admin, sendEmail, emailConfigured, timingSafeEqualStr, sendgridKey,
-  notifyEmail: NOTIFY_EMAIL, fromEmail: FROM_EMAIL
+  notifyEmail: NOTIFY_EMAIL, fromEmail: FROM_EMAIL,
+  // The portal's own write paths, so the connector's edit tools change data
+  // the same way the admin screens do.
+  editHelpers: {
+    applyGrant, findUserByEmail, markBetaGranted, markBetaActivated,
+    recordBetaApplication, advanceBetaStatus
+  }
 }));

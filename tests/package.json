@@ -25,6 +25,7 @@
     "e2e:notify": "bash run-e2e.sh notify",
     "e2e:thread": "bash run-e2e.sh thread",
     "e2e:mcp": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-1p \"node tests/mcp-e2e.test.cjs\"",
+    "e2e:mcp-edit": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-1p \"node tests/mcp-edit-e2e.test.cjs\"",
     "e2e:digest": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-1p \"node tests/digest-e2e.test.mjs\"",
     "e2e:campaigns": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-1p \"node tests/brief-campaigns-e2e.test.mjs\"",
     "e2e:agreement": "bash run-e2e.sh agreement",

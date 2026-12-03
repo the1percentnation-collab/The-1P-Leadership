@@ -98,6 +98,18 @@
                                               "functionId": "mcp",
                                               "region": "us-central1"
                                     }
+                        },                        {
+                                    "source": "/mcp-edit",
+                                    "function": {
+                                              "functionId": "mcpEdit",
+                                              "region": "us-central1"
+                                    }
+                        },                        {
+                                    "source": "/mcp-edit/**",
+                                    "function": {
+                                              "functionId": "mcpEdit",
+                                              "region": "us-central1"
+                                    }
                         },
                         {
                                     "source": "/api/digest-unsubscribe",

@@ -8,6 +8,7 @@
 //
 // Exports:
 //   mcp                      HTTPS  read-only MCP server (see server.js)
+//   mcpEdit                  HTTPS  the same lookups plus change tools, own key (see edit.js)
 //   ownerDigest              HTTPS  weekly digest, POSTed by owner-digest.yml
 //   ownerProgressAlert       trigger users/{uid}/progress/{docId}  (NOTIFY_ON_PROGRESS)
 //   ownerCapstoneAlert       trigger users/{uid}/capstone/{docId}  (NOTIFY_ON_PROGRESS)
@@ -19,9 +20,13 @@ const { makeHandler } = require('./server');
 const { makeDigestHandler, makeProgressNotifier, makeCapstoneNotifier } = require('./digest');
 
 const mcpApiKey = defineSecret('MCP_API_KEY');
+// A separate key for the endpoint that can change data. It must differ from
+// MCP_API_KEY; the handler refuses every request if the two match.
+const mcpEditKey = defineSecret('MCP_EDIT_API_KEY');
 
 module.exports = function mcpFunctions({
-  admin, sendEmail, emailConfigured, timingSafeEqualStr, sendgridKey, notifyEmail, fromEmail
+  admin, sendEmail, emailConfigured, timingSafeEqualStr, sendgridKey, notifyEmail, fromEmail,
+  editHelpers
 }) {
   const getDb = () => admin.firestore();
   const mail = {
@@ -40,6 +45,22 @@ module.exports = function mcpFunctions({
       memory: '512MiB',
       maxInstances: 5
     }, makeHandler({ getDb, getKey: () => mcpApiKey.value() })),
+
+    mcpEdit: onRequest({
+      region: 'us-central1',
+      invoker: 'public',
+      cors: false,
+      secrets: [mcpEditKey, mcpApiKey],
+      timeoutSeconds: 60,
+      memory: '512MiB',
+      maxInstances: 3
+    }, makeHandler({
+      getDb,
+      getKey: () => mcpEditKey.value(),
+      getReadKey: () => mcpApiKey.value(),
+      mount: 'mcp-edit',
+      edit: { admin, ...editHelpers }
+    })),
 
     ownerDigest: onRequest({
       region: 'us-central1',

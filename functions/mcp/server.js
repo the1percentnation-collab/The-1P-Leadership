@@ -18,6 +18,7 @@ const { z } = require('zod');
 const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const data = require('./data');
+const { registerEditTools, EDIT_INSTRUCTIONS } = require('./edit');
 
 const MAX_BODY_BYTES = 100 * 1024;
 const SERVER_INFO = { name: '1p-portal', version: '1.0.0' };
@@ -34,21 +35,24 @@ function safeEqual(a, b) {
 }
 
 /** The key the caller presented, from the header or the path. */
-function presentedKey(req) {
+function presentedKey(req, mount = 'mcp') {
   const h = String(req.get('authorization') || '');
   const m = h.match(/^Bearer\s+(.+)$/i);
   if (m) return m[1].trim();
   // /mcp/<key> via Hosting, or /<key> on the direct run.app URL.
   const segs = String(req.path || '').split('/').filter(Boolean);
   const last = segs[segs.length - 1];
-  if (last && last !== 'mcp') return decodeURIComponent(last);
+  if (last && last !== mount) return decodeURIComponent(last);
   return '';
 }
 
-function authorized(req, expected) {
+function authorized(req, expected, { mount = 'mcp', mustDifferFrom = null } = {}) {
   const key = (expected || '').trim();
   if (key.length < 32) return false; // unset or weak: fail closed
-  const given = presentedKey(req);
+  // The edit endpoint refuses to run on the read key: one leaked key must
+  // never be enough to change data.
+  if (mustDifferFrom !== null && safeEqual(key, String(mustDifferFrom || '').trim())) return false;
+  const given = presentedKey(req, mount);
   return !!given && safeEqual(given, key);
 }
 
@@ -86,12 +90,13 @@ async function resolveMember(db, users, { uid, email }) {
   return list.find((x) => data.lower(x.email) === e) || null;
 }
 
-function buildServer(db) {
-  const server = new McpServer(SERVER_INFO, {
-    instructions: 'Read-only lookups of The One Percent Nation member portal: members, course progress, '
+function buildServer(db, { edit = null } = {}) {
+  const server = new McpServer(edit ? { ...SERVER_INFO, name: '1p-portal-edit' } : SERVER_INFO, {
+    instructions: (edit ? 'Lookups and changes for' : 'Read-only lookups of') + ' The One Percent Nation member portal: members, course progress, '
       + 'capstones and beta testers. Use find_member to turn a name into a uid, then get_member_progress. '
       + 'Dates are ISO 8601 in America/Chicago. Course ids are slugs such as 1p-clc (Certified Life Coach), '
       + '1p-clc-leader (Certified Leader Coach) and icant; a course title or part of one also works.'
+      + (edit ? EDIT_INSTRUCTIONS : '')
   });
 
   server.registerTool('find_member', {
@@ -220,6 +225,9 @@ function buildServer(db) {
     return rows.length ? { total: rows.length, testers: rows } : { notFound: 'No beta testers match.' };
   }));
 
+  // Only the /mcp-edit endpoint passes `edit`; see edit.js.
+  if (edit) registerEditTools(server, db, edit);
+
   return server;
 }
 
@@ -267,9 +275,15 @@ function courseOverview(users, catalog, activity, courseId) {
 
 // ── HTTP handler ───────────────────────────────────────────────────────────
 
-function makeHandler({ getDb, getKey }) {
+/**
+ * `edit` (the helpers edit.js needs) turns this into the /mcp-edit handler:
+ * same lookups plus the change tools, on its own key. `getReadKey` lets it
+ * refuse a deployment where both keys were set to the same value.
+ */
+function makeHandler({ getDb, getKey, edit = null, mount = 'mcp', getReadKey = null }) {
   return async (req, res) => {
-    if (!authorized(req, getKey())) {
+    const opts = { mount, mustDifferFrom: getReadKey ? getReadKey() : null };
+    if (!authorized(req, getKey(), opts)) {
       res.status(401).set('WWW-Authenticate', 'Bearer').send('');
       return;
     }
@@ -285,7 +299,7 @@ function makeHandler({ getDb, getKey }) {
       return;
     }
 
-    const server = buildServer(getDb());
+    const server = buildServer(getDb(), { edit });
     const transport = new StreamableHTTPServerTransport({
       sessionIdGenerator: undefined, // stateless
       enableJsonResponse: true
