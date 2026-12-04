@@ -73,7 +73,7 @@ cd tests && npm run e2e:mcp       # emulator: every tool via the MCP client, 401
 
 ## Edit connector (`/mcp-edit`)
 
-A second endpoint that has every lookup above plus six tools that change data. It is a separate
+A second endpoint that has every lookup above plus seven tools that change data. It is a separate
 Cloud Function (`mcpEdit`) with its own key, so the read-only key can never change anything.
 
 | Tool | What it changes |
@@ -81,6 +81,7 @@ Cloud Function (`mcpEdit`) with its own key, so the read-only key can never chan
 | `grant_course_access` | Enrolls an existing member in a course (in-app notice, grant receipt, no email). |
 | `remove_course_access` | Takes a course back. Refuses a paid course unless told to. Progress is kept. |
 | `mark_module_complete` | Marks one published module done for a member, or undoes that. |
+| `undo_course_completion` | Removes a completion recorded by mistake, plus its pending review email. Progress is kept. Refuses a real completion unless forced. Has a dry run. |
 | `review_capstone` | Approves a submitted recorded session or sends it back with feedback. |
 | `upsert_beta_tester` | Adds a tester or updates name, phone, note, cohort, courses, status. Never grants access. |
 | `set_modules_published` | Publishes or unpublishes lessons. Refuses lessons under 5,000 characters. Has a dry run. |
