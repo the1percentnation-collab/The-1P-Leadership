@@ -11,6 +11,7 @@
 //   grant_course_access     enroll a member in a course
 //   remove_course_access    take a course back (refuses paid ones by default)
 //   mark_module_complete    record a module as done, or undo that
+//   undo_course_completion  remove a course completion recorded by mistake
 //   review_capstone         approve a recorded session or send it back
 //   upsert_beta_tester      add a tester or update their details and status
 //   set_modules_published   publish or unpublish lessons of a course
@@ -219,6 +220,67 @@ function registerEditTools(server, db, deps) {
     };
   });
 
+  tool('undo_course_completion', {
+    title: 'Undo course completion',
+    description: 'Remove a course completion that was recorded by mistake, so the member is no longer shown '
+      + 'as having finished. Deletes the completion record and the pending review-request email, and moves a '
+      + 'beta tester from completed back to active when they have no other completion. Lesson progress, '
+      + 'notes, exam attempts and any review they wrote are kept. Refuses when the member really has '
+      + 'finished every lesson (drafts included) unless force is true. With dryRun true it reports what '
+      + 'would change and changes nothing.',
+    inputSchema: {
+      ...who,
+      courseId: z.string().min(1).max(200).describe('Course slug or title'),
+      force: z.boolean().optional().describe('Remove it even though every lesson is finished. Default false.'),
+      dryRun: z.boolean().optional()
+    },
+    annotations: REMOVAL
+  }, async ({ uid, email, courseId, force, dryRun }) => {
+    const u = await member({ uid, email });
+    const { c } = await course(courseId);
+    const userRef = db.collection('users').doc(u.uid);
+    const doneRef = userRef.collection('courseCompletions').doc(c.slug);
+    const requestRef = db.collection('reviewRequests').doc(`${c.slug}__${u.uid}`);
+    const [doneSnap, requestSnap, modulesSnap, progressSnap, allDoneSnap] = await Promise.all([
+      doneRef.get(), requestRef.get(),
+      db.collection('courses').doc(c.slug).collection('modules').get(),
+      userRef.collection('progress').get(),
+      userRef.collection('courseCompletions').get()
+    ]);
+    if (!doneSnap.exists) {
+      throw new Refusal(`${data.memberName(u)} has no completion recorded for ${c.title}. Nothing was changed.`);
+    }
+    // Drafts count: a course is finished only when every lesson is, published or not.
+    const lessonIds = modulesSnap.empty ? c.modules.map((m) => String(m.id)) : modulesSnap.docs.map((d) => d.id);
+    const finished = new Set(progressSnap.docs.filter((d) => d.data().completed === true).map((d) => d.id));
+    const lessonsDone = lessonIds.filter((id) => finished.has(c.progressId(id))).length;
+    const lessonsTotal = lessonIds.length;
+    if (lessonsTotal > 0 && lessonsDone >= lessonsTotal && force !== true) {
+      throw new Refusal(`${data.memberName(u)} has finished all ${lessonsTotal} lessons of ${c.title}, so the `
+        + 'completion looks real. Nothing was changed. Ask again and say to force it if it should still be removed.');
+    }
+    const betaRef = u.email ? db.collection('betaTesters').doc(data.lower(u.email)) : null;
+    const betaSnap = betaRef ? await betaRef.get() : null;
+    const isTester = !!(betaSnap && betaSnap.exists);
+    const otherCompletions = allDoneSnap.docs.filter((d) => d.id !== c.slug).length;
+    const resetBeta = isTester && betaSnap.data().status === 'completed' && otherCompletions === 0;
+    const plan = {
+      member: data.memberName(u), course: c.title, courseId: c.slug, lessonsDone, lessonsTotal,
+      completionRecord: 'removed',
+      reviewRequest: requestSnap.exists ? 'removed' : 'none',
+      betaStatus: resetBeta ? 'completed -> active' : (isTester ? `unchanged (${betaSnap.data().status})` : 'not a beta tester')
+    };
+    if (dryRun === true) return { target: target(u), result: { dryRun: true, wouldChange: plan } };
+    const batch = db.batch();
+    batch.delete(doneRef);
+    if (requestSnap.exists) batch.delete(requestRef);
+    if (resetBeta) {
+      batch.set(betaRef, { status: 'active', completedAt: FV.delete(), updatedAt: FV.serverTimestamp() }, { merge: true });
+    }
+    await batch.commit();
+    return { target: target(u), result: { ok: true, ...plan } };
+  });
+
   // ── Capstone ─────────────────────────────────────────────────────────────
 
   tool('review_capstone', {
@@ -421,7 +483,7 @@ function registerEditTools(server, db, deps) {
 }
 
 const EDIT_INSTRUCTIONS = ' This connector can also change data: grant or remove course access, mark a module '
-  + 'complete, review a capstone, add or update a beta tester, and publish or unpublish lessons. Look the '
+  + 'complete, undo a course completion recorded by mistake, review a capstone, add or update a beta tester, and publish or unpublish lessons. Look the '
   + 'member up first and confirm who and what before making a change. Every change is recorded in an audit log. '
   + 'A response containing notDone means nothing was changed; relay its reason.';
 
