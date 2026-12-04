@@ -81,6 +81,31 @@ ok('auth: bearer header, path key, and rejections', () => {
   assert.strictEqual(server.authorized(fakeReq({ auth: 'Bearer short' }), 'short'), false);
 });
 
+ok('edit endpoint auth: own key only, never the read key, never when both match', () => {
+  const EDIT = 'e'.repeat(48);
+  const opts = { mount: 'mcp-edit', mustDifferFrom: KEY };
+  assert.strictEqual(server.authorized(fakeReq({ auth: `Bearer ${EDIT}` }), EDIT, opts), true);
+  assert.strictEqual(server.authorized(fakeReq({ path: `/mcp-edit/${EDIT}` }), EDIT, opts), true);
+  assert.strictEqual(server.authorized(fakeReq({ path: '/mcp-edit' }), EDIT, opts), false);
+  assert.strictEqual(server.authorized(fakeReq({ auth: `Bearer ${KEY}` }), EDIT, opts), false);
+  assert.strictEqual(server.authorized(fakeReq({ auth: `Bearer ${KEY}` }), KEY, opts), false);
+  assert.strictEqual(server.authorized(fakeReq({ auth: 'Bearer ' }), '', opts), false);
+});
+
+ok('change tools live only in edit.js and are never marked read-only', () => {
+  const edit = fs.readFileSync(fn('mcp/edit.js'), 'utf8');
+  assert.ok(!/readOnlyHint: true/.test(edit));
+  const tools = edit.match(/^  tool\('/gm) || [];
+  const flagged = edit.match(/annotations: (CHANGE|REMOVAL)/g) || [];
+  assert.strictEqual(tools.length, 6);
+  assert.strictEqual(flagged.length, tools.length);
+  // The read endpoint builds its server without `edit`, so none are registered.
+  const idx = fs.readFileSync(fn('mcp/index.js'), 'utf8');
+  const readBlock = idx.slice(idx.indexOf('mcp: onRequest'), idx.indexOf('mcpEdit: onRequest'));
+  assert.ok(!/edit/i.test(readBlock), 'the read endpoint must not be handed the edit helpers');
+  assert.ok(/secrets: \[mcpEditKey, mcpApiKey\]/.test(idx));
+});
+
 ok('the MCP code contains no Firestore writes', () => {
   ['data.js', 'server.js', 'course-meta.js'].forEach((f) => {
     const src = fs.readFileSync(fn(`mcp/${f}`), 'utf8').replace(/\/\/.*$/gm, '')

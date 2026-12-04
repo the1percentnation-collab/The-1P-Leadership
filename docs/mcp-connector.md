@@ -70,3 +70,41 @@ nothing unless the repository secret `NOTIFY_ON_PROGRESS` is `true`.
 node tests/mcp.test.cjs           # unit: auth, redaction, no writes, title drift
 cd tests && npm run e2e:mcp       # emulator: every tool via the MCP client, 401/405/413, digest
 ```
+
+## Edit connector (`/mcp-edit`)
+
+A second endpoint that has every lookup above plus six tools that change data. It is a separate
+Cloud Function (`mcpEdit`) with its own key, so the read-only key can never change anything.
+
+| Tool | What it changes |
+|---|---|
+| `grant_course_access` | Enrolls an existing member in a course (in-app notice, grant receipt, no email). |
+| `remove_course_access` | Takes a course back. Refuses a paid course unless told to. Progress is kept. |
+| `mark_module_complete` | Marks one published module done for a member, or undoes that. |
+| `review_capstone` | Approves a submitted recorded session or sends it back with feedback. |
+| `upsert_beta_tester` | Adds a tester or updates name, phone, note, cohort, courses, status. Never grants access. |
+| `set_modules_published` | Publishes or unpublishes lessons. Refuses lessons under 5,000 characters. Has a dry run. |
+
+Rules it follows:
+
+- **Own key.** Secret `MCP_EDIT_API_KEY` in Secret Manager, 32+ characters. The endpoint returns 401
+  for the read key, and for every request if the two secrets hold the same value.
+- **Audit log.** Every change (and every dry run) writes one row to the `mcpAuditLog` collection:
+  tool, arguments, who it touched, the result, and the time. Refusals are not logged there; they are
+  in the function log. No client rule grants access to the collection, so it is Admin SDK only.
+- **No email.** None of the tools sends email to a member.
+- **Refusals change nothing.** A response with `notDone` gives the reason and means no write happened.
+
+Set-up:
+
+1. Create the secret `MCP_EDIT_API_KEY` in Secret Manager **before** the code is deployed. A deploy
+   that references a secret which does not exist fails for every function.
+2. Deploy (merge to `main`).
+3. In claude.ai add a custom connector: URL `https://the1pnation.com/mcp-edit`, Authentication
+   "No sign-in", request header `Authorization: Bearer <edit key>`. Where request headers are not
+   offered, use `https://the1pnation.com/mcp-edit/<edit key>` instead.
+
+To switch all editing off, disable the secret's version in Secret Manager and redeploy, or remove the
+connector in claude.ai. The read-only connector keeps working either way.
+
+Test: `cd tests && npm run e2e:mcp-edit` (12 checks against the Firestore emulator).
