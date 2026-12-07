@@ -18,9 +18,20 @@ const SERIES = {
   contentDir: path.join(__dirname, '..', 'focus-tax-content')
 };
 
+// The brief's title, from the same file the Brief is seeded from.
+function briefTitle(brief) {
+  const file = path.join(__dirname, '..', 'brief-content', `brief-${String(brief).padStart(2, '0')}.js`);
+  if (!fs.existsSync(file)) throw new Error(`meta.js points at brief ${brief}, but ${path.basename(file)} does not exist`);
+  return require(file).title;
+}
+
+// Links to the Brief's sales page, which shows a reader what it is and what
+// it costs. The member workspace (/courses.html) showed a reader who had not
+// joined a generic library page instead.
 function briefPointer(brief) {
   return `<p class="ft-next">Going deeper on this one: ` +
-    `<a href="/courses.html?course=${BRIEF_SLUG}">The One Percent Brief</a>, brief ${escapeHtml(String(brief))}.</p>`;
+    `<a href="/course.html?course=${BRIEF_SLUG}">${escapeHtml(briefTitle(brief))}</a>, ` +
+    `in The One Percent Brief.</p>`;
 }
 
 function loadSeries(series = SERIES) {

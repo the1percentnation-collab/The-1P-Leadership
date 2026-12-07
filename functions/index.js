@@ -8008,6 +8008,12 @@ async function sendReviewRequestEmail({ email, firstName, courseTitle, slug, nud
   }
 }
 
+/** A course with no finish line: a subscription, or explicitly not completable. */
+function courseIsOngoing(course) {
+  return !!course && (course.completable === false
+    || (course.pricing && course.pricing.mode === 'subscription'));
+}
+
 exports.recordCourseCompletion = onCall({ secrets: [sendgridKey] }, async (request) => {
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in required.');
@@ -8028,6 +8034,11 @@ exports.recordCourseCompletion = onCall({ secrets: [sendgridKey] }, async (reque
   }
 
   const course = courseSnap.exists ? courseSnap.data() : null;
+  // A subscription course (The One Percent Brief) keeps releasing lessons, so
+  // being caught up is not finishing it: no "you finished" email, review ask
+  // or Completed tag, which create() below would make permanent after the
+  // first lesson.
+  if (courseIsOngoing(course)) return { ok: false, reason: 'ongoing' };
   const total = await courseModuleTotal(db, slug, course);
   const done = (await countProgressBySlug(db, uid, [slug]))[slug] || 0;
   if (!total || done < total) {
@@ -9434,6 +9445,31 @@ exports.claimArcCopy = onCall({ secrets: [sendgridKey] }, async (request) => {
   return { ok: true, already: false, readUrl };
 });
 
+// Purchase statuses that no longer give access.
+const ENDED_PURCHASE_STATUSES = ['canceled', 'refunded', 'disputed', 'failed', 'expired', 'pending'];
+
+/**
+ * Does another purchase still give this member the course? Pure: `purchases`
+ * are the member's purchase docs ({ id, courseSlug, status, subscriptionId }).
+ * The subscription that just ended, and the purchase it created, never count.
+ */
+function otherPurchaseHolds(purchases, slug, { endedSubId = null, endedSessionId = null } = {}) {
+  return (purchases || []).some((p) => p && p.courseSlug === slug
+    && p.id !== endedSessionId
+    && !(endedSubId && p.subscriptionId && String(p.subscriptionId) === endedSubId)
+    && !ENDED_PURCHASE_STATUSES.includes(p.status));
+}
+
+async function stillHoldsCourse(db, uid, slug, opts) {
+  try {
+    const snap = await db.collection('users').doc(uid).collection('purchases').where('courseSlug', '==', slug).get();
+    return otherPurchaseHolds(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })), slug, opts);
+  } catch (e) {
+    console.warn('[stripeWebhook] purchase check failed, removing access as before:', e && e.message);
+    return false;
+  }
+}
+
 // Stripe moved an invoice's subscription link under `parent` in its 2025
 // API versions. Read both shapes so installment counting and membership
 // billing keep working whichever version the webhook endpoint is pinned to.
@@ -10075,6 +10111,15 @@ exports.stripeWebhook = onRequest(
         } else if (meta && meta.installmentsComplete === true) {
           // A completed installment plan ending is not a cancellation —
           // the buyer paid in full and keeps access.
+        } else if (meta && meta.uid && meta.courseSlug
+            && await stillHoldsCourse(db, meta.uid, String(meta.courseSlug), { endedSubId: String(sub.id), endedSessionId: meta.sessionId })) {
+          // A late or retried "ended" event for an old subscription, while the
+          // member holds the course another way (they resubscribed, bought
+          // it, or were granted it): only the old purchase is closed out.
+          if (meta.sessionId) {
+            await db.collection('users').doc(meta.uid).collection('purchases').doc(meta.sessionId)
+              .set({ status: 'canceled' }, { merge: true });
+          }
         } else if (meta && meta.uid && meta.courseSlug) {
           // A subscription that unlocked other courses takes those with it,
           // the same way buying it granted them.

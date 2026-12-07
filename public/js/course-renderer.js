@@ -23,6 +23,12 @@ async function getPurify() {
   return _purify;
 }
 
+// Mirrors courseIsOngoing in functions/index.js.
+function courseIsOngoing(course) {
+  return !!course && (course.completable === false
+    || (course.pricing && course.pricing.mode === 'subscription'));
+}
+
 function progressDocId(slug, moduleId) { return `${slug}__m${moduleId}`; }
 
 const LS_PREFIX = '1p_course_progress_';
@@ -304,8 +310,11 @@ export async function mountFirestoreCourse(course, { startAt, includeDrafts = fa
     // draft-padded module list isn't the same course members will complete, so
     // preview never offers the certificate.
     certificateHref: includeDrafts ? null : certificateHref,
-    // Preview is never a real finish, so it never records one.
-    ...(includeDrafts ? {} : {
+    // Preview is never a real finish, so it never records one. Nor is being
+    // caught up on a subscription course (The One Percent Brief): new lessons
+    // keep coming, so there is no "you finished" moment or end-of-course
+    // review ask (recordCourseCompletion refuses it too).
+    ...(includeDrafts || courseIsOngoing(course) ? {} : {
       onAllComplete: () => reportCourseComplete(course.slug, course.title),
       reviewHref: reviewHref(course.slug)
     }),

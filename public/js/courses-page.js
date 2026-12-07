@@ -755,6 +755,14 @@ async function main() {
     renderComingSoon(course);
     showComingSoon();
   } else if (!isEnrolled(course.slug) && !preview) {
+    // Someone followed a link to a course they have not joined (a weekly
+    // brief announcement, an essay pointer): show them the course's own page,
+    // with what it is, what it costs and the Join button, instead of the
+    // generic library. Not after checkout, where the enrollment is on its way.
+    if (urlParam('purchase') !== 'success') {
+      location.replace(`/course.html?course=${encodeURIComponent(course.slug)}`);
+      return;
+    }
     // User landed on a course they aren't enrolled in — bounce back to welcome
     // and surface it in the Available list.
     renderSidebar(null);
