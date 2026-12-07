@@ -16,7 +16,7 @@
 
 import { db, firebaseReady } from './firebase.js';
 import {
-  collection, getDocs
+  collection, getDocs, query, where
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { COURSES } from './courses-registry.js';
 
@@ -143,7 +143,11 @@ export async function loadModulesMeta(course, { includeDrafts = false } = {}) {
 export async function loadModuleDocs(slug, { includeDrafts = false } = {}) {
   if (!firebaseReady || !slug) return [];
   try {
-    const snap = await getDocs(collection(db, 'courses', slug, 'modules'));
+    // Members may only read published lessons (firestore.rules), and a list
+    // query has to say so or the whole read is refused. Admin preview reads
+    // everything.
+    const col = collection(db, 'courses', slug, 'modules');
+    const snap = await getDocs(includeDrafts ? col : query(col, where('published', '==', true)));
     const docs = snap.docs
       .map((d) => ({ id: Number(d.id), ...d.data() }))
       .sort((a, b) => (a.sortOrder ?? a.id) - (b.sortOrder ?? b.id));

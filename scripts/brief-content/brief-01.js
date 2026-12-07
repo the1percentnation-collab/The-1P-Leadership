@@ -8,7 +8,7 @@ module.exports = {
   "id": 1,
   "title": "The Yes Trap",
   "subtitle": "How to stop people pleasing without losing who you are.",
-  "pillar": "Brief 1 · Month 1",
+  "pillar": "Brief 1",
   "duration": "40 min read",
   "published": true,
   "html": `

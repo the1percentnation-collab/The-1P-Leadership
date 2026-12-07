@@ -533,14 +533,23 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   await setDoc(doc(db, 'users/lapsed'), { email: 'lapsed@x.com', role: 'user', membershipActive: false });
   // The list deliberately includes a certification: the rules must still refuse it.
   await setDoc(doc(db, 'config/membership'), { includedSlugs: ['icant', '1p-clc'], foundingCount: 3 });
-  await setDoc(doc(db, 'courses/icant/modules/m1'), { title: 'Lesson 1', html: '<p>paid</p>' });
-  await setDoc(doc(db, 'courses/mindset-foundations/modules/m1'), { title: 'Lesson 1' });
-  await setDoc(doc(db, 'courses/1p-clc/modules/m1'), { title: 'Certification lesson' });
+  await setDoc(doc(db, 'courses/icant/modules/m1'), { title: 'Lesson 1', html: '<p>paid</p>', published: true });
+  await setDoc(doc(db, 'courses/icant/modules/m2'), { title: 'Next month', html: '<p>draft</p>', published: false });
+  await setDoc(doc(db, 'courses/mindset-foundations/modules/m1'), { title: 'Lesson 1', published: true });
+  await setDoc(doc(db, 'courses/1p-clc/modules/m1'), { title: 'Certification lesson', published: true });
 });
 const memb = env.authenticatedContext('memb').firestore();
 const lapsed = env.authenticatedContext('lapsed').firestore();
 await t('active member CAN read lessons of a course in the membership',
   () => assertSucceeds(getDoc(doc(memb, 'courses/icant/modules/m1'))));
+await t('active member CANNOT read a draft lesson (unreleased content)',
+  () => assertFails(getDoc(doc(memb, 'courses/icant/modules/m2'))));
+await t('active member CAN list published lessons with the published filter the player uses',
+  () => assertSucceeds(getDocs(query(collection(memb, 'courses/icant/modules'), where('published', '==', true)))));
+await t('active member CANNOT list every lesson, drafts included',
+  () => assertFails(getDocs(collection(memb, 'courses/icant/modules'))));
+await t('admin CAN read a draft lesson (preview)',
+  () => assertSucceeds(getDoc(doc(adm, 'courses/icant/modules/m2'))));
 await t('active member CANNOT read lessons of a course outside the membership',
   () => assertFails(getDoc(doc(memb, 'courses/mindset-foundations/modules/m1'))));
 await t('active member CANNOT read certification lessons, even if listed',

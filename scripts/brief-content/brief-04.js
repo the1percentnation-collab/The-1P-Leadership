@@ -8,7 +8,7 @@ module.exports = {
   "id": 4,
   "title": "Quiet the Noise",
   "subtitle": "Breaking the overthinking loop so you can decide and move.",
-  "pillar": "Brief 4 · Month 4",
+  "pillar": "Brief 4",
   "duration": "40 min read",
   "published": false,
   "html": `

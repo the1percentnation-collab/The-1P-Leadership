@@ -33,9 +33,10 @@ function fnSource(name) {
 const sandbox = {};
 vm.createContext(sandbox);
 vm.runInContext(
-  ['invoiceSubscriptionDetails', 'invoiceSubscriptionId', 'invoiceSubscriptionMeta', 'refundRevocation', 'clientIp']
+  "const ENDED_PURCHASE_STATUSES = ['canceled', 'refunded', 'disputed', 'failed', 'expired', 'pending'];\n"
+    + ['invoiceSubscriptionDetails', 'invoiceSubscriptionId', 'invoiceSubscriptionMeta', 'refundRevocation', 'clientIp', 'otherPurchaseHolds']
     .map(fnSource).join('\n')
-    + '\nthis.api = { invoiceSubscriptionId, invoiceSubscriptionMeta, refundRevocation, clientIp };',
+    + '\nthis.api = { invoiceSubscriptionId, invoiceSubscriptionMeta, refundRevocation, clientIp, otherPurchaseHolds };',
   sandbox
 );
 const { invoiceSubscriptionId, invoiceSubscriptionMeta, refundRevocation, clientIp } = sandbox.api;
@@ -129,6 +130,33 @@ ok('a public form cannot overwrite an existing contact\'s phone or name', () => 
   const fn = src.slice(src.indexOf('async function upsertCrmContact'), src.indexOf('async function upsertCrmContact') + 1800);
   assert(/publicForm/.test(fn) && /may\('phone'\)/.test(fn) && /may\('name'\)/.test(fn));
   assert(/publicForm: true/.test(src.slice(src.indexOf('exports.submitLeadForm'))));
+});
+
+// A late "subscription ended" event must not take a course from someone who
+// holds it another way (functions/index.js stillHoldsCourse).
+const { otherPurchaseHolds } = sandbox.api;
+const ended = { endedSubId: 'sub_old', endedSessionId: 'cs_old' };
+ok('the ended subscription itself never counts', () => {
+  assert.strictEqual(otherPurchaseHolds([{ id: 'cs_old', courseSlug: 'b', status: 'active', subscriptionId: 'sub_old' }], 'b', ended), false);
+});
+ok('a newer active subscription keeps the course', () => {
+  assert.strictEqual(otherPurchaseHolds([{ id: 'cs_new', courseSlug: 'b', status: 'active', subscriptionId: 'sub_new' }], 'b', ended), true);
+});
+ok('an admin grant keeps the course', () => {
+  assert.strictEqual(otherPurchaseHolds([{ id: 'grant-b-1', courseSlug: 'b', status: 'granted' }], 'b', ended), true);
+});
+ok('a canceled or refunded purchase does not', () => {
+  assert.strictEqual(otherPurchaseHolds([
+    { id: 'cs_a', courseSlug: 'b', status: 'canceled' }, { id: 'cs_r', courseSlug: 'b', status: 'refunded' }], 'b', ended), false);
+});
+ok('a purchase of another course does not', () => {
+  assert.strictEqual(otherPurchaseHolds([{ id: 'cs_x', courseSlug: 'other', status: 'active' }], 'b', ended), false);
+});
+ok('the stripe webhook consults it before removing a course', () => {
+  const at = src.indexOf("event.type === 'customer.subscription.deleted'");
+  const removal = src.indexOf('arrayRemove(meta.courseSlug', at);
+  const guard = src.indexOf('stillHoldsCourse(db, meta.uid', at);
+  assert(guard > at && guard < removal, 'guard must come before the removal');
 });
 
 console.log(`\n${passed} checks passed.`);

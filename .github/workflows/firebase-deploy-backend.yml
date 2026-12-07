@@ -48,6 +48,16 @@ jobs:
       #
       # Rules also go before `npm install` so a dependency problem in
       # functions/ can't block a security-rule change either.
+      # firestore.rules only lets members read lessons marked published: true.
+      # Stamp any lesson that has no flag yet before those rules go live, so
+      # no published lesson disappears. Idempotent; a no-op after first run.
+      - name: Backfill lesson published flags
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.sa.outputs.path }}
+        run: |
+          cd scripts && npm ci --no-audit --no-fund
+          node backfill-module-published.js
+
       - name: Deploy Firestore rules + indexes + Storage rules
         env:
           GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.sa.outputs.path }}

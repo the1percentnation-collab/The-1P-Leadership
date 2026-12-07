@@ -45,6 +45,7 @@ const messenger = require('./messenger.js');
 const audioCore = require('./audio-core.js');
 const shippingCore = require('./shipping-core.js');
 const emailLayout = require('./email-layout-core.js');
+const briefRelease = require('./brief-release-core.js');
 
 admin.initializeApp();
 setGlobalOptions({ region: 'us-central1', maxInstances: 10 });
@@ -2383,8 +2384,18 @@ async function buildRecipients(db, companyId, filter) {
   };
   await addSkips('enrolledCourseSlugs', filter && filter.excludeEnrolledIn);
   await addSkips('ownedBookIds', filter && filter.excludeOwnersOf);
-  if (!skip.size) return recipients;
-  return recipients.filter((r) => !skip.has(r.email));
+
+  // filter.onlyEnrolledIn (a course slug) is the opposite: keep only people
+  // whose account is enrolled in that course, so a "your new lesson is open"
+  // email reaches the members and nobody else.
+  const only = String((filter && filter.onlyEnrolledIn) || '').trim();
+  let keep = null;
+  if (only) {
+    keep = new Set();
+    const snap = await db.collection('users').where('enrolledCourseSlugs', 'array-contains', only).get();
+    snap.docs.forEach((d) => { const e = normalizeEmail((d.data() || {}).email); if (e) keep.add(e); });
+  }
+  return recipients.filter((r) => !skip.has(r.email) && (!keep || keep.has(r.email)));
 }
 
 // The renderer options for a campaign with layout 'branded'. A signature left
@@ -2420,6 +2431,36 @@ async function collectRecipients(db, companyId, filter) {
       contactId: contactId || null,
       unsubToken: unsubToken || null
     });
+  }
+
+  if (mode === 'portal_members') {
+    // Everyone with a portal account: the community. A member's CRM contact
+    // (matched by email) carries their email opt-out and unsubscribe token,
+    // so someone who unsubscribed from any campaign is not mailed here
+    // either, and the link in this one works the same way.
+    const contacts = new Map();
+    const cSnap = await db.collection('companies').doc(companyId).collection('contacts').get();
+    cSnap.docs.forEach((d) => {
+      const e = normalizeEmail((d.data() || {}).email);
+      if (e && !contacts.has(e)) contacts.set(e, d);
+    });
+    const uSnap = await db.collection('users').get();
+    for (const d of uSnap.docs) {
+      const u = d.data() || {};
+      if (u.disabled === true || u.deletedAt) continue;
+      const e = normalizeEmail(u.email);
+      if (!e) continue;
+      const contact = contacts.get(e);
+      const c = contact ? (contact.data() || {}) : null;
+      if (c && isEmailSuppressed(c)) continue;
+      let token = null;
+      if (contact) {
+        try { token = await ensureUnsubToken(contact.ref, c.unsubToken); }
+        catch (err) { /* no token: the mailto opt-out stands in */ }
+      }
+      push(e, u.displayName || u.name || (c && c.name) || '', contact ? contact.id : null, token);
+    }
+    return recipients;
   }
 
   if (mode === 'all_users') {
@@ -7967,6 +8008,12 @@ async function sendReviewRequestEmail({ email, firstName, courseTitle, slug, nud
   }
 }
 
+/** A course with no finish line: a subscription, or explicitly not completable. */
+function courseIsOngoing(course) {
+  return !!course && (course.completable === false
+    || (course.pricing && course.pricing.mode === 'subscription'));
+}
+
 exports.recordCourseCompletion = onCall({ secrets: [sendgridKey] }, async (request) => {
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in required.');
@@ -7987,6 +8034,11 @@ exports.recordCourseCompletion = onCall({ secrets: [sendgridKey] }, async (reque
   }
 
   const course = courseSnap.exists ? courseSnap.data() : null;
+  // A subscription course (The One Percent Brief) keeps releasing lessons, so
+  // being caught up is not finishing it: no "you finished" email, review ask
+  // or Completed tag, which create() below would make permanent after the
+  // first lesson.
+  if (courseIsOngoing(course)) return { ok: false, reason: 'ongoing' };
   const total = await courseModuleTotal(db, slug, course);
   const done = (await countProgressBySlug(db, uid, [slug]))[slug] || 0;
   if (!total || done < total) {
@@ -8707,8 +8759,8 @@ exports.manageSubscription = onCall({ secrets: STRIPE_SECRETS }, async (request)
   const courseSlug = String((request.data && request.data.courseSlug) || '').trim();
   const action = String((request.data && request.data.action) || '').trim();
   if (!courseSlug) throw new HttpsError('invalid-argument', 'courseSlug is required.');
-  if (action !== 'cancel' && action !== 'resume') {
-    throw new HttpsError('invalid-argument', 'action must be cancel or resume.');
+  if (action !== 'cancel' && action !== 'resume' && action !== 'billing') {
+    throw new HttpsError('invalid-argument', 'action must be cancel, resume or billing.');
   }
   const stripe = getStripe();
   if (!stripe) throw new HttpsError('failed-precondition', 'Payments are not configured yet.');
@@ -8721,6 +8773,30 @@ exports.manageSubscription = onCall({ secrets: STRIPE_SECRETS }, async (request)
   });
   if (!mine.length) {
     throw new HttpsError('not-found', 'No membership subscription was found for this course.');
+  }
+
+  // 'billing': a Stripe Customer Portal session for this subscription's
+  // customer, where the member updates a failed card or downloads receipts.
+  // Needs the portal saved once in the Stripe dashboard (Settings > Billing >
+  // Customer portal); until then Stripe refuses and the member is told why.
+  if (action === 'billing') {
+    for (const d of mine) {
+      let sub;
+      try { sub = await stripe.subscriptions.retrieve(d.id); } catch (e) { continue; }
+      if (!sub || !sub.customer || sub.status === 'canceled' || sub.status === 'incomplete_expired') continue;
+      try {
+        const portal = await stripe.billingPortal.sessions.create({
+          customer: String(typeof sub.customer === 'object' ? sub.customer.id : sub.customer),
+          return_url: `${APP_BASE_URL}/courses.html?course=${encodeURIComponent(courseSlug)}`
+        });
+        return { ok: true, url: portal.url };
+      } catch (e) {
+        console.error('[manageSubscription] billing portal failed:', e && e.message);
+        throw new HttpsError('failed-precondition',
+          'The billing page is not available right now. Reply to any of our emails and we will update your card for you.');
+      }
+    }
+    throw new HttpsError('failed-precondition', 'This membership has already ended.');
   }
 
   let status = null;
@@ -9393,6 +9469,31 @@ exports.claimArcCopy = onCall({ secrets: [sendgridKey] }, async (request) => {
   return { ok: true, already: false, readUrl };
 });
 
+// Purchase statuses that no longer give access.
+const ENDED_PURCHASE_STATUSES = ['canceled', 'refunded', 'disputed', 'failed', 'expired', 'pending'];
+
+/**
+ * Does another purchase still give this member the course? Pure: `purchases`
+ * are the member's purchase docs ({ id, courseSlug, status, subscriptionId }).
+ * The subscription that just ended, and the purchase it created, never count.
+ */
+function otherPurchaseHolds(purchases, slug, { endedSubId = null, endedSessionId = null } = {}) {
+  return (purchases || []).some((p) => p && p.courseSlug === slug
+    && p.id !== endedSessionId
+    && !(endedSubId && p.subscriptionId && String(p.subscriptionId) === endedSubId)
+    && !ENDED_PURCHASE_STATUSES.includes(p.status));
+}
+
+async function stillHoldsCourse(db, uid, slug, opts) {
+  try {
+    const snap = await db.collection('users').doc(uid).collection('purchases').where('courseSlug', '==', slug).get();
+    return otherPurchaseHolds(snap.docs.map((d) => ({ id: d.id, ...(d.data() || {}) })), slug, opts);
+  } catch (e) {
+    console.warn('[stripeWebhook] purchase check failed, removing access as before:', e && e.message);
+    return false;
+  }
+}
+
 // Stripe moved an invoice's subscription link under `parent` in its 2025
 // API versions. Read both shapes so installment counting and membership
 // billing keep working whichever version the webhook endpoint is pinned to.
@@ -10020,7 +10121,10 @@ exports.stripeWebhook = onRequest(
             && sub.status !== 'canceled' && sub.status !== 'incomplete_expired') {
           const accessUntil = sub.cancel_at_period_end ? subscriptionPeriodEndMs(sub) : null;
           await db.collection('users').doc(meta.uid).collection('purchases').doc(meta.sessionId).set({
-            status: sub.cancel_at_period_end ? 'canceling' : (sub.status === 'past_due' ? 'past_due' : 'active'),
+            // 'unpaid' and 'paused' are not active either: Stripe stopped
+            // collecting. Shown as payment due, with the update-card button.
+            status: sub.cancel_at_period_end ? 'canceling'
+              : (['past_due', 'unpaid', 'paused'].includes(sub.status) ? 'past_due' : 'active'),
             cancelAt: accessUntil ? admin.firestore.Timestamp.fromMillis(accessUntil) : null,
             statusUpdatedAt: admin.firestore.FieldValue.serverTimestamp()
           }, { merge: true });
@@ -10034,6 +10138,15 @@ exports.stripeWebhook = onRequest(
         } else if (meta && meta.installmentsComplete === true) {
           // A completed installment plan ending is not a cancellation —
           // the buyer paid in full and keeps access.
+        } else if (meta && meta.uid && meta.courseSlug
+            && await stillHoldsCourse(db, meta.uid, String(meta.courseSlug), { endedSubId: String(sub.id), endedSessionId: meta.sessionId })) {
+          // A late or retried "ended" event for an old subscription, while the
+          // member holds the course another way (they resubscribed, bought
+          // it, or were granted it): only the old purchase is closed out.
+          if (meta.sessionId) {
+            await db.collection('users').doc(meta.uid).collection('purchases').doc(meta.sessionId)
+              .set({ status: 'canceled' }, { merge: true });
+          }
         } else if (meta && meta.uid && meta.courseSlug) {
           // A subscription that unlocked other courses takes those with it,
           // the same way buying it granted them.
@@ -13027,6 +13140,258 @@ function timingSafeEqualStr(a, b) {
   return crypto.timingSafeEqual(ha, hb);
 }
 
+// ════════════════════════════════════════════════════════════════
+// The One Percent Brief: weekly release.
+//
+// At the first tick after the release time (default Monday 9 AM Eastern,
+// courses/one-percent-brief.release), the next draft brief is published and
+// announced four ways: a dashboard announcement (bell + push), a post in the
+// community's #announcements channel, an email to Brief members, and a
+// preview email to every other portal member. Both emails are ordinary
+// campaigns in the branded layout, so they show up in /campaigns.html with
+// their stats and honor every opt-out.
+//
+// Once a week, exactly: a transaction claims the week's slot on the course doc
+// before anything is published. Each announcement step is idempotent (fixed
+// ids) and listed in release.pending until it succeeds, so a step that fails
+// is retried by later ticks for up to two days instead of being lost.
+// The when/which/what lives in functions/brief-release-core.js.
+// ════════════════════════════════════════════════════════════════
+
+/** The owner's user doc and the company the CRM (and its campaigns) live in. */
+async function briefOwnerContext(db, cfgCompanyId) {
+  let owner = null;
+  const byEmail = await db.collection('users').where('email', '==', OWNER_EMAIL.toLowerCase()).limit(1).get();
+  if (!byEmail.empty) owner = byEmail.docs[0];
+  if (!owner) {
+    const byRole = await db.collection('users').where('role', '==', 'owner').limit(1).get();
+    if (!byRole.empty) owner = byRole.docs[0];
+  }
+  let companyId = cfgCompanyId || null;
+  if (!companyId && owner) {
+    companyId = (owner.data() || {}).companyId || null;
+    if (!companyId) {
+      const co = await db.collection('companies').where('adminUids', 'array-contains', owner.id).limit(1).get();
+      if (!co.empty) companyId = co.docs[0].id;
+    }
+  }
+  return { owner, companyId };
+}
+
+/** Runs one announcement step for a released brief. Idempotent. */
+async function runBriefReleaseStep(db, stepName, brief, ctx) {
+  const msgs = briefRelease.releaseMessages(brief);
+  const now = admin.firestore.FieldValue.serverTimestamp();
+
+  if (stepName === 'announcement') {
+    const ref = db.collection('announcements').doc(`${msgs.campaignKey}`);
+    if ((await ref.get()).exists) return 'exists';
+    // Created live: onAnnouncementWritten rings the bell and sends the push.
+    await ref.set({
+      ...msgs.announcement,
+      imageUrl: null,
+      priority: 5,
+      audience: 'all',
+      courseSlug: null,
+      companyId: null,
+      active: true,
+      publishAt: admin.firestore.Timestamp.fromMillis(ctx.nowMs),
+      expiresAt: admin.firestore.Timestamp.fromMillis(ctx.nowMs + 7 * 24 * 3600 * 1000),
+      createdBy: 'brief-release',
+      createdAt: now,
+      updatedAt: now
+    });
+    return 'created';
+  }
+
+  if (stepName === 'post') {
+    if (!ctx.owner) throw new Error('no owner account to post as');
+    const ref = db.collection('posts').doc(`${msgs.campaignKey}`);
+    if ((await ref.get()).exists) return 'exists';
+    const o = ctx.owner.data() || {};
+    // Same shape community.js createPost writes; onPostCreated alerts the
+    // members who follow #announcements.
+    await ref.set({
+      authorUid: ctx.owner.id,
+      authorName: o.displayName || o.name || 'Anthony Brown Sr.',
+      authorAvatar: o.avatarUrl || o.photoURL || null,
+      authorRole: 'owner',
+      text: msgs.post.text,
+      imageUrl: null,
+      likeCount: 0,
+      commentCount: 0,
+      companyId: null,
+      category: 'announcements',
+      pinned: false,
+      mentionedUids: [],
+      createdBy: 'brief-release',
+      createdAt: now,
+      updatedAt: now
+    });
+    return 'created';
+  }
+
+  if (stepName === 'emailMembers' || stepName === 'emailCommunity') {
+    if (!ctx.companyId) throw new Error('no CRM company to send from');
+    const members = stepName === 'emailMembers';
+    const id = `${msgs.campaignKey}-${members ? 'members' : 'community'}`;
+    const ref = db.collection('companies').doc(ctx.companyId).collection('campaigns').doc(id);
+    const snap = await ref.get();
+    const status = snap.exists ? (snap.data().status || 'draft') : null;
+    if (status === 'sent' || status === 'sending') return status;
+    if (!snap.exists) {
+      const copy = members ? msgs.emailMembers : msgs.emailCommunity;
+      await ref.set({
+        name: copy.name,
+        subject: copy.subject,
+        preheader: copy.preheader || '',
+        fromName: 'Anthony Brown Sr.',
+        layout: 'branded',
+        bodyText: copy.bodyText,
+        recipientFilter: members
+          ? { mode: 'portal_members', onlyEnrolledIn: briefRelease.BRIEF_SLUG, onlyEnrolledLabel: briefRelease.BRIEF_TITLE }
+          : { mode: 'portal_members', excludeEnrolledIn: briefRelease.BRIEF_SLUG, excludeEnrolledLabel: briefRelease.BRIEF_TITLE },
+        status: 'approved',
+        approvedByName: 'Weekly brief release',
+        approvedAt: now,
+        sendAt: admin.firestore.Timestamp.fromMillis(ctx.nowMs),
+        createdBy: 'brief-release',
+        createdAt: now,
+        updatedAt: now,
+        stats: { delivered: 0, opens: 0, clicks: 0, bounces: 0, unsubs: 0 }
+      });
+    }
+    // A failed send stays visible in /campaigns.html; retry it from here.
+    if (status === 'failed') await ref.update({ status: 'approved', updatedAt: now });
+    if (status && !['approved', 'failed', 'ready'].includes(status)) return status; // rejected or draft: someone stepped in
+    try {
+      await dispatchCampaign(db, ctx.companyId, id, { sentVia: 'scheduled' });
+    } catch (e) {
+      // The tick's own campaign step (sendDueCampaigns) can reach an approved,
+      // due campaign first. Its send is this send.
+      if (e && e.code === 'failed-precondition') {
+        const latest = ((await ref.get()).data() || {}).status;
+        if (latest === 'sending' || latest === 'sent') return latest;
+      }
+      throw e;
+    }
+    return 'sent';
+  }
+  throw new Error(`unknown release step ${stepName}`);
+}
+
+/** Runs the given steps, then records which are still owed. */
+async function finishBriefRelease(db, courseRef, brief, steps, ctx) {
+  const out = {};
+  const left = [];
+  for (const s of steps) {
+    try { out[s] = await runBriefReleaseStep(db, s, brief, ctx); }
+    catch (e) {
+      out[s] = `failed: ${(e && e.message) || e}`;
+      left.push(s);
+      console.warn(`[brief-release] ${s} failed for brief ${brief.id}:`, e && e.message);
+    }
+  }
+  await courseRef.update({ 'release.pending': left });
+  return { steps: out, pending: left };
+}
+
+/** Tick step: publish and announce this week's brief, once. */
+async function releaseDueBrief(db, { dryRun = false, now = new Date() } = {}) {
+  const courseRef = db.collection('courses').doc(briefRelease.BRIEF_SLUG);
+  const courseSnap = await courseRef.get();
+  if (!courseSnap.exists) return { skipped: 'course not found' };
+  const course = courseSnap.data() || {};
+  const modSnap = await courseRef.collection('modules').get();
+  const modules = modSnap.docs.map((d) => ({ ...(d.data() || {}), id: (d.data() || {}).id ?? d.id, _docId: d.id }));
+  const ctxFor = async () => ({ ...(await briefOwnerContext(db, (course.release || {}).companyId)), nowMs: now.getTime() });
+
+  // Finish what an earlier release could not.
+  const owed = briefRelease.pendingSteps(course, now);
+  if (owed.length) {
+    const brief = modules.find((m) => String(m.id) === String(course.release.lastBriefId));
+    if (!brief) return { error: `pending steps for missing brief ${course.release.lastBriefId}` };
+    if (dryRun) return { wouldRetry: owed, brief: brief.id };
+    const r = await finishBriefRelease(db, courseRef, brief, owed, await ctxFor());
+    return { retried: brief.id, ...r, ...(r.pending.length ? { error: `brief ${brief.id}: ${r.pending.join(', ')} still failing` } : {}) };
+  }
+
+  const d = briefRelease.releaseDecision(course, modules, now);
+  if (!d.due) {
+    // Out of drafts at release time: tell the owner, once per run-out.
+    if (d.empty && !dryRun && !(course.release || {}).emptyNotifiedAt) {
+      const notice = briefRelease.queueNotice(0, null);
+      await courseRef.update({ 'release.emptyNotifiedAt': admin.firestore.FieldValue.serverTimestamp() });
+      await notifyBriefOwner(db, notice);
+    }
+    return { skipped: d.reason };
+  }
+  if (dryRun) return { wouldRelease: d.brief.id, title: d.brief.title, slot: d.slot, alreadyPublished: d.alreadyPublished };
+
+  // Claim the week before publishing anything.
+  const claimed = await db.runTransaction(async (tx) => {
+    const s = await tx.get(courseRef);
+    const rel = (s.data() || {}).release || {};
+    if (rel.lastSlot === d.slot) return false;
+    tx.update(courseRef, {
+      'release.lastSlot': d.slot,
+      'release.lastBriefId': d.brief.id,
+      'release.lastReleasedAt': admin.firestore.Timestamp.fromMillis(now.getTime()),
+      'release.pending': briefRelease.RELEASE_STEPS.slice(),
+      'release.emptyNotifiedAt': admin.firestore.FieldValue.delete()
+    });
+    return true;
+  });
+  if (!claimed) return { skipped: 'already released this week' };
+
+  const modRef = courseRef.collection('modules').doc(d.brief._docId);
+  await modRef.update({
+    published: true,
+    ...(d.alreadyPublished ? {} : { publishedAt: admin.firestore.Timestamp.fromMillis(now.getTime()) }),
+    announcedAt: admin.firestore.FieldValue.serverTimestamp(),
+    updatedAt: admin.firestore.FieldValue.serverTimestamp()
+  });
+
+  const r = await finishBriefRelease(db, courseRef, d.brief, briefRelease.RELEASE_STEPS, await ctxFor());
+
+  const notice = briefRelease.queueNotice(d.remainingAfter, d.brief.title);
+  if (notice) await notifyBriefOwner(db, notice);
+
+  const out = { released: d.brief.id, title: d.brief.title, slot: d.slot, remaining: d.remainingAfter, ...r };
+  if (r.pending.length) out.error = `brief ${d.brief.id}: ${r.pending.join(', ')} failed; retrying next tick`;
+  return out;
+}
+
+/** Owner heads-up about the brief queue: the bell, plus an email. Never throws. */
+async function notifyBriefOwner(db, notice) {
+  try {
+    const { owner } = await briefOwnerContext(db, null);
+    if (owner) {
+      await notifyUser(db, owner.id, {
+        id: `brief_queue_${Date.now()}`,
+        type: 'announcement',
+        fromName: 'The One Percent Brief',
+        title: notice.subject,
+        link: '/manage-courses.html',
+        preview: clampPreview(notice.text)
+      });
+    }
+    if (emailConfigured()) {
+      await sendEmail({
+        to: NOTIFY_EMAIL,
+        from: { email: FROM_EMAIL, name: FROM_NAME_DEFAULT },
+        replyTo: REPLY_TO,
+        subject: notice.subject,
+        text: notice.text,
+        html: `<div style="font-family:Arial,sans-serif;color:#222;max-width:560px;margin:0 auto;"><h2 style="color:#CC1B1B;">${escapeHtmlBasic(notice.subject)}</h2><p style="line-height:1.6;">${escapeHtmlBasic(notice.text)}</p></div>`,
+        customArgs: { type: 'brief_queue_notice' }
+      });
+    }
+  } catch (e) {
+    console.warn('[brief-release] owner notice failed:', e && e.message);
+  }
+}
+
 /**
  * One tick: the time-based jobs this project has, run together.
  *
@@ -13048,7 +13413,7 @@ async function runTick(db, { dryRun = false } = {}) {
     return { error: (e && e.message) || String(e) };
   });
 
-  const [sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, campaigns] = await Promise.all([
+  const [sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, campaigns, briefWeekly] = await Promise.all([
     step('sequences', processDueEnrollments(db, { dryRun })),
     // These only ever renew or send; there is nothing to preview, so a dry
     // run skips them rather than pretending to measure something.
@@ -13063,10 +13428,12 @@ async function runTick(db, { dryRun = false } = {}) {
     step('storeDigest', sendStoreDigest(db, { dryRun })),
     step('planReminders', dryRun ? { skipped: 'dryRun' } : sendPlanReminders(db)),
     // Approved campaigns whose send time has arrived.
-    step('campaigns', sendDueCampaigns(db, { dryRun }))
+    step('campaigns', sendDueCampaigns(db, { dryRun })),
+    // The One Percent Brief's weekly release (brief-release-core.js).
+    step('briefRelease', releaseDueBrief(db, { dryRun }))
   ]);
 
-  const steps = { sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, campaigns };
+  const steps = { sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, campaigns, briefRelease: briefWeekly };
   const failedSteps = Object.keys(steps).filter((k) => steps[k] && steps[k].error);
   const summary = { ok: failedSteps.length === 0, dryRun, ms: Date.now() - startedAt, ...steps };
   if (failedSteps.length) summary.failedSteps = failedSteps;
@@ -18044,6 +18411,8 @@ exports.promoteLaunchedItems = promoteLaunchedItems;
 // Same, for tests/campaign-schedule.test.mjs.
 exports.sendDueCampaigns = sendDueCampaigns;
 exports.dispatchCampaign = dispatchCampaign;
+// Same, for tests/brief-release-e2e.test.mjs.
+exports.releaseDueBrief = releaseDueBrief;
 
 // ════════════════════════════════════════════════════════════════
 // Speaking Engagement Agreements: digital signing.

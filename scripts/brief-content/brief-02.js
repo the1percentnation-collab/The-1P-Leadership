@@ -8,7 +8,7 @@ module.exports = {
   "id": 2,
   "title": "Led Badly",
   "subtitle": "How to protect your growth when your leader is holding you back.",
-  "pillar": "Brief 2 · Month 2",
+  "pillar": "Brief 2",
   "duration": "40 min read",
   "published": false,
   "html": `

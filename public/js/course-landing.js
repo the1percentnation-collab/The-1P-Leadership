@@ -566,11 +566,49 @@ function fmtMoney(n) {
   return '$' + (Number.isInteger(n) ? n : n.toFixed(2));
 }
 
+// Someone without an account pressed Enroll. Most people arriving from an
+// email have never signed up, so send them to sign-up (it links to log-in for
+// anyone who has an account) and remember that they were joining, and on which
+// plan: back on this page with ?join=1, checkout resumes by itself instead of
+// asking them to find the button again.
+function joinRedirect() {
+  const q = new URLSearchParams(location.search);
+  q.set('join', '1');
+  const billingInput = document.querySelector('input[name="cl-billing"]:checked');
+  if (billingInput) q.set('billing', billingInput.value); else q.delete('billing');
+  const planInput = document.querySelector('input[name="cl-plan"]:checked');
+  if (planInput && planInput.value) q.set('plan', planInput.value); else q.delete('plan');
+  location.assign('/signup.html?next=' + encodeURIComponent(location.pathname + '?' + q.toString()));
+}
+
+// Back from sign-up (or log-in) with ?join=1: restore the chosen plan and
+// carry on to checkout, once. The param is dropped first so a reload or the
+// back button from Stripe never starts a second checkout.
+function resumeJoin(enrolled) {
+  const q = new URLSearchParams(location.search);
+  if (q.get('join') !== '1') return;
+  const billing = q.get('billing');
+  const plan = q.get('plan');
+  q.delete('join'); q.delete('billing'); q.delete('plan');
+  const rest = q.toString();
+  history.replaceState(null, '', location.pathname + (rest ? '?' + rest : '') + location.hash);
+  if (enrolled || (firebaseReady && !currentUser())) return;
+  const pick = (name, value) => {
+    if (!value) return;
+    const el = document.querySelector(`input[name="${name}"][value="${CSS.escape(value)}"]`);
+    if (el) el.checked = true;
+  };
+  pick('cl-billing', billing);
+  pick('cl-plan', plan);
+  const btn = document.getElementById('cl-enroll');
+  if (btn && !btn.disabled) btn.click();
+}
+
 function bindEnroll(course) {
   const btn = document.getElementById('cl-enroll');
   if (!btn) return;
   btn.addEventListener('click', async () => {
-    if (firebaseReady && !currentUser()) { requireLoginRedirect(); return; }
+    if (firebaseReady && !currentUser()) { joinRedirect(); return; }
     const p = priceInfo(course);
     btn.disabled = true;
     btn.textContent = p.isFree ? 'Enrolling…' : 'Opening secure checkout…';
@@ -694,6 +732,7 @@ async function main() {
   bindEnroll(course);
   bindPromo(course);
   bindNotify(course);
+  resumeJoin(enrolled);
   renderReviews(course);
 
   // Shell + chip. Navigation and sign-out live in the sidebar, so the chip
