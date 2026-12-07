@@ -607,6 +607,10 @@ async function saveModule() {
       workbook: buildWorkbook(),
       summary: summary.length ? summary : null,
       published: $('m-published').checked,
+      // When a draft is published. The Brief's weekly release reads it, so a
+      // brief published by hand counts as that week's release instead of a
+      // second one going out on top of it.
+      ...(m.published === false && $('m-published').checked ? { publishedAt: serverTimestamp() } : {}),
       sortOrder: m.sortOrder ?? (S.modules.indexOf(m) + 1),
       updatedAt: serverTimestamp(),
       updatedBy: _userEmail
