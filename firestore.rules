@@ -1159,8 +1159,15 @@ service cloud.firestore {
       // syncCurriculumFromLessons in course-builder.js, which copies lesson
       // titles and durations into it), and that doc stays world-readable
       // above. Only the lesson bodies moved behind the paywall.
+      // Members read published lessons only. A draft (published false) used
+      // to be readable by every member and was only hidden by the player, so
+      // unreleased lessons (next month's briefs) could be read from the
+      // network tab. courses-data.js loadModuleDocs queries
+      // where('published', '==', true) so the list matches this rule; every
+      // lesson carries the flag (scripts/backfill-module-published.js).
       match /modules/{moduleId} {
-        allow read: if isAnyAdmin() || isEnrolledIn(slug) || memberHasCourse(slug);
+        allow read: if isAnyAdmin()
+          || ((isEnrolledIn(slug) || memberHasCourse(slug)) && resource.data.published == true);
         allow create, update, delete: if isAnyAdmin();
       }
 
