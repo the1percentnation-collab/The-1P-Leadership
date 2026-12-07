@@ -45,11 +45,12 @@ account key. Move them onto `lib/init.js` before running any of them.
 |---|---|---|
 | `fix-clc-slugs.js` | Moves the Leader Coach off the `1p-clc` slug onto `1p-clc-leader` with its lessons, members and purchases; resets `1p-clc` to the Life Coach identity; archives the superseded `silence-the-voice` draft. | **Yes, once.** See below. |
 | `seed-clc.js` | Writes the 8 written modules, the 48-question exam bank, the FOUNDING coupon and certification config for the $3,497 Life Coach program. | **Yes, once — but only AFTER `fix-clc-slugs.js`.** It refuses to run before that and tells you so. |
-| `seed-brief.js` | Writes The One Percent Brief course ($12/month subscription) and one module per file in `brief-content/`. Brief 1 is published, the rest are drafts. Re-runs never change status, price or a brief's published state. | **Automatic.** The *Seed The One Percent Brief* workflow runs it on every push to `main` that touches the briefs or the seed, and can be run by hand from the Actions tab. |
+| `seed-brief.js` | Writes The One Percent Brief course ($12/month subscription) and one module per file in `brief-content/`. Brief 1 is published, the rest are drafts, released one a week by the automation tick (see *The weekly brief release* below). Re-runs never change status, price, the release schedule or a brief's published state. | **Automatic.** The *Seed The One Percent Brief* workflow runs it on every push to `main` that touches the briefs or the seed, and can be run by hand from the Actions tab. |
 | `seed-brief-campaigns.js` | Writes three CRM campaign drafts for The One Percent Brief's free window (launch, one week left, final day). Each goes to all contacts and skips anyone already enrolled in the Brief. Never sends, and never touches a campaign that is sending or sent. | **Automatic.** The *Seed The One Percent Brief campaigns* workflow runs it on every push to `main` that touches the seed. Send each draft by hand from `/campaigns.html` on the date shown. |
 | `seed-audiobook-campaign.js` | Writes the *I Can't Audiobook Launch* campaign draft in the branded layout, with the "Now in Audio" banner. It goes to all contacts and skips anyone whose library already holds the audiobook. Never sends, and never touches the campaign once it is sending or sent. | **Automatic.** The *Seed the I Can't audiobook campaign* workflow runs it on every push to `main` that touches the seed. Open it in `/campaigns.html`, press *Send test to me*, then *Send now*. |
 | `approve-campaigns.js` | Approves campaign drafts by id, the same change the Approve button in `/campaigns.html` makes. Only drafts are touched, nothing is sent, and it is a dry run unless `--apply` is passed. | **Through `campaign-approvals.txt`**, when you want a draft approved away from the admin page: add its id to that file in a pull request. The *Approve campaigns* check on the pull request is a dry run that shows what would be approved; merging approves it. It can also be run by hand from the Actions tab. Undo with *Back to draft* in `/campaigns.html`. |
 | `set-campaign-send-times.js` | Sets a campaign's send time by id, the same change the send time field in `/campaigns.html` makes. Only a draft or approved campaign is touched; it never approves or sends, and it is a dry run unless `--apply` is passed. | **Through `campaign-send-times.txt`**: add a line with the id and a time that carries its offset (`2026-11-11T09:00:00-05:00`) in a pull request. The *Schedule campaigns* check is a dry run showing the old and new time; merging saves it. Change or clear it afterwards in `/campaigns.html`. |
+| `backfill-module-published.js` | Stamps `published: true` on any course lesson with no published flag, so the rule that hides drafts from members never hides a published lesson. `--dry-run` reports only. | **Automatic.** The backend deploy runs it before deploying the Firestore rules. |
 | `seed-focus-tax.js` | Writes The Focus Tax essays to Firestore (`reads/the-focus-tax`, public archive list; `essays/{slug}`, full text for members) from `focus-tax-content/`, removes essays no longer in the folder, and keeps the old course record retired. | **Automatic.** The *Seed The Focus Tax* workflow runs it on every push to `main` that touches the essays or the seed, and can be run by hand from the Actions tab. |
 | `build-reads.js` | Generates the public `/reads` pages from the same markdown: the archive and one page per essay with its opening. `--check` reports stale pages. | **Yes**, after editing an essay. Commit the output. |
 | `upload-book.js` | Uploads an EPUB (and cover) to the digital library and writes `books/{id}`. See `docs/digital-library.md`. | **Yes**, once the final EPUB is ready, and again for each new edition. |
@@ -131,10 +132,43 @@ unordered lists, `> ` pull quotes, `**bold**` and `*italic*`, and a closing
 The essays used to be a course (`courses/the-focus-tax`). The seed keeps that
 record retired (status inactive), so it no longer appears in Courses.
 
-The essays only work as acquisition if the thing they point at can be
-bought. Set `one-percent-brief` to live in `/manage-courses.html` when it is
-ready; until then the pointers in essays 1 and 3 land on a Notify me button,
-which still captures interest.
+The pointer names the brief by its title and links to the Brief's sales page
+(`/course.html?course=one-percent-brief`), which shows the price and the
+Join button; a member who follows it reaches the Brief from there.
+
+## The weekly brief release
+
+A new brief goes out every Monday at 9 AM Eastern, with nothing to press. At
+the first automation tick after that time (`releaseDueBrief` in
+`functions/index.js`, rules in `functions/brief-release-core.js`):
+
+1. The next draft brief, in `sortOrder`, is published.
+2. A dashboard announcement goes up for everyone, which rings the bell and
+   sends a push.
+3. A post goes into the community's #announcements channel.
+4. Two branded emails go out as campaigns, visible with their stats in
+   `/campaigns.html`: Brief members get "your new brief is open" with a
+   button into it, and every other portal member gets the brief's opening
+   and a join button. Opt-outs are honored. CRM contacts with no portal
+   account are not mailed weekly.
+
+It happens once a week exactly. A step that fails is retried by the next
+ticks for two days. A brief you publish by hand in `/manage-courses.html`
+counts as that week's release: it is announced, and no second brief goes out
+on top of it. When one draft is left you get a heads-up (bell and email), and
+another when the queue is empty; nothing goes out until a new brief is added.
+
+- **Add a brief:** a new `brief-content/brief-NN.js` with `published: false`,
+  merged to `main`. The *Seed The One Percent Brief* workflow writes it as a
+  draft and it joins the queue. Optional `announce: { subject, memberSubject,
+  teaser }` overrides the email subjects and the preview text, which
+  otherwise come from the title and the brief's opening paragraphs.
+- **Pause or move it:** edit `release` on `courses/one-percent-brief`:
+  `enabled` (false pauses), `weekday` (0 Sunday to 6 Saturday), `hour`
+  (0-23) and `timeZone`.
+- **See what the next tick would do:** run the *CRM automation tick*
+  workflow from the Actions tab with *dry run* checked; `briefRelease` in
+  the output names the brief it would release.
 
 ## Keynote closing slide (no credentials needed)
 

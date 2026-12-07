@@ -82,7 +82,10 @@ async function seed() {
 }
 await seed();
 const campaign = async (id) => (await db.collection('companies').doc(CO).collection('campaigns').doc(id).get()).data();
-const to = (subjectPart) => sent.filter((m) => String(m.subject).includes(subjectPart)).map((m) => m.to).sort();
+// Only this suite's accounts (@e2e.test): the community email goes to every
+// account, and suites that ran earlier in the same emulator leave their own.
+const to = (subjectPart) => sent.filter((m) => String(m.subject).includes(subjectPart))
+  .map((m) => m.to).filter((e) => e.endsWith('@e2e.test')).sort();
 
 console.log('before the release time');
 await course.update({ 'release.lastSlot': '2026-11-30' }); // last week went out
@@ -114,7 +117,7 @@ ok('community email: every other account, lowercased, minus disabled ones, never
 const cm = await campaign('brief-2-members');
 const cc = await campaign('brief-2-community');
 ok('both campaigns are recorded as sent, in the branded layout',
-  cm.status === 'sent' && cc.status === 'sent' && cm.layout === 'branded' && cm.recipientCount === 1 && cc.recipientCount === 2,
+  cm.status === 'sent' && cc.status === 'sent' && cm.layout === 'branded' && cm.recipientCount === 1 && cc.recipientCount >= 2,
   JSON.stringify([cm.status, cc.status, cm.recipientCount, cc.recipientCount]));
 const readerMail = sent.find((m) => m.to === 'reader@e2e.test');
 ok('the reader has a working unsubscribe link from their CRM contact',

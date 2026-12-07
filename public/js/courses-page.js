@@ -523,8 +523,11 @@ async function renderMembershipCard(slot, course) {
     <div class="cm-rc-label">Your membership</div>
     <div class="cm-rc-stat"><span>Plan</span><strong>${annual ? 'Annual' : 'Monthly'}</strong></div>
     <div class="cm-rc-stat"><span>Status</span><strong class="${ending || m.status === 'past_due' ? 'is-behind' : ''}">${escapeHtml(statusLabel)}</strong></div>
+    <button type="button" class="cm-rc-edit cm-rc-btn" id="membership-billing">${m.status === 'past_due' ? 'Update your card' : 'Payment method and receipts'}</button>
     <button type="button" class="cm-rc-edit cm-rc-btn" id="membership-action">${ending ? 'Keep my membership' : 'End membership'}</button>
-    <div class="cm-rc-note" id="membership-note">${ending
+    <div class="cm-rc-note" id="membership-note">${m.status === 'past_due'
+      ? 'Your last payment did not go through. Update your card to keep your access.'
+      : ending
       ? `You keep full access${endsMs ? ` until ${escapeHtml(fmtLongDate(endsMs))}` : ' until the end of your paid period'}. You will not be charged again.`
       : `Renews ${annual ? 'yearly' : 'monthly'}. If you end it, you keep access until the end of the period you have paid for.`}</div>`;
 
@@ -535,6 +538,25 @@ async function renderMembershipCard(slot, course) {
 
   const btn = card.querySelector('#membership-action');
   const note = card.querySelector('#membership-note');
+  // Stripe's own billing page: update the card, see receipts. It sends the
+  // member back here when they are done.
+  const billingBtn = card.querySelector('#membership-billing');
+  billingBtn.addEventListener('click', async () => {
+    const label = billingBtn.textContent;
+    billingBtn.disabled = true;
+    billingBtn.textContent = 'Opening…';
+    try {
+      const res = await httpsCallable(functions, 'manageSubscription')({ courseSlug: course.slug, action: 'billing' });
+      const url = res && res.data && res.data.url;
+      if (!url) throw new Error('The billing page could not be opened.');
+      location.assign(url);
+    } catch (e) {
+      console.warn('[courses-page] billing portal failed', e);
+      billingBtn.disabled = false;
+      billingBtn.textContent = label;
+      note.textContent = (e && e.message) || 'That did not go through. Please try again.';
+    }
+  });
   btn.addEventListener('click', async () => {
     if (!ending && !confirm('End your membership? You keep access until the end of the period you have paid for, and you will not be charged again.')) return;
     btn.disabled = true;

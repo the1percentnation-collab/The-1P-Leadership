@@ -8,7 +8,7 @@ module.exports = {
   "id": 5,
   "title": "Running on Empty",
   "subtitle": "Recovering from burnout without burning your life down.",
-  "pillar": "Brief 5 · Month 5",
+  "pillar": "Brief 5",
   "duration": "40 min read",
   "published": false,
   "html": `

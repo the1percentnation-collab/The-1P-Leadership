@@ -8,7 +8,7 @@ module.exports = {
   "id": 6,
   "title": "Say It Clearly",
   "subtitle": "Having the conversation you've been avoiding.",
-  "pillar": "Brief 6 · Month 6",
+  "pillar": "Brief 6",
   "duration": "40 min read",
   "published": false,
   "html": `

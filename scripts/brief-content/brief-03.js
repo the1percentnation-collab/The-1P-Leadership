@@ -8,7 +8,7 @@ module.exports = {
   "id": 3,
   "title": "Focus on Your Terms",
   "subtitle": "Working with an ADHD brain, not against it.",
-  "pillar": "Brief 3 · Month 3",
+  "pillar": "Brief 3",
   "duration": "40 min read",
   "published": false,
   "html": `

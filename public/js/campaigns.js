@@ -307,6 +307,8 @@ function renderDetail() {
   if (c.sentAt) bits.push('Sent ' + fmtDateTime(c.sentAt) + (c.sentVia === 'scheduled' ? ' (scheduled)' : ''));
   if (c.sendOn && !c.sentAt && sendAtMs(c) == null) bits.push('Send on ' + c.sendOn);
   const rf = c.recipientFilter || {};
+  if (rf.mode === 'portal_members') bits.push('To: everyone with a portal account');
+  if (rf.onlyEnrolledIn) bits.push('Only people in ' + (rf.onlyEnrolledLabel || rf.onlyEnrolledIn));
   if (rf.excludeEnrolledIn) bits.push('Skips anyone already in ' + (rf.excludeEnrolledLabel || rf.excludeEnrolledIn));
   if (rf.excludeOwnersOf) bits.push('Skips anyone who already owns ' + (rf.excludeOwnersLabel || rf.excludeOwnersOf));
   $('camp-d-sub').textContent = bits.join(' · ');

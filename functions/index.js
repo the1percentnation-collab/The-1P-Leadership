@@ -8759,8 +8759,8 @@ exports.manageSubscription = onCall({ secrets: STRIPE_SECRETS }, async (request)
   const courseSlug = String((request.data && request.data.courseSlug) || '').trim();
   const action = String((request.data && request.data.action) || '').trim();
   if (!courseSlug) throw new HttpsError('invalid-argument', 'courseSlug is required.');
-  if (action !== 'cancel' && action !== 'resume') {
-    throw new HttpsError('invalid-argument', 'action must be cancel or resume.');
+  if (action !== 'cancel' && action !== 'resume' && action !== 'billing') {
+    throw new HttpsError('invalid-argument', 'action must be cancel, resume or billing.');
   }
   const stripe = getStripe();
   if (!stripe) throw new HttpsError('failed-precondition', 'Payments are not configured yet.');
@@ -8773,6 +8773,30 @@ exports.manageSubscription = onCall({ secrets: STRIPE_SECRETS }, async (request)
   });
   if (!mine.length) {
     throw new HttpsError('not-found', 'No membership subscription was found for this course.');
+  }
+
+  // 'billing': a Stripe Customer Portal session for this subscription's
+  // customer, where the member updates a failed card or downloads receipts.
+  // Needs the portal saved once in the Stripe dashboard (Settings > Billing >
+  // Customer portal); until then Stripe refuses and the member is told why.
+  if (action === 'billing') {
+    for (const d of mine) {
+      let sub;
+      try { sub = await stripe.subscriptions.retrieve(d.id); } catch (e) { continue; }
+      if (!sub || !sub.customer || sub.status === 'canceled' || sub.status === 'incomplete_expired') continue;
+      try {
+        const portal = await stripe.billingPortal.sessions.create({
+          customer: String(typeof sub.customer === 'object' ? sub.customer.id : sub.customer),
+          return_url: `${APP_BASE_URL}/courses.html?course=${encodeURIComponent(courseSlug)}`
+        });
+        return { ok: true, url: portal.url };
+      } catch (e) {
+        console.error('[manageSubscription] billing portal failed:', e && e.message);
+        throw new HttpsError('failed-precondition',
+          'The billing page is not available right now. Reply to any of our emails and we will update your card for you.');
+      }
+    }
+    throw new HttpsError('failed-precondition', 'This membership has already ended.');
   }
 
   let status = null;
@@ -10097,7 +10121,10 @@ exports.stripeWebhook = onRequest(
             && sub.status !== 'canceled' && sub.status !== 'incomplete_expired') {
           const accessUntil = sub.cancel_at_period_end ? subscriptionPeriodEndMs(sub) : null;
           await db.collection('users').doc(meta.uid).collection('purchases').doc(meta.sessionId).set({
-            status: sub.cancel_at_period_end ? 'canceling' : (sub.status === 'past_due' ? 'past_due' : 'active'),
+            // 'unpaid' and 'paused' are not active either: Stripe stopped
+            // collecting. Shown as payment due, with the update-card button.
+            status: sub.cancel_at_period_end ? 'canceling'
+              : (['past_due', 'unpaid', 'paused'].includes(sub.status) ? 'past_due' : 'active'),
             cancelAt: accessUntil ? admin.firestore.Timestamp.fromMillis(accessUntil) : null,
             statusUpdatedAt: admin.firestore.FieldValue.serverTimestamp()
           }, { merge: true });
