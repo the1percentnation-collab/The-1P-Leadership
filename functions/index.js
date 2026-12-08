@@ -39,7 +39,8 @@ const sgMail = require('@sendgrid/mail');
 // The Focus Tax calculator's math, shared with the page (generated from
 // public/js/focus-tax-core.js by scripts/build-focus-tax-server.cjs).
 const { computeFocusTax, WORK_WEEKS: FOCUS_TAX_WEEKS } = require('./focus-tax.js');
-const { careerTags } = require('./careers.js');
+const { careerTags, RECRUITING_TAG } = require('./careers.js');
+const indeedIntake = require('./indeed-intake.js');
 const handSales = require('./hand-sales-core.js');
 const messenger = require('./messenger.js');
 const audioCore = require('./audio-core.js');
@@ -19541,6 +19542,117 @@ async function handleInvoiceCheckout(db, session) {
 // Read-only MCP server for the claude.ai connector, the weekly owner digest
 // and the (off by default) progress alerts. All of it lives in functions/mcp/;
 // this line is the only touch point with this file.
+// ════════════════════════════════════════════════════════════════
+// Indeed applicants → CRM contacts.
+//
+// Indeed emails every new application to the owner's 1P inbox. A Google Apps
+// Script in that mailbox (scripts/apps-script/indeed-to-crm.gs) reads them
+// every few minutes and posts the parsed fields here. Setup and the secret
+// are in docs/indeed-intake.md.
+//
+// POST with header `X-Intake-Secret: $INDEED_INTAKE_SECRET`, JSON body:
+//   { kind: 'application', name, email, jobTitle, applicationUrl, receivedAt, messageId }
+//   { kind: 'message', email, phone, messageId }
+//
+// An application finds-or-creates the contact by its Indeed relay address,
+// tags it "Indeed applicant" + "Recruiting", and logs the application once
+// per Gmail message (the activity id is the message id, so a retry is a
+// no-op). A message only fills a blank phone on a contact that already
+// exists. Nothing here texts, calls or emails anyone; a sequence fires only
+// if the owner has set one to trigger on these tags.
+// ════════════════════════════════════════════════════════════════
+
+async function recordIndeedIntake(db, v) {
+  const FV = admin.firestore.FieldValue;
+  const companyId = await resolveCompanyForSource(db, indeedIntake.INDEED_ROUTE_KEY);
+  if (!companyId) throw new Error('no CRM company to route Indeed applicants into');
+  const col = db.collection('companies').doc(companyId).collection('contacts');
+  const activityId = `indeed-${v.messageId}`;
+
+  const existing = await col.where('email', '==', v.email).limit(1).get();
+
+  if (v.kind === 'message') {
+    if (existing.empty) return { companyId, contactId: null, skipped: 'no contact for this applicant yet' };
+    const ref = existing.docs[0].ref;
+    const cur = existing.docs[0].data() || {};
+    const hasPhone = cur.phone != null && String(cur.phone).trim() !== '';
+    let phoneAdded = false;
+    if (!hasPhone) {
+      await ref.set({ phone: v.phone, updatedAt: FV.serverTimestamp() }, { merge: true });
+      phoneAdded = true;
+    }
+    try {
+      await ref.collection('activities').doc(activityId).create({
+        type: 'indeed_message',
+        description: phoneAdded ? 'Shared a phone number in an Indeed message' : 'Sent a message on Indeed',
+        actorUid: 'indeed-intake', actorName: 'Indeed',
+        createdAt: FV.serverTimestamp(),
+        meta: { gmailMessageId: v.messageId, phoneAdded }
+      });
+    } catch (e) {
+      if (!(e && (e.code === 6 || /already exists/i.test(e.message || '')))) throw e;
+    }
+    return { companyId, contactId: ref.id, phoneAdded };
+  }
+
+  const created = existing.empty;
+  const ref = await upsertCrmContact(db, companyId, {
+    name: v.name,
+    email: v.email,
+    source: indeedIntake.INDEED_SOURCE,
+    tags: indeedIntake.indeedTags(RECRUITING_TAG),
+    contactId: created ? null : existing.docs[0].id,
+    // Fill blanks only: never overwrite a name the owner has corrected.
+    publicForm: true
+  });
+  const extra = { indeedJobTitle: v.jobTitle || null };
+  if (v.applicationUrl) extra.indeedApplicationUrl = v.applicationUrl;
+  await ref.set(extra, { merge: true });
+
+  let duplicate = false;
+  try {
+    await ref.collection('activities').doc(activityId).create({
+      type: 'indeed_application',
+      description: `Applied on Indeed${v.jobTitle ? ': ' + v.jobTitle : ''}`,
+      actorUid: 'indeed-intake', actorName: 'Indeed',
+      createdAt: FV.serverTimestamp(),
+      meta: {
+        gmailMessageId: v.messageId,
+        jobTitle: v.jobTitle,
+        applicationUrl: v.applicationUrl,
+        receivedAt: v.receivedAt
+      }
+    });
+  } catch (e) {
+    if (e && (e.code === 6 || /already exists/i.test(e.message || ''))) duplicate = true;
+    else throw e;
+  }
+  return { companyId, contactId: ref.id, created, duplicate };
+}
+
+exports.indeedApplicantIntake = onRequest({ cors: false, invoker: 'public', timeoutSeconds: 60 }, async (req, res) => {
+  const expected = (process.env.INDEED_INTAKE_SECRET || '').trim();
+  if (!expected) { res.status(503).json({ ok: false, error: 'INDEED_INTAKE_SECRET is not set' }); return; }
+  const given = (req.get('X-Intake-Secret') || '').trim();
+  if (req.method !== 'POST' || !given || !timingSafeEqualStr(given, expected)) {
+    res.status(403).json({ ok: false, error: 'forbidden' });
+    return;
+  }
+  let body = req.body;
+  if (typeof body === 'string') {
+    try { body = JSON.parse(body); } catch (e) { body = null; }
+  }
+  const parsed = indeedIntake.parseIntake(body);
+  if (!parsed.ok) { res.status(400).json({ ok: false, error: parsed.error }); return; }
+  try {
+    const result = await recordIndeedIntake(admin.firestore(), parsed.value);
+    res.status(200).json(Object.assign({ ok: true }, result));
+  } catch (e) {
+    console.error('[indeedApplicantIntake]', e && e.message);
+    res.status(500).json({ ok: false, error: 'could not save the applicant' });
+  }
+});
+
 Object.assign(exports, require('./mcp')({
   admin, sendEmail, emailConfigured, timingSafeEqualStr, sendgridKey,
   notifyEmail: NOTIFY_EMAIL, fromEmail: FROM_EMAIL,
