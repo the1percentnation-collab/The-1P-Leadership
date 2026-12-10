@@ -15,7 +15,7 @@ import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/fireba
 
 window.__1pContactLead = async ({ name, email, phone, topic, message }) => {
   if (!firebaseReady) {
-    throw new Error('The form is unavailable right now. Please refresh and try again, or email the1percentnation@gmail.com.');
+    throw new Error('The form is unavailable right now. Please refresh and try again, or email anthonybrown@the1pnation.com.');
   }
   await httpsCallable(functions, 'submitLeadForm')({
     formType: 'contact',
