@@ -146,9 +146,12 @@ function renderCapstones() {
       <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;margin-bottom:10px;">
         <div>
           <b>${escapeHtml(c.userName)}</b>
-          <span style="font-size:11px;color:var(--gray-mid);"> · ${escapeHtml(c.uid)}</span><br>
+          <span style="font-size:11px;color:var(--gray-mid);"> · ${escapeHtml(c.uid)}</span>
+          <span style="font-size:10px;letter-spacing:.08em;text-transform:uppercase;border:1px solid var(--line,#333);border-radius:999px;padding:2px 8px;margin-left:6px;">${c.courseSlug === '1p-clc-leader' ? 'Leader Coach' : 'Life Coach'}</span><br>
           <a href="${escapeHtml(safeUrl(c.sessionUrl))}" target="_blank" rel="noopener" style="font-size:13px;">Open the recording ↗</a>
-          ${c.notes ? `<div style="font-size:12px;color:var(--gray-light);margin-top:4px;">${escapeHtml(c.notes)}</div>` : ''}
+          ${c.notes ? (String(c.notes).length > 280
+            ? `<details style="font-size:12px;color:var(--gray-light);margin-top:4px;"><summary style="cursor:pointer;">Read the written reflection</summary><div style="white-space:pre-wrap;margin-top:6px;">${escapeHtml(c.notes)}</div></details>`
+            : `<div style="font-size:12px;color:var(--gray-light);margin-top:4px;">${escapeHtml(c.notes)}</div>`) : ''}
           <div style="font-size:12px;margin-top:6px;color:${c.clientConsent === true ? 'var(--gray-light)' : 'var(--red,#E60306)'};">
             ${c.clientConsent === true
               ? '✓ The coach confirmed written client consent for this recording.'

@@ -189,6 +189,44 @@
                     </div>
                   </details>
 
+                  <details class="mc-collapse" id="mc-quiz">
+                    <summary>Quiz <span class="mc-collapse-note">— optional multiple-choice knowledge check (adds a Quiz tab)</span></summary>
+                    <div class="mc-collapse-body">
+                      <div class="field">
+                        <label for="m-quiz">Questions — a blank line between each</label>
+                        <textarea class="mc-lines" id="m-quiz" style="min-height:200px;" placeholder="What does the A in A.L.I.G.N. stand for?&#10;* Awareness&#10;- Action&#10;- Alignment&#10;> Awareness comes first: you cannot change what you have not named.&#10;&#10;Which of these is a limiting belief?&#10;- I have not learned that yet&#10;* I am just not a numbers person"></textarea>
+                        <p class="mc-collapse-note" style="margin-top:6px;">First line is the question. Start the right answer with <b>*</b> and each wrong answer with <b>-</b>. An optional line starting with <b>&gt;</b> is the explanation shown after they answer.</p>
+                      </div>
+                      <div class="field" style="margin-top:10px; display:flex; gap:18px; flex-wrap:wrap; align-items:center;">
+                        <label for="m-quiz-pass" style="margin:0;">Pass mark %
+                          <input id="m-quiz-pass" type="number" min="1" max="100" step="1" value="70" style="width:90px; margin-left:8px;">
+                        </label>
+                        <label style="margin:0; display:flex; gap:8px; align-items:center;">
+                          <input id="m-quiz-required" type="checkbox">
+                          Members must pass before they can mark the lesson complete
+                        </label>
+                      </div>
+                      <div id="m-quiz-status" role="status" style="font-size:12px; margin-top:8px; color:var(--gray-light);"></div>
+                    </div>
+                  </details>
+
+                  <details class="mc-collapse" id="mc-tracker">
+                    <summary>Tracker <span class="mc-collapse-note">— optional habit checklist members tick off day by day (adds a Tracker tab)</span></summary>
+                    <div class="mc-collapse-body">
+                      <div class="field"><label for="m-tr-title">Title</label><input id="m-tr-title" type="text" maxlength="120" placeholder="Seven-day discipline tracker"></div>
+                      <div class="field" style="margin-top:10px;"><label for="m-tr-intro">Instructions</label><input id="m-tr-intro" type="text" maxlength="400" placeholder="Tick each habit on the days you complete it."></div>
+                      <div class="field" style="margin-top:10px;">
+                        <label for="m-tr-items">Habits to track — one per line (up to 12)</label>
+                        <textarea class="mc-lines" id="m-tr-items" placeholder="Up by 5:30&#10;Ten minutes of reading&#10;One hard conversation I was avoiding"></textarea>
+                      </div>
+                      <div class="field" style="margin-top:10px;">
+                        <label for="m-tr-days" style="margin:0;">Number of days
+                          <input id="m-tr-days" type="number" min="1" max="31" step="1" value="7" style="width:90px; margin-left:8px;">
+                        </label>
+                      </div>
+                    </div>
+                  </details>
+
                   <details class="mc-collapse" id="mc-attachments">
                     <summary>Attachments <span class="mc-collapse-note">— downloadable files members get with this lesson (adds a Resources section)</span></summary>
                     <div class="mc-collapse-body">

@@ -52,6 +52,17 @@ export function isActiveMember(user) {
   return !!(user && user.membershipActive === true);
 }
 
+/**
+ * Is this a second subscription for someone who is already a member on a
+ * different one? Two checkout tabs, or a second click while the first payment
+ * was still being confirmed, used to leave a member paying twice.
+ */
+export function isDuplicateSubscription(user, subscriptionId) {
+  const current = user && user.membership && user.membership.subscriptionId;
+  const incoming = String(subscriptionId || '');
+  return isActiveMember(user) && !!current && !!incoming && String(current) !== incoming;
+}
+
 /** Does this user's membership open this course? (Enrollment is separate.) */
 export function memberHasCourse(user, config, slug, course) {
   return isActiveMember(user) && !isCertification(slug, course) && includedSlugs(config).includes(slug);
