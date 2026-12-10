@@ -87,6 +87,10 @@ an insurance license on the state insurance department's lookup. Those
 registries are for checking one person at a time; they list no emails, and
 their terms of use govern any automated or bulk use.
 
+The recruiting emails for these contacts, and the compliance step that comes
+before the first send, are in
+[`outreach/aligned-wealth-recruiting.md`](outreach/aligned-wealth-recruiting.md).
+
 ## What lands in the CSV
 
 `Name, Email, Phone, Company, Tags, Title, Licenses, Source URL`. Tags look like
