@@ -1445,6 +1445,7 @@ exports.revokeSeat = onCall(async (request) => {
  */
 const USER_SUBCOLLECTIONS = [
   'progress',
+  'workbook',
   'capstone',
   'practiceRecordings',
   'coachingHours',

@@ -749,6 +749,23 @@ await t('a member of another company CANNOT read who liked a private post',
 await t('anyone signed in CAN read likes on a global post',
   () => assertSucceeds(getDoc(doc(emp, 'posts/pGlobal/likes/solo'))));
 
+// ── Workbook answers: the member's own, and nobody else's ───────────
+const wb = { answers: { m1_0: 'what I am avoiding' }, at: { m1_0: 1 }, updatedAt: new Date() };
+await t('a member CAN save their workbook answers to their account',
+  () => assertSucceeds(setDoc(doc(solo, 'users/solo/workbook/icant'), wb)));
+await t('a member CAN read their own workbook answers back',
+  () => assertSucceeds(getDoc(doc(solo, 'users/solo/workbook/icant'))));
+await t('another member CANNOT read them',
+  () => assertFails(getDoc(doc(emp, 'users/solo/workbook/icant'))));
+await t('the owner CANNOT read them either ("only you can see them")',
+  () => assertFails(getDoc(doc(owner, 'users/solo/workbook/icant'))));
+await t('a company admin CANNOT read a member\'s workbook',
+  () => assertFails(getDoc(doc(adm, 'users/emp/workbook/icant'))));
+await t('a member CANNOT write into someone else\'s workbook',
+  () => assertFails(setDoc(doc(emp, 'users/solo/workbook/icant'), wb)));
+await t('a workbook doc CANNOT carry fields other than the answers',
+  () => assertFails(setDoc(doc(solo, 'users/solo/workbook/icant'), { ...wb, role: 'admin' })));
+
 await env.cleanup();
 
 let failed = 0;
