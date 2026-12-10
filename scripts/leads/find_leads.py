@@ -65,7 +65,8 @@ AGGREGATOR_DOMAINS = BLOCKED_DOMAINS + (
 # Links on a homepage that usually lead to named people.
 PEOPLE_PAGE_HINTS = re.compile(
     r"(staff|team|leadership|our-people|people|about|who-we-are|elders|"
-    r"pastor|board|executive|management|contact)",
+    r"pastor|board|executive|management|contact|advisor|adviser|agent|"
+    r"professionals|meet-us)",
     re.I,
 )
 
@@ -82,6 +83,12 @@ BUYER_TITLES = {
     "faith": r"executive director|senior pastor|lead pastor|head pastor|"
              r"executive pastor|senior minister|lead minister|\brector\b|bishop|"
              r"\bceo\b|president|founder",
+    # Insurance agencies, IMOs, broker-dealer branches and advisory firms. The
+    # buyer runs the producers: agency owner, managing partner, field leader.
+    "financial": r"\bceo\b|president|founder|owner|principal|managing (director|partner)|"
+                 r"general agent|\bmga\b|regional (vice )?president|\brvp\b|"
+                 r"divisional (vice )?president|field (director|leader)|"
+                 r"branch manager|agency manager|sales manager|managing member",
 }
 INFLUENCER_TITLES = r"\bhr\b|human resources|people (ops|operations)|talent|" \
                     r"learning|l&d|training|development director|culture"
@@ -96,7 +103,7 @@ GENERIC_INBOX = re.compile(
 HONORIFIC_RE = re.compile(r"^((rev|dr|pastor|bishop|mr|mrs|ms|fr|elder)\.?\s+)+", re.I)
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}$")
 
-CSV_HEADERS = ["Name", "Email", "Phone", "Company", "Tags", "Title", "Source URL"]
+CSV_HEADERS = ["Name", "Email", "Phone", "Company", "Tags", "Title", "Licenses", "Source URL"]
 
 
 class Person(BaseModel):
@@ -104,6 +111,10 @@ class Person(BaseModel):
     title: str = Field(default="", description="Job title or role exactly as written")
     email: str = Field(default="", description="Email address exactly as written on the page, or empty")
     phone: str = Field(default="", description="Direct phone number if listed, or empty")
+    licenses: str = Field(default="", description=(
+        "Licenses, registrations or designations the page states for THIS person, "
+        "e.g. 'Life & Health licensed', 'Series 7, 66', 'Investment Adviser "
+        "Representative', 'CFP'. Empty if none is stated for them."))
 
 
 class PageContacts(BaseModel):
@@ -117,8 +128,34 @@ PROMPT = (
     "this page with their job title, email and direct phone. Also give the "
     "organization's name and its main contact email. Copy emails exactly as "
     "they appear on the page. If a person has no email shown, leave email "
-    "empty. Never construct, infer or guess an email address."
+    "empty. Never construct, infer or guess an email address. For each person, "
+    "also copy any license, registration or designation the page states for "
+    "them (insurance lines, FINRA Series exams, investment adviser "
+    "representative, CFP and similar). Do not attribute a firm-wide disclosure "
+    "footer to an individual."
 )
+
+# What a stated license means. Each tag is kept only if its pattern matches
+# both the person's license text and the page itself, so a model guess of
+# "Series 7" on a page that never says it is dropped.
+LICENSE_PATTERNS = {
+    "licensed:life": r"\blife\b|life (and|&) health|insurance (agent|producer|license)|"
+                     r"licensed (insurance )?(agent|producer)|annuit",
+    "licensed:securities": r"series \d{1,2}|registered rep|investment adviser rep|"
+                           r"investment advisor rep|\biar\b|finra|\bcrd\b|securities",
+}
+
+
+def license_tags(licenses: str, title: str, doc_text: str) -> List[str]:
+    claimed = f"{licenses} {title}".lower()
+    tags = []
+    for tag, pat in LICENSE_PATTERNS.items():
+        # The exact wording claimed ("series 65"), not just the pattern, must
+        # be on the page. Otherwise one advisor's Series 7 would vouch for a
+        # colleague's invented Series 65.
+        if any(m.group(0) in doc_text for m in re.finditer(pat, claimed)):
+            tags.append(tag)
+    return tags
 
 
 def graph_config() -> dict:
@@ -236,11 +273,11 @@ def rows_for_target(url: str, field: str, org_override: str, max_pages: int, inc
         contacts, doc_text = result
         company = org_override or contacts.organization or host(url)
 
-        candidates = [(p.name, p.title, p.email, p.phone) for p in contacts.people]
+        candidates = [(p.name, p.title, p.email, p.phone, p.licenses) for p in contacts.people]
         if include_generic and contacts.general_email:
-            candidates.append(("", "General inbox", contacts.general_email, ""))
+            candidates.append(("", "General inbox", contacts.general_email, "", ""))
 
-        for name, title, email, phone in candidates:
+        for name, title, email, phone, licenses in candidates:
             email = (email or "").strip().lower().removeprefix("mailto:")
             if not EMAIL_RE.match(email):
                 continue
@@ -253,7 +290,8 @@ def rows_for_target(url: str, field: str, org_override: str, max_pages: int, inc
             if generic and not include_generic:
                 continue
             role = "generic-inbox" if generic else classify(title, field)
-            tags = ["scraped", f"field:{field}", role]
+            licensed = license_tags(licenses, title, doc_text)
+            tags = ["scraped", f"field:{field}", role] + licensed
             rows.append({
                 "Name": HONORIFIC_RE.sub("", name.strip()),
                 "Email": email,
@@ -261,6 +299,7 @@ def rows_for_target(url: str, field: str, org_override: str, max_pages: int, inc
                 "Company": company.strip(),
                 "Tags": "; ".join(tags),
                 "Title": title.strip(),
+                "Licenses": (licenses or "").strip() if licensed else "",
                 "Source URL": page,
             })
         time.sleep(1)  # be a polite guest on small sites
@@ -312,6 +351,8 @@ def main() -> int:
     ap.add_argument("--max-results", type=int, default=10, help="Websites to take from --search")
     ap.add_argument("--max-pages", type=int, default=3, help="Extra people pages to read per site")
     ap.add_argument("--buyers-only", action="store_true", help="Keep only contacts whose title is a buyer")
+    ap.add_argument("--licensed-only", action="store_true",
+                    help="Keep only contacts whose page states a life/insurance or securities license")
     ap.add_argument("--include-generic", action="store_true",
                     help="Also keep info@ / office@ style inboxes (useful for small churches and nonprofits)")
     ap.add_argument("--out", type=Path, default=Path("out/leads.csv"))
@@ -332,7 +373,14 @@ def main() -> int:
     seen = set()
     if args.out.exists():
         with args.out.open(newline="", encoding="utf-8") as f:
-            seen = {r["Email"].lower() for r in csv.DictReader(f) if r.get("Email")}
+            reader = csv.DictReader(f)
+            # Appending rows in a different column order would shift every
+            # value one column over and import emails as titles.
+            if reader.fieldnames and reader.fieldnames != CSV_HEADERS:
+                print(f"{args.out} was written by an older version with different columns. "
+                      f"Use a new --out file.", file=sys.stderr)
+                return 1
+            seen = {r["Email"].lower() for r in reader if r.get("Email")}
     new_file = not args.out.exists()
 
     added = 0
@@ -349,6 +397,8 @@ def main() -> int:
                 if row["Email"] in seen:
                     continue
                 if args.buyers_only and "buyer" not in row["Tags"]:
+                    continue
+                if args.licensed_only and "licensed:" not in row["Tags"]:
                     continue
                 seen.add(row["Email"])
                 writer.writerow(row)

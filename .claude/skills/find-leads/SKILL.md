@@ -18,8 +18,18 @@ From the request (or `$ARGUMENTS`), decide:
 
 - **field**: `faith` (churches, ministries, faith-based nonprofits),
   `leadership` (companies, nonprofits, associations where the buyer is the
-  CEO, COO or President), or `sales` (sales and revenue teams). If unclear,
-  `leadership`.
+  CEO, COO or President), `sales` (sales and revenue teams), or `financial`
+  (insurance agencies, IMOs, broker-dealer branches, advisory firms; buyers
+  are owners, managing partners, RVPs, general agents, branch managers). If
+  unclear, `leadership`.
+- **licensed**: when the request is about people with a life/insurance or
+  securities license (agents, advisors, registered reps, recruits), use
+  `--field financial --licensed-only`. That keeps only people whose own page
+  states a license. Search phrases should name the license, e.g.
+  `Oklahoma City insurance agency licensed life agents team`,
+  `Tulsa financial advisors Series 7 registered representative team`.
+  Drop `--buyers-only` when he wants every licensed person (recruiting)
+  rather than only the leader who buys.
 - **search**: a web search phrase that surfaces the organizations' own sites
   and pulls toward staff pages. Include place, type and a buyer title, e.g.
   `Tulsa church executive pastor staff`,

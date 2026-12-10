@@ -66,14 +66,30 @@ skips emails already in the file.
 
 | Flag | What it does |
 |---|---|
-| `--field sales\|leadership\|faith` | Which titles count as buyers. Sales: CRO, VP Sales. Leadership: CEO, COO, President, Founder. Faith: Executive Director, Senior Pastor. |
+| `--field sales\|leadership\|faith\|financial` | Which titles count as buyers. Sales: CRO, VP Sales. Leadership: CEO, COO, President, Founder. Faith: Senior, Lead or Executive Pastor, Executive Director. Financial: agency owner, managing partner, RVP, general agent, branch manager. |
+| `--licensed-only` | Keep only people whose page states a life/insurance or securities license. Tags them `licensed:life` and/or `licensed:securities` and fills the Licenses column. |
 | `--buyers-only` | Drop everyone whose title is not a buyer. HR and L&D are tagged `influencer`, never `buyer`. |
 | `--include-generic` | Keep `info@` and `office@` inboxes. Worth it for small churches and nonprofits where that inbox reaches the pastor. |
 | `--max-pages N` | How many staff, team, about and contact pages to read per site (default 3). |
 
+## Licensed agents and advisors
+
+```bash
+python find_leads.py --search "Oklahoma City insurance agency licensed life agents team" --field financial --licensed-only
+python find_leads.py --search "Tulsa financial advisors Series 7 team" --field financial --licensed-only --buyers-only
+```
+
+A license tag is kept only when the exact wording (for example "Series 7")
+appears on the page, so a model guess never becomes a tag. It is still the
+firm's own claim. Before a recruiting or partnership conversation, confirm a
+securities registration on FINRA BrokerCheck or the SEC's adviser search and
+an insurance license on the state insurance department's lookup. Those
+registries are for checking one person at a time; they list no emails, and
+their terms of use govern any automated or bulk use.
+
 ## What lands in the CSV
 
-`Name, Email, Phone, Company, Tags, Title, Source URL`. Tags look like
+`Name, Email, Phone, Company, Tags, Title, Licenses, Source URL`. Tags look like
 `scraped; field:faith; buyer`, so in the CRM you can filter to buyers in one
 field and send that segment its own campaign.
 
