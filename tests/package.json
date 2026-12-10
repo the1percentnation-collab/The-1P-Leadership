@@ -41,7 +41,8 @@
     "e2e:drive-sync": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-1p \"node tests/drive-sync-e2e.test.mjs\"",
     "test:reads": "node reads.test.cjs",
     "test:plan": "node plan.test.mjs",
-    "e2e:plan": "bash run-e2e.sh plan"
+    "e2e:plan": "bash run-e2e.sh plan",
+    "e2e:assessments": "bash run-e2e.sh assessments"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.0",

@@ -8,7 +8,7 @@ import { loadPure } from './_load-pure.mjs';
 
 const {
   validateAssessment, scoreAssessment, bandFor, headlineFor, buildReport, levelFor, nextBand, blendFor, driversFor, suggestEmail,
-  readingOf, levelLabelFor, toneFor, howToRead,
+  readingOf, levelLabelFor, toneFor, howToRead, resultFromSaved, resultLabel,
   isPriorityLead, segmentFor, cleanProfile, CATEGORIES
 } = await loadPure('assessment-core.js');
 const { ASSESSMENTS, getAssessment } = await loadPure('assessments-data.js');
@@ -137,16 +137,58 @@ ok('bands pick the highest min at or below the score', () => {
   assert.strictEqual(bandFor(def, 100).label, 'High');
 });
 
-ok('profile mode: the highest dimension is the result, ties go to the first', () => {
+ok('profile mode: the highest dimension is the result', () => {
   const p = Object.assign({}, def, {
     mode: 'profile', bands: undefined,
     dimensions: [{ key: 'a', label: 'A', headline: 'You are A' }, { key: 'b', label: 'B', headline: 'You are B' }],
     questions: [{ dim: 'a', text: '1' }, { dim: 'b', text: '2' }]
   });
   assert.strictEqual(scoreAssessment(p, { 0: 2, 1: 5 }).profileType, 'b');
-  assert.strictEqual(scoreAssessment(p, { 0: 4, 1: 4 }).profileType, 'a');
+  assert.strictEqual(scoreAssessment(p, { 0: 5, 1: 2 }).profileType, 'a');
   assert.strictEqual(headlineFor(p, scoreAssessment(p, { 0: 2, 1: 5 })), 'You are B');
   assert.strictEqual(scoreAssessment(p, { 0: 2, 1: 5 }).band, null);
+});
+
+ok('profile mode: a tie goes to the type answered with more conviction, not the first listed', () => {
+  const p = {
+    slug: 't', mode: 'profile',
+    dimensions: [{ key: 'a', label: 'A' }, { key: 'b', label: 'B' }, { key: 'c', label: 'C' }],
+    questions: [{ dim: 'a', text: '1' }, { dim: 'a', text: '2' }, { dim: 'b', text: '3' }, { dim: 'b', text: '4' }, { dim: 'c', text: '5' }, { dim: 'c', text: '6' }]
+  };
+  // a and b both average 4; b got a "strongly agree".
+  const r = scoreAssessment(p, { 0: 4, 1: 4, 2: 5, 3: 3, 4: 1, 5: 1 });
+  assert.strictEqual(r.dims[0].score, r.dims[1].score);
+  assert.strictEqual(r.profileType, 'b');
+  assert.strictEqual(r.highest, 'b');
+});
+
+ok('profile mode: ties are stable for the same answers and favor no type', () => {
+  let x = 5;
+  const next = () => { x = (x * 1664525 + 1013904223) % 4294967296; return x / 4294967296; };
+  const bell = () => (next() + next() + next()) / 3;
+  for (const a of ASSESSMENTS.filter((d) => d.mode === 'profile')) {
+    const wins = Object.fromEntries(a.dimensions.map((d) => [d.key, 0]));
+    const N = 20000;
+    let ties = 0;
+    for (let n = 0; n < N; n++) {
+      // A person has a baseline and a lean toward each type, with no type
+      // favored, so every type should come out about as often as any other.
+      const base = 2 + bell() * 2;
+      const lean = Object.fromEntries(a.dimensions.map((d) => [d.key, (bell() - 0.5) * 2]));
+      const answers = Object.fromEntries(a.questions.map((q, i) => [i, Math.max(1, Math.min(5, Math.round(base + lean[q.dim] + (bell() - 0.5) * 2.4)))]));
+      const r = scoreAssessment(a, answers);
+      assert.strictEqual(scoreAssessment(a, Object.assign({}, answers)).profileType, r.profileType, 'stable');
+      const top = Math.max(...r.dims.map((d) => d.score));
+      assert.strictEqual(r.dims.find((d) => d.key === r.profileType).score, top, 'the result is always a top score');
+      if (r.dims.filter((d) => d.score === top).length > 1) ties++;
+      wins[r.profileType]++;
+    }
+    assert.ok(ties > N / 10, a.slug + ' ties are common enough to matter');
+    const even = 1 / a.dimensions.length;
+    for (const [k, w] of Object.entries(wins)) {
+      assert.ok(Math.abs(w / N - even) < 0.03, `${a.slug}: ${k} is the result ${(w / N * 100).toFixed(1)}% of the time, even is ${(even * 100).toFixed(0)}%`);
+    }
+  }
 });
 
 ok('every real assessment scores 0 and 100 at the extremes', () => {
@@ -160,6 +202,55 @@ ok('every real assessment scores 0 and 100 at the extremes', () => {
 });
 
 // ── The report ───────────────────────────────────────────────────────────
+
+ok('the saved label is the headline the report shows, for every answer pattern', () => {
+  let x = 7;
+  const next = () => { x = (x * 1664525 + 1013904223) % 4294967296; return x / 4294967296; };
+  for (const a of ASSESSMENTS) {
+    for (let n = 0; n < 300; n++) {
+      // Skewed low as often as high, so "nothing has a strong hold" comes up.
+      const lean = next() * 3;
+      const answers = Object.fromEntries(a.questions.map((_, i) => [i, Math.max(1, Math.min(5, 1 + Math.floor(lean + next() * 3)))]));
+      const r = scoreAssessment(a, answers);
+      const label = resultLabel(a, r);
+      assert.ok(label && label.length <= 80, `${a.slug} label fits the server's 80 characters`);
+      assert.strictEqual(label, buildReport(a, r, answers).headline, a.slug);
+      assert.ok(buildReport(a, r).oneLine.length <= 200, `${a.slug} one-line fits the server's 200 characters`);
+    }
+  }
+  const lb = getAssessment('limiting-beliefs');
+  assert.strictEqual(resultLabel(lb, scoreAssessment(lb, all(lb, 1))), lb.clearHeadline);
+});
+
+ok('a result reopened from the portal reads the same as the one first shown', () => {
+  let x = 11;
+  const next = () => { x = (x * 1664525 + 1013904223) % 4294967296; return x / 4294967296; };
+  const view = (rep) => JSON.stringify([rep.headline, rep.summary, rep.oneLine, rep.focus && rep.focus.key, rep.strength && rep.strength.key,
+    rep.secondary && rep.secondary.key, rep.plan, rep.areas.map((y) => [y.key, y.score, y.level]), rep.blend]);
+  for (const a of ASSESSMENTS) {
+    for (let n = 0; n < 300; n++) {
+      // Few distinct values, so ties between types are common.
+      const answers = Object.fromEntries(a.questions.map((_, i) => [i, 3 + Math.floor(next() * 2)]));
+      const r = scoreAssessment(a, answers);
+      const dims = Object.fromEntries(r.dims.map((d) => [d.key, d.score]));
+      const back = resultFromSaved(a, { score: r.overall, dims, highest: r.highest, lowest: r.lowest });
+      assert.strictEqual(back.profileType, r.profileType, a.slug);
+      assert.strictEqual(view(buildReport(a, back)), view(buildReport(a, r)), a.slug);
+    }
+  }
+  // A saved pick that is no longer a top score is not trusted.
+  const ls = getAssessment('leadership-style');
+  const back = resultFromSaved(ls, { score: 50, dims: { visionary: 40, builder: 80, coach: 50, driver: 30 }, highest: 'driver' });
+  assert.strictEqual(back.profileType, 'builder');
+});
+
+ok('the server skips a repeat of the same sitting and keeps type results unscored in email and CRM', () => {
+  const src = fs.readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
+  const rec = src.slice(src.indexOf('async function recordAssessment('), src.indexOf('function assessmentResultsEmail('));
+  assert.ok(/duplicate: true/.test(rec) && rec.indexOf('duplicate: true') < rec.indexOf('resultRef.set('), 'repeat is caught before the write');
+  assert.ok(/const scored = result\.mode !== 'profile'/.test(rec), 'CRM leaves the number off a type result');
+  assert.ok(/score: result\.mode !== 'profile'/.test(src), 'email leaves the number off a type result');
+});
 
 ok('area levels cut at 50 and 75, like the bands', () => {
   assert.strictEqual(levelFor(0).key, 'low');
