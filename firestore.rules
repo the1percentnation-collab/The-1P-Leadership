@@ -224,6 +224,20 @@ service cloud.firestore {
           && request.resource.data.get('time', 0) is number;
       }
 
+      // users/{uid}/workbook/{slug} — a member's workbook answers for one
+      // course, kept on the account so they follow the member to any device
+      // (js/workbook-sync.js). The page tells the member "only you can see
+      // them", so unlike progress there is no owner or admin read here.
+      match /workbook/{slug} {
+        allow read, delete: if isSelf(uid);
+        allow create, update: if isSelf(uid)
+          && request.resource.data.keys().hasOnly(['answers', 'at', 'updatedAt'])
+          && request.resource.data.answers is map
+          && request.resource.data.answers.size() <= 400
+          && request.resource.data.get('at', {}) is map
+          && request.resource.data.get('at', {}).size() <= 400;
+      }
+
       // users/{uid}/capstone — the recorded-session submission for
       // certification. The member submits a link and can edit while it's
       // still 'submitted'; the review verdict (status, rubricScores,

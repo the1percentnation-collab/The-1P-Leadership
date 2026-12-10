@@ -18,6 +18,8 @@ import { mountCoursePlayer } from './course-player.js';
 import { getCourseBySlug } from './courses-data.js';
 import { loadCourseProgress, recordModuleComplete } from './course-renderer.js';
 import { reportCourseComplete, reviewHref } from './course-completion.js';
+import { stampAnswer } from './workbook-sync-core.js';
+import { syncAnswers, createAnswerSaver } from './workbook-sync.js';
 
 export const BOOK_URL = 'https://a.co/d/0fSUaomu';
 export const BOOK_TITLE = 'I Can\'t: Is Not A Strategy';
@@ -494,6 +496,9 @@ const COURSE_SLUG = 'icant';
 const state = {
   completed: {},
   answers: {},
+  // When each workbook answer was last typed, so the newest copy wins when
+  // this browser and the account disagree (workbook-sync-core.js).
+  answersAt: {},
 };
 
 function loadState() {
@@ -503,6 +508,7 @@ function loadState() {
     const s = JSON.parse(raw);
     state.completed = s.completed || {};
     state.answers   = s.answers   || {};
+    state.answersAt = s.answersAt || {};
   } catch {}
 }
 
@@ -511,6 +517,7 @@ function persistState() {
     localStorage.setItem(STORAGE_KEY, JSON.stringify({
       completed: state.completed,
       answers:   state.answers,
+      answersAt: state.answersAt,
     }));
   } catch {}
 }
@@ -534,6 +541,34 @@ async function syncRemoteProgress() {
   } catch (e) {
     console.warn('[icant-course] progress sync failed', e);
   }
+}
+
+/**
+ * Workbook answers lived only in this browser too: a member who did the
+ * exercises on a phone found empty boxes on a laptop, and clearing the
+ * browser lost them. They are now kept on the account as well. On open, the
+ * two copies are merged (the most recently typed answer wins) and anything
+ * this browser had that the account did not is uploaded.
+ */
+async function syncRemoteAnswers() {
+  try {
+    const merged = await syncAnswers(COURSE_SLUG, { answers: state.answers, at: state.answersAt });
+    state.answers = merged.answers;
+    state.answersAt = merged.at;
+    persistState();
+  } catch (e) {
+    console.warn('[icant-course] answer sync failed', e);
+  }
+}
+
+// Created on first use: the saver listens for the tab being hidden, and this
+// module is also imported where there is no page to listen to.
+let _answerSaver = null;
+function answerSaver() {
+  if (!_answerSaver) {
+    _answerSaver = createAnswerSaver(COURSE_SLUG, () => ({ answers: state.answers, at: state.answersAt }));
+  }
+  return _answerSaver;
 }
 
 // ── HTML helpers ──────────────────────────────────────────────────────────────
@@ -633,7 +668,7 @@ function workbookTabHtml(mod) {
         <div style="font-size:10px;letter-spacing:2px;color:#E60306;font-weight:600;margin-bottom:8px;">EXERCISE · ${esc(ex.source.toUpperCase())}</div>
         <h2 style="font-family:'Bebas Neue',sans-serif;font-size:26px;color:#fff;margin-bottom:10px;letter-spacing:0.5px;">${esc(ex.name)}</h2>
         <p style="color:#CCC;line-height:1.6;font-size:14px;margin:0 0 6px;">${esc(ex.intro)}</p>
-        <p style="color:#666;font-size:12px;margin:0;">Your answers are saved on this device. Be honest. No one else sees this.</p>
+        <p style="color:#666;font-size:12px;margin:0;">Your answers are saved to your account, so they follow you to any device. Be honest. Only you can see them.</p>
       </div>
       <div style="display:flex;flex-direction:column;gap:14px;">${steps}</div>
     </div>`;
@@ -698,7 +733,7 @@ let _loaded = false;
 export async function mount({ startAt, certificateHref = null } = {}) {
   if (!_loaded) {
     loadState();
-    await syncRemoteProgress();
+    await Promise.all([syncRemoteProgress(), syncRemoteAnswers()]);
     _loaded = true;
   }
 
@@ -722,8 +757,9 @@ export async function mount({ startAt, certificateHref = null } = {}) {
         bind: (root) => {
           root.querySelectorAll('.icant-textarea').forEach((ta) => {
             ta.addEventListener('input', () => {
-              state.answers[ta.dataset.key] = ta.value;
+              stampAnswer({ answers: state.answers, at: state.answersAt }, ta.dataset.key, ta.value);
               persistState();
+              answerSaver().queue();
             });
           });
         }

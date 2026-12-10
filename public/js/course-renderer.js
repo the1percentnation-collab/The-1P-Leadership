@@ -14,6 +14,8 @@ import { loadModuleDocs } from './courses-data.js';
 import { mountCoursePlayer, escPlayer } from './course-player.js';
 import { lessonVideoHtml } from './video-embed.js';
 import { reportCourseComplete, reviewHref } from './course-completion.js';
+import { stampAnswer } from './workbook-sync-core.js';
+import { syncAnswers, createAnswerSaver } from './workbook-sync.js';
 
 let _purify = null;
 async function getPurify() {
@@ -114,12 +116,46 @@ function loadWbAnswers(slug) {
   catch (e) { return {}; }
 }
 
-function saveWbAnswer(slug, key, value) {
+// When each answer was last typed, kept beside the answers so the newest copy
+// wins when this browser and the account disagree (workbook-sync-core.js).
+function wbTimesKey(slug) { return `1p_wb_at_${slug}`; }
+
+function loadWbTimes(slug) {
+  try { return JSON.parse(localStorage.getItem(wbTimesKey(slug)) || '{}') || {}; }
+  catch (e) { return {}; }
+}
+
+function storeWb(slug, copy) {
   try {
-    const all = loadWbAnswers(slug);
-    all[key] = value;
-    localStorage.setItem(wbStorageKey(slug), JSON.stringify(all));
+    localStorage.setItem(wbStorageKey(slug), JSON.stringify(copy.answers || {}));
+    localStorage.setItem(wbTimesKey(slug), JSON.stringify(copy.at || {}));
   } catch (e) {}
+}
+
+const _wbSavers = new Map();
+function wbSaver(slug) {
+  if (!_wbSavers.has(slug)) {
+    _wbSavers.set(slug, createAnswerSaver(slug, () => ({ answers: loadWbAnswers(slug), at: loadWbTimes(slug) })));
+  }
+  return _wbSavers.get(slug);
+}
+
+function saveWbAnswer(slug, key, value) {
+  storeWb(slug, stampAnswer({ answers: loadWbAnswers(slug), at: loadWbTimes(slug) }, key, value));
+  wbSaver(slug).queue();
+}
+
+/**
+ * Brings this browser's workbook answers and the account's into step before
+ * the course opens, so answers written on another device are there. Never
+ * throws: on any failure the browser's own copy is shown, as before.
+ */
+export async function syncWorkbook(slug) {
+  try {
+    storeWb(slug, await syncAnswers(slug, { answers: loadWbAnswers(slug), at: loadWbTimes(slug) }));
+  } catch (e) {
+    console.warn('[course-renderer] workbook sync failed', e);
+  }
 }
 
 function emptyTabCard(text) {
@@ -149,7 +185,7 @@ function workbookTabHtml(slug, m) {
     <div>
       <div style="margin-bottom:20px;">
         <h2 style="font-family:'Bebas Neue',sans-serif;font-size:22px;color:#fff;margin-bottom:6px;letter-spacing:0.5px;">YOUR WORKBOOK</h2>
-        <p style="color:#AAAAAA;font-size:13px;margin:0;">Your answers are saved locally. Be honest — no one else sees this.</p>
+        <p style="color:#AAAAAA;font-size:13px;margin:0;">Your answers are saved to your account, so they follow you to any device. Be honest. Only you can see them.</p>
       </div>
       <div style="display:flex;flex-direction:column;gap:20px;">
         ${w.reflection ? `
@@ -224,7 +260,11 @@ export async function mountFirestoreCourse(course, { startAt, includeDrafts = fa
   // Draft lessons (published === false) are hidden from members by
   // loadModuleDocs. Owner/admin preview passes includeDrafts so the author can
   // see work-in-progress lessons exactly as members eventually will.
-  const modules = await loadModuleDocs(course.slug, { includeDrafts });
+  // The workbook sync runs alongside the lesson load and never fails it.
+  const [modules] = await Promise.all([
+    loadModuleDocs(course.slug, { includeDrafts }),
+    syncWorkbook(course.slug)
+  ]);
 
   if (modules.length === 0) {
     if (container) {

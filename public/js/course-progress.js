@@ -4,7 +4,8 @@
 // Progress lives in three different places depending on how a course renders:
 //   contentSource === 'firestore' → users/{uid}/progress/{slug}__m{id}  (course-renderer.js)
 //   1p-clc-leader                        → users/{uid}/progress/{id}           (store.js)
-//   icant                         → localStorage 'icant-course-v1'      (icant-course.js)
+//   icant                         → localStorage 'icant-course-v1'      (icant-course.js),
+//                                   mirrored to users/{uid}/progress/icant__m{id}
 // Anything that only needs "is this finished, and how far in are they" — the
 // roadmap, the certificate — should not have to know which. That is this module.
 
@@ -52,7 +53,12 @@ export async function loadCourseCompletion(course, { includeDrafts = false } = {
     if (!store._loaded) { try { await store.load(); } catch (e) {} }
     completed = new Set(store.completed || []);
   } else if (course.slug === 'icant') {
+    // This browser's record AND the account's. Reading the browser alone
+    // meant a member who finished on a phone saw "0 of 11" on the roadmap and
+    // "certificate not earned" on a laptop, until they happened to open the
+    // player there (which is what copies the account's progress down).
     completed = icantCompleted();
+    (await firestoreCompleted('icant')).forEach((id) => completed.add(id));
   } else {
     completed = await firestoreCompleted(course.slug);
   }
