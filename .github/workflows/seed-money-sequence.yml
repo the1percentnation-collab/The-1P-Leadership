@@ -1,0 +1,52 @@
+name: Seed Money Notes sequence
+# Writes the follow-up sequence for Money Notes readers
+# (companies/{id}/sequences/money-notes-welcome) by running
+# scripts/seed-money-sequence.js with the deploy service account.
+#
+# The sequence is created PAUSED. A paused sequence enrolls nobody and sends
+# nothing, so merging this never emails anyone. It is switched on by hand at
+# /sequences.html once the copy has been reviewed and Aligned Money is live.
+#
+# Safe to run on every push: the doc has a fixed id, so a re-run rewrites the
+# copy in place. It never changes whether the sequence is on or off, and
+# contacts already enrolled keep their position.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'scripts/seed-money-sequence.js'
+      - '.github/workflows/seed-money-sequence.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: seed-money-sequence
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Write service account key
+        id: sa
+        env:
+          SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THE_1P_LEADERSHIP }}
+        run: |
+          echo "$SA_JSON" > "$RUNNER_TEMP/sa.json"
+          echo "path=$RUNNER_TEMP/sa.json" >> "$GITHUB_OUTPUT"
+
+      - name: Install script dependencies
+        working-directory: scripts
+        run: npm ci
+
+      - name: Seed
+        working-directory: scripts
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.sa.outputs.path }}
+        run: node seed-money-sequence.js
