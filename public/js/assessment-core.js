@@ -99,7 +99,10 @@ export function segmentFor(profile) {
 export function scoreAssessment(def, answers) {
   const a = answers || {};
   const totals = {};
-  def.dimensions.forEach((d) => { totals[d.key] = { sum: 0, n: 0 }; });
+  def.dimensions.forEach((d) => { totals[d.key] = { sum: 0, n: 0, counts: [0, 0, 0, 0, 0, 0] }; });
+  // A fingerprint of the answers, so a dead tie is settled the same way every
+  // time for the same answers without favoring any one type.
+  let seed = 2166136261;
 
   def.questions.forEach((q, i) => {
     const raw = Number(a[i]);
@@ -107,6 +110,8 @@ export function scoreAssessment(def, answers) {
     const v = q.reverse ? 6 - raw : raw;
     totals[q.dim].sum += v;
     totals[q.dim].n += 1;
+    totals[q.dim].counts[v] += 1;
+    seed = (Math.imul(seed ^ (i * 5 + raw), 16777619)) >>> 0;
   });
 
   const dims = def.dimensions.map((d) => {
@@ -130,19 +135,40 @@ export function scoreAssessment(def, answers) {
     : null;
 
   const band = def.mode === 'profile' ? null : bandFor(def, overall);
-  const profileType = def.mode === 'profile' && highest
-    ? def.dimensions.find((d) => d.key === highest.key)
-    : null;
+  // Profile mode: the top type IS the result, and with a handful of
+  // statements per type two often land on the same score. Listing order must
+  // not pick the winner, or the first type collects every tie.
+  const topKey = def.mode === 'profile' && highest
+    ? breakTie(byScore.filter((d) => d.score === highest.score).map((d) => d.key), totals, seed)
+    : (highest ? highest.key : null);
+  const profileType = def.mode === 'profile' && topKey ? topKey : null;
 
   return {
     overall,
     dims,
-    highest: highest ? highest.key : null,
+    highest: topKey,
     lowest: lowest ? lowest.key : null,
     band,
-    profileType: profileType ? profileType.key : null,
+    profileType,
     complete: def.questions.every((q, i) => Number(a[i]) >= 1 && Number(a[i]) <= 5)
   };
+}
+
+/**
+ * Picks one of several types tied on score. The type answered with more
+ * conviction wins: the larger share of "strongly agree", then of "agree", and
+ * so on down. Types answered identically are settled by the answer
+ * fingerprint, which is stable for a set of answers and even across types.
+ */
+function breakTie(keys, totals, seed) {
+  if (keys.length < 2) return keys[0] || null;
+  let tied = keys;
+  for (let v = 5; v >= 2 && tied.length > 1; v--) {
+    const share = (k) => Math.round((totals[k].counts[v] / totals[k].n) * 1e6);
+    const best = Math.max(...tied.map(share));
+    tied = tied.filter((k) => share(k) === best);
+  }
+  return tied[seed % tied.length];
 }
 
 /** The band whose `min` is the highest one at or below the score. */
@@ -254,9 +280,9 @@ export function buildReport(def, result, answers) {
   if (clear) {
     oneLine = `${focus.label} shows up most (${focus.score}), but nothing has a strong hold on you.`;
   } else if (isProfile) {
-    oneLine = secondary
-      ? `You lean most toward ${focus.label}, with ${secondary.label} close behind.`
-      : `You lean most toward ${focus.label}.`;
+    oneLine = !secondary ? `You lean most toward ${focus.label}.`
+      : secondary.score === focus.score ? `You lean toward ${focus.label} and ${secondary.label} equally.`
+        : `You lean most toward ${focus.label}, with ${secondary.label} close behind.`;
   } else if (strength && focus && strength.key !== focus.key) {
     oneLine = `Your strongest area is ${strength.label} (${strength.score}). Your biggest opportunity is ${focus.label} (${focus.score}).`;
   } else {
@@ -312,13 +338,18 @@ export function resultFromSaved(def, saved) {
   const desc = dims.slice().sort((a, b) => b.score - a.score || order.indexOf(a.key) - order.indexOf(b.key));
   const asc = dims.slice().sort((a, b) => a.score - b.score || order.indexOf(a.key) - order.indexOf(b.key));
   const overall = Number(s.score) || 0;
+  // A type that won a tie was picked from the answers (see breakTie), which a
+  // saved result may not carry. Keep the saved pick while it is still a top
+  // score, so the report reads the same on every device.
+  const kept = dims.find((d) => d.key === s.highest);
+  const top = def.mode === 'profile' && kept && kept.score === desc[0].score ? kept.key : desc[0].key;
   return {
     overall,
     dims,
-    highest: desc[0].key,
+    highest: top,
     lowest: asc[0].key,
     band: def.mode === 'profile' ? null : bandFor(def, overall),
-    profileType: def.mode === 'profile' ? desc[0].key : null,
+    profileType: def.mode === 'profile' ? top : null,
     complete: true
   };
 }
@@ -395,6 +426,16 @@ export function suggestEmail(email) {
     if (dist <= 2 && (!best || dist < best.dist)) best = { known, dist };
   }
   return best ? `${user}@${best.known}` : null;
+}
+
+/**
+ * The short result saved to the portal, the CRM and the results email. It is
+ * the report's own headline, so a list in the member's profile never names a
+ * result the report does not ("Your pattern is X" beside a report that says
+ * nothing has a strong hold).
+ */
+export function resultLabel(def, result) {
+  return buildReport(def, result).headline || headlineFor(def, result);
 }
 
 /** The headline a result leads with, for either mode. */

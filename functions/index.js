@@ -17377,6 +17377,16 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
   const FV = admin.firestore.FieldValue;
   const resultRef = db.collection('users').doc(uid).collection('assessments').doc(result.slug);
   const prior = await resultRef.get();
+  const priority = isPriorityAssessmentLead(result.profile.role, result.profile.teamSize);
+  // The same answers again are the same sitting, not a retake: a visitor who
+  // unlocked by email and then logged in, or a save retried after a dropped
+  // connection. Recording it twice would count a retake that never happened,
+  // show "what moved" as a row of zeros, and send the owner a second lead.
+  const was = prior.exists ? prior.data() : null;
+  if (was && Array.isArray(was.answers) && was.answers.length && was.answers.length === result.answers.length
+    && was.answers.every((v, i) => v === result.answers[i]) && was.score === result.score) {
+    return { priority, crm: null, duplicate: true };
+  }
   // The result this one replaces, so a retake can show what moved even for
   // results saved before the history below existed.
   const before = prior.exists && prior.data().dims ? {
@@ -17395,7 +17405,8 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
 
   const { role, teamSize } = result.profile;
   const utm = result.utm;
-  const priority = isPriorityAssessmentLead(role, teamSize);
+  // A type or pattern result has no meaningful number out of 100.
+  const scored = result.mode !== 'profile' && Object.keys(result.dims).length > 0;
   let crm = null;
   try {
     const userRef = db.collection('users').doc(uid);
@@ -17415,7 +17426,7 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
         type: 'assessment',
         actorName: 'Assessments',
         description: `Took ${meta.title}: ${result.label || result.score}`
-          + (Object.keys(result.dims).length ? ` (score ${result.score})` : ''),
+          + (scored && result.label ? ` (score ${result.score})` : ''),
         meta: { slug: result.slug, score: result.score, label: result.label, lowest: result.lowest, highest: result.highest, role, teamSize, utm }
       }
     });
@@ -17438,7 +17449,7 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
           phone: user.phone || null,
           fields: {
             Result: result.label || String(result.score),
-            Score: String(result.score),
+            Score: scored ? String(result.score) : 'not scored (type result)',
             Role: role ? ASSESSMENT_ROLES[role] : 'not given',
             Leads: teamSize ? `${teamSize} people` : 'not given',
             Campaign: utm.campaign || utm.source || 'direct'
@@ -17458,7 +17469,8 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
 // the button sets their password; for an existing one it logs them in.
 function assessmentResultsEmail({ firstName, title, score, label, oneLine, actionUrl, isNew }) {
   const hi = firstName ? `Hi ${firstName},` : 'Hi,';
-  const headline = label ? `${label}${score != null ? ` (${score} out of 100)` : ''}` : `${score} out of 100`;
+  const headline = label ? `${label}${score != null ? ` (${score} out of 100)` : ''}`
+    : (score != null ? `${score} out of 100` : 'your full report is ready');
   const button = isNew ? 'Set your password and see your report' : 'Log in to see your report';
   const portalLine = isNew
     ? 'We created your free One Percent portal account with this email. Set a password to open your full report any time, along with every other free assessment.'
@@ -17595,7 +17607,8 @@ exports.claimAssessment = onCall({ secrets: [sendgridKey] }, async (request) => 
     if (isNew) actionUrl = await admin.auth().generatePasswordResetLink(email, { url: `${APP_BASE_URL}${reportPath}` });
     if (emailConfigured()) {
       const msg = assessmentResultsEmail({
-        firstName, title: meta.title, score: Object.keys(result.dims).length ? result.score : null,
+        firstName, title: meta.title,
+        score: result.mode !== 'profile' && Object.keys(result.dims).length ? result.score : null,
         label: result.label, oneLine, actionUrl, isNew
       });
       const customArgs = { type: isNew ? 'welcome' : 'assessment', uid };
