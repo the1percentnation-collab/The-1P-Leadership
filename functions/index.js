@@ -9825,6 +9825,10 @@ exports.stripeWebhook = onRequest(
         const productId = session.metadata && session.metadata.productId;
         const couponCode = session.metadata && session.metadata.couponCode;
         const licenseRenewal = session.metadata && session.metadata.licenseRenewal;
+        // What was sold, for the buyer's CRM contact (recordCrmPurchase at
+        // the end of this branch). The membership and the hand-sale invoice
+        // record their own, inside their handlers.
+        let crmSale = null;
 
         // ── Membership ───────────────────────────────────────────────
         if (session.metadata && session.metadata.kind === 'membership') {
@@ -9867,6 +9871,7 @@ exports.stripeWebhook = onRequest(
               status: 'paid',
               createdAt: admin.firestore.FieldValue.serverTimestamp()
             }, { merge: true });
+            crmSale = { kind: 'license-renewal', label: 'Practitioner License renewal' };
           }
         }
 
@@ -9878,6 +9883,7 @@ exports.stripeWebhook = onRequest(
           const prodRef = db.collection('products').doc(productId);
           const prodSnap = await prodRef.get();
           const product = prodSnap.exists ? prodSnap.data() : {};
+          crmSale = { kind: 'product', label: product.name || 'a store product' };
           // Library books (the audiobook) are delivered right here: the ids
           // locked in at checkout go on the buyer's shelf, and the order is
           // born fulfilled so it never sits in the shipping queue.
@@ -9971,6 +9977,7 @@ exports.stripeWebhook = onRequest(
         }
 
         if (uid && courseSlug) {
+          crmSale = { kind: 'course', label: String(courseSlug) };
           // A bundle unlocks the course it wraps (see COURSE_FULFILLMENT).
           const enrollsAlso = String((session.metadata && session.metadata.enrollsAlso) || '')
             .split(',').map((x) => x.trim()).filter(Boolean);
@@ -10133,6 +10140,27 @@ exports.stripeWebhook = onRequest(
           } catch (e) { console.warn('[stripeWebhook] deal tie-in skipped:', e && e.message); }
         } else if (!(session.metadata && ['membership', 'invoice'].includes(session.metadata.kind))) {
           console.warn('[stripeWebhook] session missing uid/courseSlug metadata', session.id);
+        }
+
+        // ── CRM: the buyer is a customer now ──
+        // Their follow-up sequences stop, the contact moves to Customer and
+        // any "after a purchase" sequence starts. A 100% coupon is not a sale.
+        if (crmSale) {
+          if (crmSale.kind === 'course') {
+            try {
+              const cs = await db.collection('courses').doc(String(courseSlug)).get();
+              const title = cs.exists && (cs.data().title || cs.data().short);
+              if (title) crmSale.label = title;
+            } catch (e) { /* the slug reads well enough */ }
+          }
+          await recordCrmPurchase(db, {
+            uid,
+            email: (session.customer_details && session.customer_details.email) || session.customer_email || null,
+            name: session.customer_details && session.customer_details.name,
+            label: crmSale.label, kind: crmSale.kind,
+            amount: (session.amount_total || 0) / 100,
+            ref: 'stripe_' + session.id, via: 'Stripe'
+          });
         }
       } else if (event.type === 'invoice.paid') {
         // Installment-plan bookkeeping. Each paid invoice counts one payment;
@@ -11745,7 +11773,13 @@ async function gcal(db, companyId, method, path, { query, body } = {}) {
   const token = await googleAccessToken(db, companyId);
   if (!token) throw new Error('Google Calendar is not connected.');
   const qs = query ? '?' + new URLSearchParams(query).toString() : '';
-  const res = await fetch(`https://www.googleapis.com/calendar/v3${path}${qs}`, {
+  // Inside the Functions emulator, and nowhere else, the calendar can be a
+  // local stand-in, so the path a booking takes from Google into the CRM is
+  // tested without a Google account. The emulator check keeps a stray
+  // setting from ever sending a live token anywhere but Google.
+  const testBase = process.env.FUNCTIONS_EMULATOR === 'true' ? (process.env.GOOGLE_CALENDAR_API_BASE || '').trim() : '';
+  const base = testBase ? testBase.replace(/\/+$/, '') : 'https://www.googleapis.com/calendar/v3';
+  const res = await fetch(`${base}${path}${qs}`, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -11988,6 +12022,55 @@ exports.ensureGoogleWatch = onCall(async (request) => {
   }
 });
 
+// ── Who a calendar event is with ─────────────────────────────────────────
+// An event that starts in Google is attached to a contact by attendee email.
+// The calendar's own account is always on the attendee list, so it has to be
+// set aside first: otherwise an owner who is also a contact (a test record, a
+// second address) collects every booking and the real guest gets none.
+
+/** The people on an event other than the calendar's own account. Pure. */
+function calendarGuests(ev, ownEmails = []) {
+  const own = new Set((ownEmails || []).map(normalizeEmail).filter(Boolean));
+  const seen = new Set();
+  const out = [];
+  for (const a of ((ev && ev.attendees) || [])) {
+    const email = normalizeEmail(a && a.email);
+    if (!EMAIL_RE.test(email)) continue;
+    if (a.self === true || a.resource === true) continue;
+    if (/@(group|resource)\.calendar\.google\.com$/.test(email)) continue;
+    if (own.has(email) || seen.has(email)) continue;
+    seen.add(email);
+    out.push({ email, name: String(a.displayName || '').trim().slice(0, 120) || null });
+  }
+  return out;
+}
+
+// A booking made on the public booking page carries the scheduler's address
+// somewhere in the event. Ordinary meetings do not, which is the difference
+// between "a stranger booked a call" (a lead, create the contact) and "the
+// owner has lunch with someone" (not one). config/booking.calendarMarkers
+// replaces this list without a deploy.
+const BOOKING_PAGE_MARKERS_DEFAULT = ['scheduler.zoom.us'];
+
+/** true when the event text carries one of the booking page's markers. Pure. */
+function isBookingPageEvent(ev, markers) {
+  const list = (Array.isArray(markers) && markers.length ? markers : BOOKING_PAGE_MARKERS_DEFAULT)
+    .map((m) => String(m || '').trim().toLowerCase()).filter(Boolean);
+  if (!ev || !list.length) return false;
+  const hay = [ev.description, ev.location, ev.summary, ev.source && ev.source.url, ev.source && ev.source.title]
+    .map((x) => String(x || '')).join('\n').toLowerCase();
+  return list.some((m) => hay.includes(m));
+}
+
+async function bookingPageMarkers(db) {
+  try {
+    const snap = await db.collection('config').doc('booking').get();
+    const m = snap.exists ? snap.data().calendarMarkers : null;
+    if (Array.isArray(m) && m.length) return m.slice(0, 10);
+  } catch (e) { /* fall through to the default */ }
+  return BOOKING_PAGE_MARKERS_DEFAULT;
+}
+
 /**
  * Pull changes from Google into Firestore. Incremental via syncToken; a 410
  * from Google means the token is stale and a bounded full resync is done.
@@ -12000,6 +12083,51 @@ async function syncFromGoogle(db, companyId) {
   const calendarId = d.calendarId || 'primary';
   const FV = admin.firestore.FieldValue;
   const apptsCol = db.collection('companies').doc(companyId).collection('appointments');
+  const contactsCol = db.collection('companies').doc(companyId).collection('contacts');
+
+  // The calendar's own addresses, looked up once and only if an event needs
+  // them: the owner, whoever connected the calendar, and the calendar id
+  // when it is an address.
+  let ownEmails = null;
+  const ownAddresses = async () => {
+    if (ownEmails) return ownEmails;
+    ownEmails = [OWNER_EMAIL, calendarId];
+    if (d.connectedBy) {
+      try {
+        const u = await db.collection('users').doc(String(d.connectedBy)).get();
+        if (u.exists && u.data().email) ownEmails.push(u.data().email);
+      } catch (e) { /* the self flag on the attendee still covers this */ }
+    }
+    return ownEmails;
+  };
+  let markers = null;
+
+  /**
+   * The contact an event belongs to: an existing one by guest email, or, for
+   * a booking-page booking by someone the CRM has never seen, a new one.
+   */
+  const contactForEvent = async (ev) => {
+    const guests = calendarGuests(ev, await ownAddresses());
+    for (const g of guests) {
+      const c = await contactsCol.where('email', '==', g.email).limit(1).get();
+      if (!c.empty) return { contactId: c.docs[0].id, contactName: c.docs[0].data().name || null };
+    }
+    if (!guests.length) return null;
+    if (!markers) markers = await bookingPageMarkers(db);
+    if (!isBookingPageEvent(ev, markers)) return null;
+    const g = guests[0];
+    const made = await upsertCrmContact(db, companyId, {
+      name: g.name || g.email.split('@')[0], email: g.email, source: 'Booking Page', publicForm: true
+    });
+    await made.collection('activities').add({
+      type: 'contact_created',
+      description: 'Booked a call on the booking page before any form. Created from the calendar.',
+      actorUid: 'google', actorName: 'Google Calendar',
+      createdAt: FV.serverTimestamp(),
+      meta: { googleEventId: ev.id }
+    }).catch(() => {});
+    return { contactId: made.id, contactName: g.name || null };
+  };
 
   let pageToken = null;
   let syncToken = d.syncToken || null;
@@ -12080,17 +12208,23 @@ async function syncFromGoogle(db, companyId) {
       if (existing) {
         // Skip a no-op to keep the trigger quiet.
         if (existing.data().googleSyncHash === fields.googleSyncHash && existing.data().googleEtag === fields.googleEtag) continue;
-        await existing.ref.set(fields, { merge: true });
-      } else {
-        // A booking that originated in Google. Try to attach it to a contact
-        // by attendee email, so it shows on their timeline.
-        let contactId = null, contactName = null;
-        const attendees = (ev.attendees || []).map((a) => (a.email || '').toLowerCase()).filter(Boolean);
-        for (const em of attendees) {
-          const c = await db.collection('companies').doc(companyId).collection('contacts')
-            .where('email', '==', em).limit(1).get();
-          if (!c.empty) { contactId = c.docs[0].id; contactName = c.docs[0].data().name || null; break; }
+        // A guest added after the event was made: attach it now. An
+        // appointment that already has a contact keeps it.
+        let late = null;
+        if (!existing.data().contactId) {
+          try { late = await contactForEvent(ev); }
+          catch (e) { console.warn('[syncFromGoogle] contact match failed:', e && e.message); }
         }
+        await existing.ref.set({ ...fields, ...(late || {}) }, { merge: true });
+      } else {
+        // A booking that originated in Google. Attach it to the guest's
+        // contact so it shows on their timeline and ends their follow-ups
+        // (onAppointmentBooked).
+        let contactId = null, contactName = null;
+        try {
+          const hit = await contactForEvent(ev);
+          if (hit) { contactId = hit.contactId; contactName = hit.contactName; }
+        } catch (e) { console.warn('[syncFromGoogle] contact match failed:', e && e.message); }
         await apptsCol.add({
           ...fields,
           contactId, contactName,
@@ -12359,8 +12493,15 @@ function renderMergeServer(text, ctx) {
     (fields[token] ? String(fields[token]) : whole));
 }
 
-/** Stop every active enrollment for a contact. Called on inbound SMS/call. */
-async function stopEnrollmentsForContact(db, companyId, contactId, reason) {
+/**
+ * Stop every active enrollment for a contact. Called on inbound SMS/call.
+ *
+ * `unlessFlag` names a per-sequence switch (stopOnBooking, stopOnPurchase).
+ * A sequence that has it set to false keeps running: an onboarding series
+ * for a course should not end because the student booked a session. Any
+ * sequence saved before the switch existed has no value and stops.
+ */
+async function stopEnrollmentsForContact(db, companyId, contactId, reason, { unlessFlag } = {}) {
   if (!companyId || !contactId) return 0;
   const FV = admin.firestore.FieldValue;
   let snap;
@@ -12373,8 +12514,19 @@ async function stopEnrollmentsForContact(db, companyId, contactId, reason) {
       .where('contactId', '==', contactId).get();
     snap = { docs: all.docs.filter((d) => d.data().status === 'active') };
   }
+  const keep = new Set();
+  if (unlessFlag) {
+    const ids = [...new Set(snap.docs.map((d) => d.data().sequenceId).filter(Boolean))];
+    for (const id of ids) {
+      try {
+        const s = await db.collection('companies').doc(companyId).collection('sequences').doc(String(id)).get();
+        if (s.exists && s.data()[unlessFlag] === false) keep.add(id);
+      } catch (e) { /* unreadable: stop it, the safe side */ }
+    }
+  }
   let n = 0;
   for (const d of snap.docs) {
+    if (keep.has(d.data().sequenceId)) continue;
     await d.ref.set({ status: 'stopped', stoppedAt: FV.serverTimestamp(), stoppedReason: reason, updatedAt: FV.serverTimestamp() }, { merge: true });
     n++;
   }
@@ -13635,6 +13787,216 @@ exports.onCallWrittenForSequences = onDocumentWritten(
     await autoEnroll(db, companyId, { id: c.id, ...c.data() }, 'disposition', after.disposition, `call: ${after.disposition}`);
   }
 );
+
+// ── A booking closes the loop ────────────────────────────────────────────
+// A lead who books a call has done the thing every follow-up was asking for.
+// Nothing told the sequences, so the "still thinking it over?" email went out
+// the morning of the call. An appointment that newly belongs to a contact,
+// is scheduled and is still ahead of us now stops that contact's sequences
+// and starts any sequence set to begin on a booking. It makes no difference
+// whether the appointment was typed into the CRM or arrived from Google
+// Calendar (which is how a booking-page booking gets here).
+
+/** The contact a scheduled appointment is for, or null. */
+function bookedContactId(appt) {
+  if (!appt || !appt.contactId) return null;
+  if ((appt.status || 'scheduled') !== 'scheduled') return null;
+  return String(appt.contactId);
+}
+
+/**
+ * The contact this appointment write newly books, or null. Moving the time,
+ * editing the notes or the Google sync stamping its ids is not a new booking.
+ * A meeting logged after the fact is not one either: it stops nothing and
+ * must not send "looking forward to it".
+ */
+function newlyBookedContact(before, after, nowMs) {
+  const now = bookedContactId(after);
+  if (!now || now === bookedContactId(before)) return null;
+  const startMs = after.startAt && typeof after.startAt.toMillis === 'function' ? after.startAt.toMillis() : 0;
+  if (!(startMs > nowMs)) return null;
+  return now;
+}
+
+exports.onAppointmentBooked = onDocumentWritten(
+  'companies/{companyId}/appointments/{apptId}',
+  async (event) => {
+    const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+    const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+    const contactId = newlyBookedContact(before, after, Date.now());
+    if (!contactId) return;
+
+    const db = admin.firestore();
+    const FV = admin.firestore.FieldValue;
+    const { companyId, apptId } = event.params;
+    const contactRef = db.collection('companies').doc(companyId).collection('contacts').doc(contactId);
+    const c = await contactRef.get();
+    if (!c.exists) return;
+
+    // Once per appointment and contact. A trigger can be delivered twice, and
+    // a second run would stop the very sequence the first one started. The
+    // marker sits under the appointment, not on it: writing to the
+    // appointment itself would wake the Google push a second time before the
+    // first had stored its event id, and put the meeting on the calendar twice.
+    try {
+      await event.data.after.ref.collection('automation').doc('booked_' + contactId)
+        .create({ contactId, at: FV.serverTimestamp() });
+    } catch (e) {
+      if (e && (e.code === 6 || /already exists/i.test(e.message || ''))) return;
+      throw e;
+    }
+
+    await stopEnrollmentsForContact(db, companyId, contactId, 'booked an appointment', { unlessFlag: 'stopOnBooking' });
+
+    // The CRM's own booking form writes its timeline entry. One that came in
+    // from the calendar has none yet.
+    if (after.createdBy === 'google') {
+      const when = new Date(after.startAt.toMillis()).toLocaleString('en-US', {
+        timeZone: SEQUENCE_TIME_ZONE_DEFAULT, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+      });
+      await contactRef.collection('activities').add({
+        type: 'appointment_created',
+        description: `Booked: ${after.title || 'Appointment'} · ${when} Central`,
+        actorUid: 'google', actorName: 'Google Calendar',
+        createdAt: FV.serverTimestamp(),
+        meta: { appointmentId: apptId, googleEventId: after.googleEventId || null }
+      }).catch(() => {});
+    }
+    await contactRef.set({ lastActivityAt: FV.serverTimestamp() }, { merge: true });
+    await autoEnroll(db, companyId, { id: c.id, ...c.data() }, 'appointment_booked', null, 'booked an appointment');
+  }
+);
+
+// ── A purchase closes the loop ───────────────────────────────────────────
+// Money arriving used to change nothing on the contact: the buyer stayed a
+// "new" lead and kept receiving the emails asking them to buy. Every paid
+// order (Stripe checkout for a course, a store product, the membership or a
+// licence renewal, and a book sold by hand once it is paid) now lands here.
+//
+// Order matters. Sequences stop before the contact changes, because the
+// change itself (stage Customer, tag Customer) can start a sequence, and
+// that one must survive.
+const PURCHASE_KINDS = ['course', 'product', 'membership', 'license-renewal', 'hand-sale'];
+// A deal the owner is working by hand is not closed by a $15 book.
+const STAGES_A_PURCHASE_LEAVES_ALONE = ['qualified', 'negotiating', 'customer'];
+
+/** What a purchase changes on a contact. Pure, so the rule can be tested. */
+function purchaseContactPatch(contact, amount) {
+  const have = contact || {};
+  const patch = {
+    tags: ['Customer'],
+    purchaseCountBy: 1,
+    lifetimeValueBy: Math.round((Number(amount) || 0) * 100) / 100,
+    setCustomerSince: !have.customerSince
+  };
+  if (!STAGES_A_PURCHASE_LEAVES_ALONE.includes(have.stage)) patch.stage = 'customer';
+  return patch;
+}
+
+/**
+ * recordCrmPurchase: a paid order goes onto the buyer's CRM contact.
+ *
+ * `ref` identifies the order (a Stripe session, a hand-sale order) and makes
+ * this once-only: Stripe redelivers webhooks, and an invoice can be marked
+ * paid twice. Free and comped orders are not purchases. Returns the contact
+ * id, or null when nothing was recorded. Never throws: the sale is already
+ * fulfilled by the time this runs, and a CRM hiccup must not undo that.
+ */
+async function recordCrmPurchase(db, { companyId, contactId, email, name, uid, label, amount, ref, kind, via, logActivity = true }) {
+  try {
+    const dollars = Math.round((Number(amount) || 0) * 100) / 100;
+    if (!(dollars > 0) || !ref) return null;
+    const cid = companyId || await resolveAcademyCompanyId(db);
+    if (!cid) return null;
+    const FV = admin.firestore.FieldValue;
+    const contacts = db.collection('companies').doc(cid).collection('contacts');
+
+    let contactRef = null;
+    if (contactId) {
+      const hinted = await contacts.doc(String(contactId)).get();
+      if (hinted.exists) contactRef = hinted.ref;
+    }
+    if (!contactRef) {
+      let user = null;
+      if (uid) {
+        const us = await db.collection('users').doc(String(uid)).get();
+        user = us.exists ? us.data() : null;
+      }
+      const addr = normalizeEmail(email || (user && user.email));
+      // The owner testing the checkout is not a customer.
+      if (!EMAIL_RE.test(addr) || addr === OWNER_EMAIL) return null;
+      // publicForm: the name on a card is not always the buyer's, so it may
+      // fill a blank and never replaces the name already on the contact.
+      // The address typed at checkout is not always the account's own. The
+      // contact is linked to the member account only when the two agree, so
+      // paying with someone else's address cannot link their contact to it.
+      const own = !!(user && normalizeEmail(user.email) === addr);
+      contactRef = await upsertCrmContact(db, cid, {
+        name: name || (user && user.displayName) || null,
+        email: addr,
+        source: 'Purchase',
+        contactId: user && user.crmCompanyId === cid ? user.crmContactId : null,
+        memberUid: own ? uid : null,
+        publicForm: true
+      });
+    }
+
+    // Once per order.
+    const key = 'purchase_' + String(ref).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 200);
+    try {
+      await contactRef.collection('automation').doc(key).create({ ref: String(ref), at: FV.serverTimestamp() });
+    } catch (e) {
+      if (e && (e.code === 6 || /already exists/i.test(e.message || ''))) return contactRef.id;
+      throw e;
+    }
+
+    await stopEnrollmentsForContact(db, cid, contactRef.id, 'made a purchase', { unlessFlag: 'stopOnPurchase' });
+
+    const snap = await contactRef.get();
+    const contact = snap.exists ? snap.data() : {};
+    const p = purchaseContactPatch(contact, dollars);
+    const what = String(label || 'an order').slice(0, 160);
+    await contactRef.set({
+      tags: FV.arrayUnion(...p.tags),
+      purchaseCount: FV.increment(p.purchaseCountBy),
+      lifetimeValue: FV.increment(p.lifetimeValueBy),
+      lastPurchaseAt: FV.serverTimestamp(),
+      lastPurchaseLabel: what,
+      ...(p.setCustomerSince ? { customerSince: FV.serverTimestamp() } : {}),
+      ...(p.stage ? { stage: p.stage } : {}),
+      lastActivityAt: FV.serverTimestamp(),
+      updatedAt: FV.serverTimestamp()
+    }, { merge: true });
+
+    if (logActivity) {
+      await contactRef.collection('activities').add({
+        type: 'purchase',
+        description: `Bought ${what} ($${dollars.toFixed(2)})`,
+        actorUid: 'system', actorName: via || 'Store',
+        createdAt: FV.serverTimestamp(),
+        meta: { ref: String(ref), amount: dollars, kind: kind || null }
+      }).catch(() => {});
+    }
+    const value = PURCHASE_KINDS.includes(kind) ? kind : null;
+    await autoEnroll(db, cid, { id: contactRef.id, ...contact }, 'purchase', value, `bought ${what}`);
+    return contactRef.id;
+  } catch (e) {
+    console.warn('[recordCrmPurchase] skipped:', e && e.message);
+    return null;
+  }
+}
+
+/** A book sold by hand, once it is paid (cash, Cash App, or the card link). */
+async function recordHandSalePurchase(db, order) {
+  if (!order || !order.companyId || !order.contactId) return null;
+  if (!order.payment || order.payment.status !== 'paid') return null;
+  // The order's own "Paid ..." entry is already on the timeline.
+  return recordCrmPurchase(db, {
+    companyId: order.companyId, contactId: order.contactId,
+    label: handSales.itemSummary(order), amount: order.amountTotal,
+    ref: 'handsale_' + order.id, kind: 'hand-sale', logActivity: false
+  });
+}
 
 // ── The first step goes out when the lead arrives ────────────────────────
 // Enrolling only ever wrote a row for the clock to find, so "0 hours after
@@ -17363,8 +17725,12 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
     if (fields.stage === 'finish') tags.push('Preview Finished');
     if (fields.book_title) tags.push(`Preview: ${String(fields.book_title).slice(0, 60)}`);
   }
+  // The audit form asks for the organization. It used to live only in the
+  // activity text, so a corporate lead showed in the list with no company.
+  const companyName = formType === 'alignment-audit' && fields.organization
+    ? fields.organization.slice(0, 120) : undefined;
   const ref = await upsertCrmContact(db, companyId, {
-    name, email, phone, source: form.source, tags, publicForm: true
+    name, email, phone, companyName, source: form.source, tags, publicForm: true
   });
   await recordFormConsent(db, ref, {
     phone,
@@ -19319,6 +19685,13 @@ async function handleMembershipCheckout(db, stripe, session) {
 
   const email = (session.customer_details && session.customer_details.email) || session.customer_email;
   await tagMemberInCrm(db, { email, name: session.customer_details && session.customer_details.name, tags: ['Member', `Member: ${membershipCore.PLANS[plan].label}`] });
+  // The first payment makes them a customer. Renewals are not counted here.
+  await recordCrmPurchase(db, {
+    uid, email, name: session.customer_details && session.customer_details.name,
+    label: `Membership (${membershipCore.PLANS[plan].label}, ${billing === 'year' ? 'yearly' : 'monthly'})`,
+    kind: 'membership', amount: (session.amount_total || 0) / 100,
+    ref: 'stripe_' + session.id, via: 'Stripe'
+  });
   if (email && emailConfigured()) {
     try {
       const url = `${APP_BASE_URL}/membership`;
@@ -20061,6 +20434,8 @@ exports.manageHandSale = onCall({ secrets: [sendgridKey] }, async (request) => {
         order.companyId = companyId;
         order.contactId = contactRef.id;
         await handSaleActivity(db, order, `Ordered ${handSales.itemSummary(order)} via ${handSales.labelFor(handSales.CHANNELS, order.channel)}: ${order.invoiceNumber}, ${handSales.formatMoney(order.amountTotal)}`);
+        // Paid on the spot (cash at a table): a customer from the start.
+        await recordHandSalePurchase(db, order);
       } catch (e) { console.warn('[handSales] contact failed:', e && e.message); }
     }
     order.tasks = await syncHandSaleTasks(db, order, settings);
@@ -20182,7 +20557,10 @@ exports.manageHandSale = onCall({ secrets: [sendgridKey] }, async (request) => {
   }
 
   const order = await applyHandSale(db, id, mutate, { byUid, what });
-  if (action === 'pay') await handSaleActivity(db, order, `Paid ${handSales.formatMoney(order.amountTotal)} for ${order.invoiceNumber} (${handSales.labelFor(handSales.PAYMENT_METHODS, order.payment.method)})`);
+  if (action === 'pay') {
+    await handSaleActivity(db, order, `Paid ${handSales.formatMoney(order.amountTotal)} for ${order.invoiceNumber} (${handSales.labelFor(handSales.PAYMENT_METHODS, order.payment.method)})`);
+    await recordHandSalePurchase(db, order);
+  }
   if (action === 'ship') await handSaleActivity(db, order, `${order.invoiceNumber} shipped${order.tracking && order.tracking.number ? `: ${order.tracking.number}` : ''}`);
   if (action === 'cancel') await handSaleActivity(db, order, `${order.invoiceNumber} cancelled`);
   return handSaleResult(order);
@@ -20336,6 +20714,7 @@ async function handleInvoiceCheckout(db, session) {
     }
   }), { what: 'paid (card, invoice link)' });
   await handSaleActivity(db, order, `Paid ${handSales.formatMoney(order.amountTotal)} by card for ${order.invoiceNumber}`);
+  await recordHandSalePurchase(db, order);
   if (emailConfigured()) {
     try {
       const lines = handSales.addressLines(order.shipping);

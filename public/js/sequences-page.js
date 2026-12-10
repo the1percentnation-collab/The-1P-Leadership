@@ -9,7 +9,7 @@ import { getRoleInfo } from './roles.js';
 import { renderCrmShell } from './crm-shell.js';
 import { resolveCrmCompany, mountCrmCompanySwitcher } from './company-resolver.js';
 import {
-  STAGES, CALL_DISPOSITIONS, SEQUENCE_TRIGGERS,
+  STAGES, CALL_DISPOSITIONS, SEQUENCE_TRIGGERS, PURCHASE_KINDS,
   listSequences, createSequence, updateSequence, deleteSequence,
   listEnrollments, stopEnrollment, enrollContact, runAutomationNow, getAutomationClock,
   listTemplates, listContacts, listSmartLists, ensureDefaultSmartLists, applySmartList, listCalls, listAppointments,
@@ -22,12 +22,12 @@ const state = {
   sequences: [], templates: [], contacts: [], smartLists: [],
   enrollments: [],
   editing: null,      // sequence id being edited, or 'new'
-  draft: null         // { name, active, trigger, steps, stopOnReply }
+  draft: null         // { name, active, trigger, steps, stopOnReply, stopOnBooking, stopOnPurchase }
 };
 
 function blankDraft() {
   return {
-    name: '', active: true, stopOnReply: true,
+    name: '', active: true, stopOnReply: true, stopOnBooking: true, stopOnPurchase: true,
     trigger: { type: 'manual', value: null },
     steps: [{ channel: 'sms', delayHours: 0, templateId: null, subject: '', body: '' }]
   };
@@ -37,7 +37,7 @@ function blankDraft() {
 function layoutHtml() {
   return `
     <div class="crm-section-sub" style="margin-top:0;">
-      Follow-up cadences that run on their own. A reply, an inbound call, a booked appointment,
+      Follow-up cadences that run on their own. A reply, an inbound call, a booked appointment, a purchase,
       an SMS opt-out or a do-not-call flag stops a contact's sequence immediately.
       A step set to 0 hours goes out the moment someone is enrolled. Texts wait for your quiet hours to end.
     </div>
@@ -65,6 +65,8 @@ function triggerLabel(seq) {
   if (t.id === 'stage_change') { const st = STAGES.find((s) => s.id === v); return `Enters ${st ? st.label : (v || 'any stage')}`; }
   if (t.id === 'disposition') { const d = CALL_DISPOSITIONS.find((x) => x.id === v); return `Call: ${d ? d.label : (v || 'any outcome')}`; }
   if (t.id === 'tag_added') return `Tag #${v || 'any'}`;
+  if (t.id === 'appointment_booked') return 'Books an appointment';
+  if (t.id === 'purchase') { const k = PURCHASE_KINDS.find((x) => x.id === v); return `Buys: ${k ? k.label.toLowerCase() : 'anything'}`; }
   return 'Manual';
 }
 
@@ -110,6 +112,7 @@ function openEditor(id) {
     if (!s) return;
     state.draft = {
       name: s.name || '', active: s.active !== false, stopOnReply: s.stopOnReply !== false,
+      stopOnBooking: s.stopOnBooking !== false, stopOnPurchase: s.stopOnPurchase !== false,
       trigger: { type: (s.trigger && s.trigger.type) || 'manual', value: (s.trigger && s.trigger.value) || null },
       steps: (s.steps || []).map((st) => ({ ...st }))
     };
@@ -123,6 +126,7 @@ function triggerValueHtml(d) {
   if (t === 'stage_change') return `<select class="c-input crm-select" id="seq-trigger-value"><option value="">Any stage</option>${STAGES.map((s) => `<option value="${s.id}" ${d.trigger.value === s.id ? 'selected' : ''}>${escapeHtml(s.label)}</option>`).join('')}</select>`;
   if (t === 'disposition') return `<select class="c-input crm-select" id="seq-trigger-value"><option value="">Any outcome</option>${CALL_DISPOSITIONS.map((x) => `<option value="${x.id}" ${d.trigger.value === x.id ? 'selected' : ''}>${escapeHtml(x.label)}</option>`).join('')}</select>`;
   if (t === 'tag_added') return `<input class="c-input" id="seq-trigger-value" placeholder="tag name (without #)" value="${escapeHtml(d.trigger.value || '')}" />`;
+  if (t === 'purchase') return `<select class="c-input crm-select" id="seq-trigger-value"><option value="">Any purchase</option>${PURCHASE_KINDS.map((x) => `<option value="${x.id}" ${d.trigger.value === x.id ? 'selected' : ''}>${escapeHtml(x.label)}</option>`).join('')}</select>`;
   return '';
 }
 
@@ -172,13 +176,16 @@ function renderEditor() {
             ${SEQUENCE_TRIGGERS.map((t) => `<option value="${t.id}" ${d.trigger.type === t.id ? 'selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}
           </select></div>
       </div>
-      <div class="crm-field" id="seq-trigger-value-wrap" style="margin-top:10px;${d.trigger.type === 'manual' ? 'display:none;' : ''}">
+      <div class="crm-field" id="seq-trigger-value-wrap" style="margin-top:10px;${['manual', 'appointment_booked'].includes(d.trigger.type) ? 'display:none;' : ''}">
         <label>Which one</label>${triggerValueHtml(d)}
       </div>
       <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;">
         <label class="crm-consent-check"><input type="checkbox" id="seq-active" ${d.active ? 'checked' : ''} /> Active</label>
         <label class="crm-consent-check"><input type="checkbox" id="seq-stop" ${d.stopOnReply ? 'checked' : ''} /> Stop when the contact replies or calls</label>
+        <label class="crm-consent-check"><input type="checkbox" id="seq-stop-booking" ${d.stopOnBooking ? 'checked' : ''} /> Stop when they book an appointment</label>
+        <label class="crm-consent-check"><input type="checkbox" id="seq-stop-purchase" ${d.stopOnPurchase ? 'checked' : ''} /> Stop when they buy</label>
       </div>
+      <div class="crm-mini-sub" style="margin-top:6px;">Leave the last two ticked for anything that sells or asks for a call. Untick them for a series that should keep going afterwards, such as course onboarding. A sequence that starts on a booking or a purchase is never stopped by the one that started it.</div>
 
       <label class="crm-field-label" style="display:block;margin:18px 0 8px;">Steps</label>
       <div id="seq-steps">${d.steps.map((st, i) => stepHtml(st, i, d.steps.length)).join('')}</div>
@@ -202,6 +209,8 @@ function syncDraft() {
   d.trigger.value = tv ? (tv.value || null) : null;
   d.active = $('seq-active').checked;
   d.stopOnReply = $('seq-stop').checked;
+  d.stopOnBooking = $('seq-stop-booking').checked;
+  d.stopOnPurchase = $('seq-stop-purchase').checked;
   document.querySelectorAll('.seq-step-channel').forEach((el) => { d.steps[el.dataset.i].channel = el.value; });
   document.querySelectorAll('.seq-step-delay').forEach((el) => { d.steps[el.dataset.i].delayHours = Number(el.value) || 0; });
   document.querySelectorAll('.seq-step-template').forEach((el) => { d.steps[el.dataset.i].templateId = el.value || null; });

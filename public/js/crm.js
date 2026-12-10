@@ -1770,7 +1770,19 @@ export const SEQUENCE_TRIGGERS = [
   { id: 'manual',       label: 'Manual only' },
   { id: 'stage_change', label: 'Contact enters a stage' },
   { id: 'disposition',  label: 'Call logged with an outcome' },
-  { id: 'tag_added',    label: 'Tag added' }
+  { id: 'tag_added',    label: 'Tag added' },
+  { id: 'appointment_booked', label: 'Books an appointment' },
+  { id: 'purchase',     label: 'Makes a purchase' }
+];
+
+// What a "Makes a purchase" sequence can be narrowed to. The ids are the
+// kinds recordCrmPurchase reports (functions/index.js PURCHASE_KINDS).
+export const PURCHASE_KINDS = [
+  { id: 'course',          label: 'A course or certification' },
+  { id: 'product',         label: 'A store product (book, audiobook)' },
+  { id: 'membership',      label: 'The membership' },
+  { id: 'license-renewal', label: 'A license renewal' },
+  { id: 'hand-sale',       label: 'A book sold by hand' }
 ];
 
 export async function listSequences(companyId) {
@@ -1811,6 +1823,10 @@ export async function createSequence(companyId, data = {}) {
     },
     steps: cleanSteps(data.steps),
     stopOnReply: data.stopOnReply !== false,
+    // Read by stopEnrollmentsForContact: false keeps this sequence running
+    // when the contact books or buys.
+    stopOnBooking: data.stopOnBooking !== false,
+    stopOnPurchase: data.stopOnPurchase !== false,
     enrolledCount: 0,
     createdBy: user.uid,
     createdAt: serverTimestamp(),
@@ -1827,6 +1843,8 @@ export async function updateSequence(companyId, sequenceId, patch = {}) {
   if (patch.trigger !== undefined) clean.trigger = { type: patch.trigger.type || 'manual', value: patch.trigger.value || null };
   if (patch.steps !== undefined) clean.steps = cleanSteps(patch.steps);
   if (patch.stopOnReply !== undefined) clean.stopOnReply = !!patch.stopOnReply;
+  if (patch.stopOnBooking !== undefined) clean.stopOnBooking = !!patch.stopOnBooking;
+  if (patch.stopOnPurchase !== undefined) clean.stopOnPurchase = !!patch.stopOnPurchase;
   clean.updatedAt = serverTimestamp();
   await updateDoc(doc(db, 'companies', companyId, 'sequences', sequenceId), clean);
 }

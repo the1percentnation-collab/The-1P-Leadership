@@ -22,6 +22,7 @@ META_VERIFY_TOKEN=e2e-verify
 META_GRAPH_BASE=http://127.0.0.1:8766
 FUNCTIONS_BASE_URL=http://127.0.0.1:5001/demo-1p/us-central1
 STRIPE_API_BASE=http://127.0.0.1:8766
+GOOGLE_CALENDAR_API_BASE=http://127.0.0.1:8766/calendar/v3
 ENV
 # The sequence e2e sends texts, which need a from number (a 555 test number).
 [ "$WHICH" = sequence ] && printf "TELNYX_FROM_NUMBER=+14055550100\n" >> functions/.env.local

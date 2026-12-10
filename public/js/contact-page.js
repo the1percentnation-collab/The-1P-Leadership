@@ -654,6 +654,7 @@ function titleForActivity(a) {
     case 'manual_call': return 'Call logged';
     case 'manual_meeting': return 'Meeting logged';
     case 'voicemail_received': return 'Voicemail';
+    case 'purchase': return 'Purchase';
     default: return '';
   }
 }
@@ -675,6 +676,7 @@ function iconForActivity(type) {
     case 'sms_opt_in': return '✅';
     case 'deal_created': return '◆';
     case 'deal_won': return '★';
+    case 'purchase': return '$';
     case 'voicemail_received': return '📨';
     case 'campaign': return '❏';
     case 'email_event': return '👁';

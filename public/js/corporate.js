@@ -9,6 +9,7 @@
 import { functions, firebaseReady } from './firebase.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
 import { friendlyError } from './friendly-error.js';
+import { mountScheduler } from './booking-embed.js';
 
 const $ = (id) => document.getElementById(id);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -73,7 +74,20 @@ function init() {
         consentText: { sms: consentTextFor('a-sms'), marketing: consentTextFor('a-mkt') }
       });
       form.style.display = 'none';
-      $('audit-success').classList.add('show');
+      const done = $('audit-success');
+      done.classList.add('show');
+      const grid = form.closest('.audit-grid');
+      if (grid) grid.classList.add('booking');
+      // The request is saved. Put the calendar in front of them while they
+      // are still here: a booking made now needs no back-and-forth, and it
+      // ends the follow-up sequence on its own (onAppointmentBooked). An
+      // audit event type of its own wins over the general booking page.
+      mountScheduler({
+        frame: $('audit-scheduler'),
+        fallback: $('audit-scheduler-link'),
+        keys: ['auditSchedulerUrl', 'schedulerUrl']
+      }).catch(() => {});
+      done.scrollIntoView({ behavior: 'smooth', block: 'start' });
     } catch (e) {
       console.warn('[corporate] audit request failed', e);
       btn.disabled = false;
