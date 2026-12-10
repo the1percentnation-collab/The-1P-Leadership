@@ -15,10 +15,28 @@ const CAREER_ROLE_TAGS = {
   'not-sure': 'Recruit: Not Sure'
 };
 
+// Roles on the Aligned Wealth financial team. An inquiry about one of these
+// also gets ALIGNED_WEALTH_RECRUIT_TAG, and the owner's alert says RECRUIT,
+// so a recruit is never mistaken for an Aligned Wealth client (whose leads
+// come from the Financial Services page and are tagged as clients).
+const ALIGNED_WEALTH_RECRUIT_TAG = 'Aligned Wealth: Recruit';
+const ALIGNED_WEALTH_ROLES = {
+  'life-insurance': 'Financial Representative',
+  'securities': 'Investment and Securities Representative'
+};
+
+/** True when `roleKey` is a role on the Aligned Wealth financial team. */
+function isAlignedWealthRole(roleKey) {
+  return Object.prototype.hasOwnProperty.call(ALIGNED_WEALTH_ROLES, roleKey);
+}
+
 /** Tags for an inquiry about `roleKey`. Unknown keys fall back to Not Sure. */
 function careerTags(roleKey) {
   const role = CAREER_ROLE_TAGS[roleKey] || CAREER_ROLE_TAGS['not-sure'];
   return [RECRUITING_TAG, role];
 }
 
-module.exports = { RECRUITING_TAG, CAREER_ROLE_TAGS, careerTags };
+module.exports = {
+  RECRUITING_TAG, CAREER_ROLE_TAGS, careerTags,
+  ALIGNED_WEALTH_RECRUIT_TAG, ALIGNED_WEALTH_ROLES, isAlignedWealthRole
+};
