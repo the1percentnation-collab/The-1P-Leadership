@@ -81,4 +81,18 @@ ok('the deploy script tolerates no function failure', () => {
     + 'that script.');
 });
 
+ok('a function the deploy names is retried on its own, and still fails the build if it never lands', () => {
+  // One deploy updates more than 150 functions and Google rate-limits the
+  // updates, so a deploy that follows another closely leaves one or two
+  // behind with "Quota Exceeded". The script retries exactly those names.
+  // It must stay strict: the retries are bounded and the script still ends
+  // in a non-zero exit that names what failed.
+  assert.ok(/only="\$\(echo "\$failed" \| tr ' ' '\\n' \| sed 's\/\^\/functions:\/'/.test(deploySh),
+    'the retry must target only the functions that failed');
+  assert.ok(/while \[ -n "\$failed" \] && \[ "\$attempt" -le "\$MAX_RETRIES" \]/.test(deploySh), 'retries must be bounded');
+  const tail = deploySh.trim().split('\n').slice(-2).join('\n');
+  assert.ok(/::error::Cloud Functions deploy failed on \$\{failed\}/.test(tail) && /exit 1$/.test(tail),
+    'a function that never deploys must still fail the build by name');
+});
+
 console.log(`\n${passed} checks passed.`);
