@@ -6,6 +6,7 @@ import { ensureOnboarded } from './onboarding-guard.js';
 import { renderTopbar } from './topbar.js';
 import { getRoleInfo } from './roles.js';
 import { listMembers, getUserProfile, avatarHtml, escapeHtml } from './community.js';
+import { PAGE, pageOf, moreLabel } from './paging-core.js';
 
 const $ = (id) => document.getElementById(id);
 const TOTAL_MODULES = 7; // 7 completable modules per spec (progress = completedCount / 7)
@@ -66,10 +67,14 @@ async function main() {
   // Owner: enrich by fetching user docs individually to pull bio/avatar.
   // Company/members subcollection already has displayName/avatar digest; for
   // owner path (all users) we already have full doc data.
-  if (info.role !== 'owner' && info.companyId) {
-    // Members subcollection doesn't include bio/avatarUrl. Lazily enrich with a small parallel fetch,
-    // tolerating failures.
-    await Promise.all(members.map(async (m) => {
+  // Members subcollection doesn't include bio/avatarUrl, so each card needs
+  // one profile read. That is done a page at a time, for the cards actually
+  // on screen, instead of for the whole roster up front.
+  const needsEnrich = info.role !== 'owner' && !!info.companyId;
+  const enrich = async (list) => {
+    if (!needsEnrich) return;
+    await Promise.all(list.filter((m) => !m._enriched).map(async (m) => {
+      m._enriched = true;
       try {
         const p = await getUserProfile(m.uid);
         if (p) {
@@ -79,9 +84,24 @@ async function main() {
         }
       } catch (e) { /* best-effort */ }
     }));
-  }
+  };
 
-  $('grid').innerHTML = members.map(memberCardHtml).join('');
+  let shown = PAGE.members;
+  const draw = async () => {
+    const page = pageOf(members, shown);
+    await enrich(page.rows);
+    $('grid').innerHTML = page.rows.map(memberCardHtml).join('') + (page.remaining
+      ? `<div class="members-more" style="grid-column:1 / -1; text-align:center; padding:8px 0 4px;">
+           <button type="button" class="btn btn-secondary" data-members-more>${escapeHtml(moreLabel(page.remaining, PAGE.members, 'members'))}</button>
+         </div>` : '');
+    const b = $('grid').querySelector('[data-members-more]');
+    if (b) b.addEventListener('click', async () => {
+      b.disabled = true; b.textContent = 'Loading…';
+      shown += PAGE.members;
+      await draw();
+    });
+  };
+  await draw();
 }
 
 main();

@@ -413,10 +413,13 @@ export async function deleteContact(companyId, contactId) {
 // ────────────────────────────────────────────────────────────────
 // Notes
 // ────────────────────────────────────────────────────────────────
-export async function listNotes(companyId, contactId) {
+// `max` reads only the newest rows; 0 keeps the old read-everything behaviour.
+export async function listNotes(companyId, contactId, { max = 0 } = {}) {
   if (!firebaseReady) return [];
   try {
-    const q = query(notesCol(companyId, contactId), orderBy('createdAt', 'desc'));
+    const parts = [notesCol(companyId, contactId), orderBy('createdAt', 'desc')];
+    if (max) parts.push(limit(max));
+    const q = query(...parts);
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   } catch (e) {
@@ -453,10 +456,12 @@ export async function deleteNote(companyId, contactId, noteId) {
 // ────────────────────────────────────────────────────────────────
 // Activities
 // ────────────────────────────────────────────────────────────────
-export async function listActivities(companyId, contactId) {
+export async function listActivities(companyId, contactId, { max = 0 } = {}) {
   if (!firebaseReady) return [];
   try {
-    const q = query(activitiesCol(companyId, contactId), orderBy('createdAt', 'desc'));
+    const parts = [activitiesCol(companyId, contactId), orderBy('createdAt', 'desc')];
+    if (max) parts.push(limit(max));
+    const q = query(...parts);
     const snap = await getDocs(q);
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   } catch (e) {
@@ -1006,10 +1011,12 @@ export async function deleteAppointment(companyId, apptId) {
 // ════════════════════════════════════════════════════════════════
 function conversationsCol(companyId) { return collection(db, 'companies', companyId, 'conversations'); }
 
-export async function listConversations(companyId) {
+export async function listConversations(companyId, { max = 0 } = {}) {
   if (!firebaseReady || !companyId) return [];
   try {
-    const snap = await getDocs(query(conversationsCol(companyId), orderBy('lastMessageAt', 'desc')));
+    const parts = [conversationsCol(companyId), orderBy('lastMessageAt', 'desc')];
+    if (max) parts.push(limit(max));
+    const snap = await getDocs(query(...parts));
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   } catch (e) {
     try {
@@ -1020,15 +1027,20 @@ export async function listConversations(companyId) {
         const tb = b.lastMessageAt && b.lastMessageAt.toMillis ? b.lastMessageAt.toMillis() : 0;
         return tb - ta;
       });
-      return rows;
+      return max ? rows.slice(0, max) : rows;
     } catch (e2) { console.warn('[crm] listConversations failed', e2); return []; }
   }
 }
 
-export async function listMessages(companyId, contactId) {
+// Always returned oldest first. With `max`, only the newest `max` are read.
+export async function listMessages(companyId, contactId, { max = 0 } = {}) {
   if (!firebaseReady || !companyId || !contactId) return [];
   try {
     const col = collection(db, 'companies', companyId, 'conversations', contactId, 'messages');
+    if (max) {
+      const snap = await getDocs(query(col, orderBy('createdAt', 'desc'), limit(max)));
+      return snap.docs.map((d) => ({ id: d.id, ...d.data() })).reverse();
+    }
     const snap = await getDocs(query(col, orderBy('createdAt', 'asc')));
     return snap.docs.map((d) => ({ id: d.id, ...d.data() }));
   } catch (e) { console.warn('[crm] listMessages failed', e); return []; }
