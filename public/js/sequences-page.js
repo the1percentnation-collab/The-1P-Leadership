@@ -12,7 +12,7 @@ import {
   STAGES, CALL_DISPOSITIONS, SEQUENCE_TRIGGERS,
   listSequences, createSequence, updateSequence, deleteSequence,
   listEnrollments, stopEnrollment, enrollContact, runAutomationNow,
-  listTemplates, listContacts, listSmartLists, ensureDefaultSmartLists, applySmartList, listCalls,
+  listTemplates, listContacts, listSmartLists, ensureDefaultSmartLists, applySmartList, listCalls, listAppointments,
   escapeHtml, fmtDateTime
 } from './crm.js';
 
@@ -289,7 +289,13 @@ async function openEnrollModal(sequenceId) {
   const seq = state.sequences.find((s) => s.id === sequenceId);
   if (!seq) return;
   const root = $('modal-root');
-  const calls = await listCalls(state.companyId, { max: 500 });
+  // Both lookups, because a smart list filter that needs data it was not
+  // given is skipped, not failed: without appointments, "Booked this week"
+  // matched every contact and this modal offered to enroll all of them.
+  const [calls, appointments] = await Promise.all([
+    listCalls(state.companyId, { max: 500 }),
+    listAppointments(state.companyId)
+  ]);
   root.innerHTML = `
     <div class="crm-modal-backdrop" id="modal-bd">
       <div class="crm-modal auth-card">
@@ -298,7 +304,7 @@ async function openEnrollModal(sequenceId) {
           <div class="crm-form-row"><label>Smart list</label>
             <select class="c-input crm-select" id="en-list">
               <option value="">— pick a list —</option>
-              ${state.smartLists.map((l) => `<option value="${l.id}">${escapeHtml(l.name)} (${applySmartList(l, state.contacts, { calls }).length})</option>`).join('')}
+              ${state.smartLists.map((l) => `<option value="${l.id}">${escapeHtml(l.name)} (${applySmartList(l, state.contacts, { calls, appointments }).length})</option>`).join('')}
             </select></div>
           <div class="crm-form-row"><label>Or one contact</label>
             <select class="c-input crm-select" id="en-contact">
@@ -324,7 +330,7 @@ async function openEnrollModal(sequenceId) {
     const err = $('en-err'); err.style.display = 'none';
     try {
       let targets = [];
-      if (listId) targets = applySmartList(state.smartLists.find((l) => l.id === listId), state.contacts, { calls });
+      if (listId) targets = applySmartList(state.smartLists.find((l) => l.id === listId), state.contacts, { calls, appointments });
       else if (contactId) targets = state.contacts.filter((c) => c.id === contactId);
       if (!targets.length) throw new Error('Pick a list or a contact.');
       if (targets.length > 1 && !confirm(`Enroll ${targets.length} contacts in "${seq.name}"?`)) { btn.disabled = false; return; }

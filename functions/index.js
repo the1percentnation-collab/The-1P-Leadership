@@ -2435,6 +2435,15 @@ async function collectRecipients(db, companyId, filter) {
     return recipients;
   }
 
+  // A narrowing mode with nothing picked means nobody, not everybody. The
+  // branches below fall through to "all contacts" when their list is empty,
+  // so "By tag" with no tag ticked used to mail the whole CRM.
+  const f = filter || {};
+  const nothingPicked = (mode === 'stages' && !(Array.isArray(f.stages) && f.stages.length))
+    || (mode === 'tags' && !(Array.isArray(f.tags) && f.tags.length))
+    || (mode === 'owner' && !f.ownerUid);
+  if (nothingPicked) return recipients;
+
   // Contact-based modes.
   const colRef = db.collection('companies').doc(companyId).collection('contacts');
   let rows = [];
