@@ -149,36 +149,81 @@ function renderCapstones() {
           <span style="font-size:11px;color:var(--gray-mid);"> · ${escapeHtml(c.uid)}</span><br>
           <a href="${escapeHtml(safeUrl(c.sessionUrl))}" target="_blank" rel="noopener" style="font-size:13px;">Open the recording ↗</a>
           ${c.notes ? `<div style="font-size:12px;color:var(--gray-light);margin-top:4px;">${escapeHtml(c.notes)}</div>` : ''}
+          <div style="font-size:12px;margin-top:6px;color:${c.clientConsent === true ? 'var(--gray-light)' : 'var(--red,#E60306)'};">
+            ${c.clientConsent === true
+              ? '✓ The coach confirmed written client consent for this recording.'
+              : 'No client-consent confirmation on this submission. Check consent before you score it.'}
+          </div>
         </div>
         <div style="font-size:11px;color:var(--gray-mid);">${escapeHtml(c.submittedAt || '')}</div>
       </div>
       <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;margin-bottom:10px;">
         ${RUBRIC.map((r) => `
           <label style="font-size:12px;color:var(--gray-light);">${escapeHtml(r.label)} (0-5)
-            <input type="number" min="0" max="5" value="3" data-cap="${i}" data-crit="${r.key}"
+            <input type="number" min="0" max="5" step="1" placeholder="Score" data-cap="${i}" data-crit="${r.key}"
               style="display:block;width:100%;margin-top:4px;">
           </label>`).join('')}
       </div>
       <label style="font-size:12px;color:var(--gray-light);display:block;margin-bottom:10px;">Feedback to the member
         <textarea data-cap-feedback="${i}" rows="2" style="display:block;width:100%;margin-top:4px;"></textarea>
       </label>
-      <button class="btn btn-primary" data-cap-approve="${i}" style="font-size:12px;">Approve</button>
+      <div data-cap-verdict="${i}" role="status" style="font-size:12px;color:var(--gray-light);margin-bottom:10px;"></div>
+      <button class="btn btn-primary" data-cap-approve="${i}" style="font-size:12px;" disabled>Approve</button>
       <button class="btn btn-ghost" data-cap-revise="${i}" style="font-size:12px;">Return for another take</button>
     </div>`).join('');
 
+  body.querySelectorAll('[data-cap]').forEach((inp) =>
+    inp.addEventListener('input', () => showVerdict(Number(inp.dataset.cap))));
+  _queue.capstones.forEach((c, i) => showVerdict(i));
   body.querySelectorAll('[data-cap-approve]').forEach((b) =>
     b.addEventListener('click', () => decideCapstone(Number(b.dataset.capApprove), 'approved')));
   body.querySelectorAll('[data-cap-revise]').forEach((b) =>
     b.addEventListener('click', () => decideCapstone(Number(b.dataset.capRevise), 'revise')));
 }
 
+// The scores typed so far for submission `i`; blank boxes are left out.
+function readScores(i) {
+  const scores = {};
+  document.querySelectorAll(`[data-cap="${i}"]`).forEach((inp) => {
+    if (inp.value === '') return;
+    const v = Number(inp.value);
+    if (Number.isFinite(v)) scores[inp.dataset.crit] = Math.max(0, Math.min(5, v));
+  });
+  return scores;
+}
+
+// Mirrors capstoneVerdict in functions/cert-core.js, which is what actually
+// decides. This only tells the reviewer, as they score, where the numbers
+// stand, and keeps Approve off until they make a pass. The boxes used to
+// start at 3, so approving without touching them recorded 12 of 20.
+function showVerdict(i) {
+  const rule = (_queue && _queue.passRule) || { minEach: 3, minTotal: 14 };
+  const scores = readScores(i);
+  const missing = RUBRIC.filter((r) => !(r.key in scores));
+  const total = RUBRIC.reduce((n, r) => n + (scores[r.key] || 0), 0);
+  const low = RUBRIC.filter((r) => r.key in scores && scores[r.key] < rule.minEach);
+  const passes = !missing.length && !low.length && total >= rule.minTotal;
+  const el = document.querySelector(`[data-cap-verdict="${i}"]`);
+  const btn = document.querySelector(`[data-cap-approve="${i}"]`);
+  if (btn) btn.disabled = !passes;
+  if (!el) return;
+  const bar = `A pass needs at least ${rule.minEach} on every criterion and ${rule.minTotal} or more in total.`;
+  if (missing.length) {
+    el.textContent = `${missing.length === RUBRIC.length ? 'Score all four criteria.' : `Still to score: ${missing.map((r) => r.label).join(', ')}.`} ${bar}`;
+  } else if (passes) {
+    el.textContent = `Total ${total} of 20. This meets the pass rule.`;
+  } else {
+    const why = low.length
+      ? `${low.map((r) => r.label).join(', ')} ${low.length === 1 ? 'is' : 'are'} below ${rule.minEach}.`
+      : `The total is below ${rule.minTotal}.`;
+    el.textContent = `Total ${total} of 20. ${why} This is a "return for another take". ${bar}`;
+  }
+}
+
 async function decideCapstone(i, decision) {
   const c = _queue.capstones[i];
   if (!c) return;
-  const scores = {};
-  document.querySelectorAll(`[data-cap="${i}"]`).forEach((inp) => {
-    scores[inp.dataset.crit] = Number(inp.value);
-  });
+  const scores = readScores(i);
   const fb = document.querySelector(`[data-cap-feedback="${i}"]`);
   const feedback = fb ? fb.value.trim() : '';
   if (decision === 'revise' && !feedback) {

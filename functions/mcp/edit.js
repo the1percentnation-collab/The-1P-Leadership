@@ -21,6 +21,7 @@
 
 const { z } = require('zod');
 const data = require('./data');
+const certCore = require('../cert-core');
 
 const AUDIT_COLLECTION = 'mcpAuditLog';
 const ACTOR = 'mcp-edit';
@@ -225,7 +226,9 @@ function registerEditTools(server, db, deps) {
     title: 'Review capstone',
     description: 'Approve a member\'s submitted recorded coaching session, or send it back for another take. '
       + 'Acts on their most recent submission awaiting review unless submissionId is given. Feedback is '
-      + 'shown to the member. Rubric scores (0 to 5) are optional.',
+      + 'shown to the member. Approving needs all four rubric scores (0 to 5) and they must meet the pass '
+      + 'rule: at least 3 on each and 14 or more in total, unless the program has changed those numbers. '
+      + 'Scores are optional when sending a session back.',
     inputSchema: {
       ...who,
       decision: z.enum(['approved', 'revise']).describe('approved, or revise to send it back'),
@@ -261,11 +264,27 @@ function registerEditTools(server, db, deps) {
     if (decision === 'revise' && !String(feedback || '').trim()) {
       throw new Refusal('Sending a capstone back needs feedback telling the member what to change.');
     }
-    const clean = {};
-    Object.entries(scores || {}).forEach(([k, v]) => { if (Number.isFinite(v)) clean[k] = v; });
+    const clean = certCore.cleanScores(scores);
+    // The same pass rule the admin page enforces. An approval is what the
+    // credential hangs on, so it cannot be recorded without scores that pass.
+    if (decision === 'approved') {
+      let cfg = {};
+      try {
+        const c = await db.collection('config').doc('certification').get();
+        cfg = c.exists ? c.data() : {};
+      } catch (e) { /* defaults */ }
+      const rule = certCore.passRule(cfg);
+      const verdict = certCore.capstoneVerdict(clean, rule);
+      if (!verdict.passes) {
+        throw new Refusal(`This session cannot be approved yet. ${verdict.reasons.join(' ')} `
+          + `A pass needs all four rubric scores, at least ${rule.minEach} on each and ${rule.minTotal} or more in total. `
+          + 'Send it back with decision "revise" and feedback instead.');
+      }
+    }
     await ref.set({
       status: decision,
       rubricScores: clean,
+      rubricTotal: certCore.capstoneVerdict(clean).total,
       feedback: String(feedback || '').trim() || null,
       reviewedBy: ACTOR,
       reviewedAt: FV.serverTimestamp()

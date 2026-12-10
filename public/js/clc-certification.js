@@ -205,6 +205,55 @@ function practiceFeedbackHtml(fb) {
     ${rows}`;
 }
 
+// The reviewed recorded sessions, newest first: the four rubric scores, the
+// total against the pass mark, and the reviewer's written feedback. A coach
+// sent back for another take used to see none of this.
+function capstoneResultsHtml(status) {
+  const list = (Array.isArray(status.capstones) ? status.capstones : [])
+    .filter((c) => c.status === 'approved' || c.status === 'revise')
+    .slice().reverse();
+  if (!list.length) return '';
+  const rule = status.passRule || { minEach: 3, minTotal: 14 };
+  const fmt = (s) => s ? new Date(s).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' }) : '';
+  const cards = list.map((c) => {
+    const passed = c.status === 'approved';
+    const scores = c.scores || {};
+    const rows = PRACTICE_CRITERIA.map(([key, label]) => {
+      const has = typeof scores[key] === 'number';
+      const low = has && scores[key] < rule.minEach;
+      return `
+        <div style="display:flex;justify-content:space-between;gap:12px;padding:6px 0;border-bottom:1px solid #1E1E1E;font-size:13px;">
+          <span style="color:#CCC;">${esc(label)}</span>
+          <span style="color:${low ? '#E60306' : '#EEE'};font-weight:600;">${has ? `${scores[key]} / 5` : 'Not scored'}</span>
+        </div>`;
+    }).join('');
+    return `
+      <div style="background:#111;border:1px solid ${passed ? '#1e6b2f' : '#2A2A2A'};border-radius:12px;padding:16px 18px;margin-bottom:10px;">
+        <div style="display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+          <span style="color:#EEE;font-size:13px;font-weight:600;">${passed ? 'Approved' : 'Sent back for another take'}</span>
+          <span style="font-size:11px;color:#888;">Reviewed ${esc(fmt(c.reviewedAt))}</span>
+        </div>
+        ${rows}
+        ${typeof c.total === 'number' ? `
+        <div style="display:flex;justify-content:space-between;gap:12px;padding:8px 0 0;font-size:13px;">
+          <span style="color:#AAA;">Total</span>
+          <span style="color:#fff;font-weight:600;">${c.total} / 20</span>
+        </div>` : ''}
+        ${c.feedback ? `
+        <div style="margin-top:12px;">
+          <div style="font-size:10px;letter-spacing:2px;color:#888;font-weight:600;margin-bottom:4px;">REVIEWER FEEDBACK</div>
+          <p style="color:#DDD;font-size:13px;line-height:1.55;margin:0;white-space:pre-wrap;">${esc(c.feedback)}</p>
+        </div>` : ''}
+      </div>`;
+  }).join('');
+  return `
+    <div style="margin-bottom:22px;">
+      <div style="font-size:10px;letter-spacing:2px;color:#E60306;font-weight:600;margin-bottom:8px;">YOUR RECORDED SESSION REVIEWS</div>
+      <p style="color:#AAA;font-size:12px;margin:0 0 12px;">A pass needs at least ${rule.minEach} on every criterion and ${rule.minTotal} or more out of 20. There is no limit on resubmissions.</p>
+      ${cards}
+    </div>`;
+}
+
 function practiceSectionHtml(status) {
   const list = Array.isArray(status.practice) ? status.practice : [];
   const fmt = (s) => s ? new Date(s).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) : '';
@@ -256,6 +305,11 @@ function checkRow(done, label, detail) {
     </div>`;
 }
 
+function licenseDate(status) {
+  const iso = status && status.certification && status.certification.licenseExpiresAt;
+  return iso ? new Date(iso).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : '';
+}
+
 async function renderCertTab(root, course) {
   const slot = root.querySelector('#clc-cert-tab');
   if (!slot) return;
@@ -276,9 +330,23 @@ async function renderCertTab(root, course) {
   const examDetail = status.examPassed
     ? 'Passed.'
     : `${status.attemptsUsed} of ${status.attemptsAllowed} attempts used. Passing score is 80 percent.`;
+  const caps = Array.isArray(status.capstones) ? status.capstones : [];
+  const lastReviewed = caps.filter((c) => c.status === 'approved' || c.status === 'revise').slice(-1)[0] || null;
+  const sentBack = !status.capstoneApproved && !status.capstoneSubmitted && lastReviewed && lastReviewed.status === 'revise';
   const capstoneDetail = status.capstoneApproved
     ? 'Reviewed and approved.'
-    : (status.capstoneSubmitted ? 'Submitted. Awaiting review.' : 'Submit a recording link below.');
+    : status.capstoneSubmitted ? 'Submitted. Awaiting review.'
+      : sentBack ? 'Sent back for another take. Your scores and feedback are below. Submit a new recording when you are ready.'
+        : 'Submit a recording link below.';
+  // Older server builds do not report module progress; treat that as unknown
+  // rather than as nothing done.
+  const knowsModules = typeof status.modulesTotal === 'number';
+  const modulesDone = knowsModules ? status.modulesComplete === true : true;
+  const modulesTitle = knowsModules && status.modulesTotal
+    ? `Complete all ${status.modulesTotal} modules` : 'Complete every module';
+  const modulesDetail = !knowsModules ? 'Tracked as you mark modules complete in the course.'
+    : status.modulesComplete ? 'Every module is complete.'
+      : `${status.modulesDone} of ${status.modulesTotal} complete. The written exam opens when you finish the course.`;
   const hoursDetail = `${status.approvedHours} of ${status.requiredHours} hours approved` +
     (status.pendingHours ? ` (${status.pendingHours}h pending review)` : '') +
     '. Log sessions in the Hours Log tab.';
@@ -288,8 +356,9 @@ async function renderCertTab(root, course) {
       <div style="font-size:10px;letter-spacing:2px;color:#4caf6d;font-weight:600;margin-bottom:6px;">CERTIFIED</div>
       <p style="color:#CFE9D6;font-size:13px;margin:0 0 10px;">
         You are a 1P Certified Life Coach. Certificate ${esc(status.certification.certNumber)}.
-        Your A.L.I.G.N. Practitioner License is valid through
-        ${esc(status.certification.licenseExpiresAt ? new Date(status.certification.licenseExpiresAt).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' }) : '')}.
+        ${status.licenseStanding === 'lapsed' || status.licenseStanding === 'grace'
+          ? `Your A.L.I.G.N. Practitioner License expired on ${esc(licenseDate(status))}. Renew it to keep your directory listing and your right to deliver the framework.`
+          : `Your A.L.I.G.N. Practitioner License is valid through ${esc(licenseDate(status))}.`}
       </p>
       <a href="/certificate?course=${CLC_SLUG}" style="color:#fff;background:#1e6b2f;border-radius:8px;padding:8px 14px;font-size:13px;text-decoration:none;">View your certificate →</a>
     </div>` : '';
@@ -301,25 +370,30 @@ async function renderCertTab(root, course) {
     </div>
     ${certifiedBanner}
     <div style="display:flex;flex-direction:column;gap:10px;margin-bottom:22px;">
-      ${checkRow(true, 'Complete all eight modules', 'Tracked as you mark modules complete in the course.')}
+      ${checkRow(modulesDone, modulesTitle, esc(modulesDetail))}
       ${checkRow(status.examPassed, 'Pass the written exam', esc(examDetail))}
       ${checkRow(status.capstoneApproved, 'Recorded coaching session reviewed against the rubric', esc(capstoneDetail))}
       ${checkRow(status.hoursMet, `Log ${status.requiredHours} approved practice coaching hours`, esc(hoursDetail))}
     </div>
     <div id="clc-exam-area" style="margin-bottom:22px;">
       ${status.examPassed ? '' : `
-      <button id="clc-exam-start" style="background:#E60306;color:#fff;border:none;border-radius:8px;padding:11px 18px;font-size:13px;cursor:pointer;">
+      <button id="clc-exam-start" ${modulesDone ? '' : 'disabled'} style="background:#E60306;color:#fff;border:none;border-radius:8px;padding:11px 18px;font-size:13px;cursor:${modulesDone ? 'pointer' : 'not-allowed'};opacity:${modulesDone ? '1' : '0.45'};">
         ${status.attemptsUsed > 0 ? 'Retake the written exam →' : 'Start the written exam →'}
       </button>
-      <span id="clc-exam-msg" style="font-size:12px;color:#888;margin-left:10px;"></span>`}
+      <span id="clc-exam-msg" style="font-size:12px;color:#888;margin-left:10px;">${modulesDone ? '' : 'Opens when every module is complete.'}</span>`}
     </div>
     ${practiceSectionHtml(status)}
+    ${capstoneResultsHtml(status)}
     ${status.capstoneApproved ? '' : `
     <form id="clc-capstone-form" style="background:#111;border:1px solid #222;border-radius:12px;padding:18px;">
       <div style="font-size:10px;letter-spacing:2px;color:#E60306;font-weight:600;margin-bottom:8px;">SUBMIT YOUR RECORDED SESSION</div>
       <p style="color:#AAA;font-size:12px;margin:0 0 12px;">Record one full coaching session (Zoom, Loom, or a shared drive), with your client's written permission, and paste the link here. It is scored against the published rubric in Module 8.</p>
       <input name="sessionUrl" type="url" required placeholder="https://..." style="display:block;width:100%;background:#0D0D0D;border:1px solid #2A2A2A;border-radius:8px;color:#fff;padding:9px 11px;font-size:13px;box-sizing:border-box;margin-bottom:10px;">
       <input name="notes" type="text" maxlength="300" placeholder="Anything your reviewer should know (optional)" style="display:block;width:100%;background:#0D0D0D;border:1px solid #2A2A2A;border-radius:8px;color:#fff;padding:9px 11px;font-size:13px;box-sizing:border-box;margin-bottom:12px;">
+      <label style="display:flex;gap:8px;align-items:flex-start;color:#CCC;font-size:12px;margin:0 0 12px;">
+        <input name="consent" type="checkbox" value="1" style="margin-top:2px;">
+        <span>My client gave written consent for this session to be recorded and shared with my reviewer.</span>
+      </label>
       <button type="submit" style="background:#E60306;color:#fff;border:none;border-radius:8px;padding:10px 18px;font-size:13px;cursor:pointer;">Submit for review</button>
       <span id="clc-capstone-msg" style="font-size:12px;color:#888;margin-left:10px;"></span>
     </form>`}
@@ -360,12 +434,16 @@ async function renderCertTab(root, course) {
       ev.preventDefault();
       const msg = slot.querySelector('#clc-capstone-msg');
       const fd = new FormData(capForm);
+      // The rubric returns a session unscored when consent is not on file,
+      // so it is asked for here, the same way the practice recordings do.
+      if (!fd.get('consent')) { msg.textContent = 'Confirm the client gave written consent first.'; return; }
       try {
         msg.textContent = 'Submitting…';
         await addDoc(collection(db, 'users', auth.currentUser.uid, 'capstone'), {
           courseSlug: CLC_SLUG,
           sessionUrl: String(fd.get('sessionUrl') || '').trim(),
           notes: String(fd.get('notes') || '').trim(),
+          clientConsent: true,
           status: 'submitted',
           submittedAt: serverTimestamp()
         });

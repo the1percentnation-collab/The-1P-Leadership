@@ -45,6 +45,7 @@ const handSales = require('./hand-sales-core.js');
 const messenger = require('./messenger.js');
 const audioCore = require('./audio-core.js');
 const shippingCore = require('./shipping-core.js');
+const certCore = require('./cert-core.js');
 const emailLayout = require('./email-layout-core.js');
 
 admin.initializeApp();
@@ -9692,6 +9693,8 @@ exports.stripeWebhook = onRequest(
             await certRef.set({
               licenseExpiresAt: admin.firestore.Timestamp.fromMillis(newExpiry),
               status: 'active',
+              licenseStatus: 'active',
+              licenseLapsedAt: admin.firestore.FieldValue.delete(),
               lastRenewedAt: admin.firestore.FieldValue.serverTimestamp()
             }, { merge: true });
             await db.collection('coachDirectory').doc(uid).set({
@@ -13078,6 +13081,7 @@ async function runTick(db, { dryRun = false } = {}) {
     step('communityDigest', sendCommunityDigests(db, { dryRun })),
     step('storeDigest', sendStoreDigest(db, { dryRun })),
     step('planReminders', dryRun ? { skipped: 'dryRun' } : sendPlanReminders(db)),
+    step('licenses', lapseExpiredLicenses(db, { dryRun })),
     // Approved campaigns whose send time has arrived.
     step('campaigns', sendDueCampaigns(db, { dryRun }))
   ]);
@@ -15707,8 +15711,32 @@ const CERT_CONFIG_DEFAULTS = {
   requiredHours: 25,          // minimum logged + approved practice coaching hours
   examQuestionCount: 25,
   renewalHours: 10,           // approved hours since last issuance/renewal
-  renewalCeCredits: 10        // approved CE credits since last issuance/renewal
+  renewalCeCredits: 10,       // approved CE credits since last issuance/renewal
+  // Recorded-session pass rule (docs/1p-clc-rubric.md).
+  ...certCore.PASS_RULE_DEFAULTS,
+  // Days after the license expiry date before the listing and the license
+  // are marked lapsed, so a renewal paid a few days late changes nothing.
+  licenseGraceDays: 14
 };
+
+// How far a member is through the course itself: every lesson of the course
+// (drafts included) against the lessons they have completed. Lesson progress
+// is written from the member's own browser, so this is a gate against
+// skipping ahead, not proof; the exam, the reviewed session and the approved
+// hours are the parts nobody can award themselves.
+async function certModuleCompletion(db, uid, slug) {
+  const [modsSnap, progSnap] = await Promise.all([
+    db.collection('courses').doc(slug).collection('modules').get(),
+    db.collection('users').doc(uid).collection('progress').get()
+  ]);
+  const modules = modsSnap.docs.map((d) => ({ id: d.id, published: d.data().published !== false }));
+  const prefix = `${slug}__m`;
+  const completed = new Set();
+  progSnap.docs.forEach((d) => {
+    if (d.id.startsWith(prefix) && d.data().completed === true) completed.add(d.id.slice(prefix.length));
+  });
+  return certCore.moduleCompletion(modules, completed);
+}
 
 async function loadCertConfig(db) {
   try {
@@ -15767,6 +15795,16 @@ exports.startExam = onCall(async (request) => {
   if (!open && finished.length >= cfg.maxExamAttempts) {
     throw new HttpsError('resource-exhausted',
       'You have used all exam attempts. Contact your program admin for a reset.');
+  }
+  // The exam covers the whole course, so it opens once the course is done.
+  // An attempt already under way is never locked out by this.
+  if (!open) {
+    const mods = await certModuleCompletion(db, uid, slug);
+    if (!mods.complete) {
+      throw new HttpsError('failed-precondition', mods.drafts
+        ? 'The exam opens once every module of the course has been released and completed.'
+        : `Finish the course first: you have completed ${mods.done} of ${mods.total} modules.`);
+    }
   }
 
   const bankSnap = await db.collection('examBank').doc(slug).collection('questions').get();
@@ -15919,17 +15957,29 @@ exports.reviewCapstone = onCall(async (request) => {
   if (!['approved', 'revise'].includes(decision)) {
     throw new HttpsError('invalid-argument', 'decision must be approved or revise.');
   }
-  const clean = {};
-  ['presence', 'questions', 'structure', 'nonAdvising'].forEach((k) => {
-    const v = Number(scores[k]);
-    if (Number.isFinite(v)) clean[k] = Math.max(0, Math.min(5, v));
-  });
+  const clean = certCore.cleanScores(scores);
+  const rule = certCore.passRule(await loadCertConfig(db));
+  const verdict = certCore.capstoneVerdict(clean, rule);
+  // An approval is what the credential hangs on. It used to be recorded with
+  // any scores at all, including the form's default of four 3s (12 of 20),
+  // which is below the published bar. It now needs all four scores and they
+  // have to meet the pass rule; anything less is a "revise".
+  if (decision === 'approved' && !verdict.passes) {
+    throw new HttpsError('failed-precondition',
+      `This session cannot be approved yet. ${verdict.reasons.join(' ')}`);
+  }
+  // A session sent back has to say why, or the coach has nothing to work on.
+  if (decision === 'revise' && !feedback) {
+    throw new HttpsError('invalid-argument',
+      'Write feedback before sending a session back, so the coach knows what to change.');
+  }
   const ref = db.collection('users').doc(uid).collection('capstone').doc(docId);
   const snap = await ref.get();
   if (!snap.exists) throw new HttpsError('not-found', 'Unknown capstone submission.');
   await ref.set({
     status: decision,
     rubricScores: clean,
+    rubricTotal: verdict.total,
     feedback: feedback || null,
     reviewedBy: request.auth.uid,
     reviewedAt: admin.firestore.FieldValue.serverTimestamp()
@@ -16022,7 +16072,13 @@ exports.listCertificationQueue = onCall(async (request) => {
     });
     return out;
   });
-  return { hours: clean(hours), capstones: clean(capstones), ceCredits: clean(ceCredits), practice: clean(practice) };
+  // The pass rule travels with the queue so the review form can show, as the
+  // reviewer scores, whether the numbers in front of them make a pass.
+  const passRule = certCore.passRule(await loadCertConfig(db));
+  return {
+    hours: clean(hours), capstones: clean(capstones), ceCredits: clean(ceCredits), practice: clean(practice),
+    passRule
+  };
 });
 
 // getCertificationStatus — one call that tells a member (or an admin asking
@@ -16079,8 +16135,41 @@ exports.getCertificationStatus = onCall(async (request) => {
   const examPassed = attemptsSnap.docs.some((d) => d.data().passed === true);
   const attemptsUsed = attemptsSnap.docs.filter((d) => d.data().status === 'finished').length;
 
+  // Every recorded-session submission with its outcome. The member used to
+  // get back only "approved" or "submitted", so a session sent for another
+  // take showed no scores and no feedback, and they had nothing to work from.
+  const rule = certCore.passRule(cfg);
+  const capstones = capsSnap.docs
+    .map((d) => {
+      const c = d.data();
+      const reviewed = c.status === 'approved' || c.status === 'revise';
+      const scores = reviewed ? certCore.cleanScores(c.rubricScores) : null;
+      return {
+        docId: d.id,
+        status: c.status || 'submitted',
+        submittedAt: iso(c.submittedAt),
+        reviewedAt: reviewed ? iso(c.reviewedAt) : null,
+        scores,
+        total: scores && Object.keys(scores).length ? certCore.capstoneVerdict(scores, rule).total : null,
+        feedback: reviewed ? (c.feedback || null) : null
+      };
+    })
+    .sort((a, b) => String(a.submittedAt || '').localeCompare(String(b.submittedAt || '')));
+
+  const mods = await certModuleCompletion(db, uid, slug);
+  const cert = certSnap.exists ? certSnap.data() : null;
+  const licenseExpiresMs = cert && cert.licenseExpiresAt && cert.licenseExpiresAt.toMillis
+    ? cert.licenseExpiresAt.toMillis() : null;
+
   return {
     slug,
+    modulesDone: mods.done,
+    modulesTotal: mods.total,
+    modulesComplete: mods.complete,
+    capstones,
+    passRule: rule,
+    criteria: certCore.CRITERIA.map((key) => ({ key, label: certCore.CRITERION_LABELS[key] })),
+    licenseStanding: cert ? certCore.licenseStanding(licenseExpiresMs, Date.now(), cfg.licenseGraceDays) : null,
     requiredHours: cfg.requiredHours,
     approvedHours: Math.round((approvedMinutes / 60) * 10) / 10,
     pendingHours: Math.round((pendingMinutes / 60) * 10) / 10,
@@ -16136,6 +16225,12 @@ exports.issueCertification = onCall(async (request) => {
   }
   if (!attemptsSnap.docs.some((d) => d.data().passed === true)) {
     throw new HttpsError('failed-precondition', 'The written exam has not been passed.');
+  }
+  const mods = await certModuleCompletion(db, uid, slug);
+  if (!mods.complete) {
+    throw new HttpsError('failed-precondition', mods.drafts
+      ? `${mods.drafts} module(s) of the course are still unpublished, so nobody has finished it yet.`
+      : `Only ${mods.done} of ${mods.total} course modules are complete.`);
   }
   const pastDue = purchasesSnap.docs.some((d) =>
     d.data().courseSlug === slug && d.data().status === 'past_due');
@@ -16201,8 +16296,48 @@ exports.issueCertification = onCall(async (request) => {
   return { ok: true, certNumber: certNumberFor(uid, slug) };
 });
 
+// lapseExpiredLicenses — the annual license is what the renewal fee buys, and
+// nothing ever took it away: a coach who never renewed kept the directory
+// listing forever. Run from the automation tick. For each active
+// certification whose license expired more than the grace period ago, it
+// marks the LICENSE lapsed and hides the directory listing.
+//
+// The certification itself is untouched: `status` stays 'active' and the
+// certificate still prints, because the credential is earned once and the
+// license is the yearly usage right (docs/1p-certified-life-coach-spec.md).
+// Paying the renewal sets licenseStatus back to 'active' and re-lists them.
+async function lapseExpiredLicenses(db, { dryRun = false } = {}) {
+  const cfg = await loadCertConfig(db);
+  const now = Date.now();
+  const snap = await db.collection('certifications').where('status', '==', 'active').get();
+  const lapsed = [];
+  for (const d of snap.docs) {
+    const c = d.data();
+    if (c.licenseStatus === 'lapsed') continue;
+    const exp = c.licenseExpiresAt && c.licenseExpiresAt.toMillis ? c.licenseExpiresAt.toMillis() : null;
+    if (certCore.licenseStanding(exp, now, cfg.licenseGraceDays) !== 'lapsed') continue;
+    lapsed.push(d.id);
+    if (dryRun) continue;
+    await d.ref.set({
+      licenseStatus: 'lapsed',
+      licenseLapsedAt: admin.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+    if (c.uid) {
+      const dir = db.collection('coachDirectory').doc(String(c.uid));
+      const dirSnap = await dir.get();
+      if (dirSnap.exists) await dir.set({ active: false }, { merge: true });
+    }
+  }
+  if (lapsed.length) {
+    console.log(dryRun ? '[licenses] would lapse' : '[licenses] lapsed', JSON.stringify(lapsed));
+  }
+  const out = { lapsed: lapsed.length };
+  if (dryRun) { out.dryRun = true; out.wouldLapse = lapsed; }
+  return out;
+}
+
 // Coach revenue-share tiers, by license level.
-const COACH_PRODUCT_RATES = { 'practitioner': 50, 'practice-build': 70 };
+const COACH_PRODUCT_RATES ={ 'practitioner': 50, 'practice-build': 70 };
 
 async function ensureCoachAffiliate(db, uid, coachLevel) {
   const existing = await db.collection('affiliates').where('uid', '==', uid).limit(1).get();

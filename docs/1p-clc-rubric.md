@@ -65,6 +65,13 @@ new session with no limit on resubmissions.
 Open for Anthony: whether 14 is the right total, and whether a single 2 on
 Non-Advising specifically should be an automatic revise regardless of total.
 
+**This rule is now enforced.** An approval is refused unless all four criteria
+are scored and the scores meet it, on the admin review page and through the
+edit connector alike (`functions/cert-core.js`). Until the numbers above are
+confirmed the proposal is what runs. To change them without a deploy, set
+`capstoneMinEach` and `capstoneMinTotal` on the `config/certification`
+document. A floor of 3 already makes a single 2 on any criterion a revise.
+
 ---
 
 ## The four criteria
