@@ -1,0 +1,63 @@
+name: Undo course completion
+# Removes one member's completion record for one course when it was recorded
+# by mistake (scripts/undo-course-completion.js). Manual only.
+#
+# Deletes the completion record and the pending review nudge, and moves a beta
+# tester back from "completed" to "active". Progress, notes and exam attempts
+# are untouched. Refuses when the member really has finished every lesson.
+on:
+  workflow_dispatch:
+    inputs:
+      uid:
+        description: 'Member uid (from the 1P Portal connector, find_member)'
+        required: true
+      slug:
+        description: 'Course slug (1p-clc = 1P Certified Life Coach)'
+        required: true
+        default: '1p-clc'
+      dry_run:
+        description: 'Report only, change nothing'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: undo-course-completion
+  cancel-in-progress: false
+
+jobs:
+  undo:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Write service account key
+        id: sa
+        env:
+          SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THE_1P_LEADERSHIP }}
+        run: |
+          echo "$SA_JSON" > "$RUNNER_TEMP/sa.json"
+          echo "path=$RUNNER_TEMP/sa.json" >> "$GITHUB_OUTPUT"
+
+      - name: Install script dependencies
+        working-directory: scripts
+        run: npm ci
+
+      - name: Undo
+        working-directory: scripts
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.sa.outputs.path }}
+          MEMBER_UID: ${{ github.event.inputs.uid }}
+          SLUG: ${{ github.event.inputs.slug }}
+          DRY_RUN: ${{ github.event.inputs.dry_run }}
+        run: |
+          args=(--uid "$MEMBER_UID" --slug "$SLUG")
+          [ "$DRY_RUN" = "true" ] && args+=(--dry-run)
+          node undo-course-completion.js "${args[@]}"

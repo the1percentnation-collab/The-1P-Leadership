@@ -7871,8 +7871,11 @@ const REVIEW_NUDGE_DAYS = 3;
 async function courseModuleTotal(db, slug, course) {
   const codeCount = CODE_COURSE_MODULE_COUNTS[slug];
   if (codeCount && (!course || course.contentSource !== 'firestore')) return codeCount;
+  // Draft lessons count. A member only ever sees published lessons, so a
+  // course released one lesson at a time would otherwise read as finished the
+  // moment someone completed the lessons that happen to be out so far.
   const snap = await db.collection('courses').doc(slug).collection('modules').get();
-  return snap.docs.filter((d) => d.data().published !== false).length;
+  return snap.size;
 }
 
 function reviewPageUrl(slug) {
@@ -19562,3 +19565,18 @@ async function handleInvoiceCheckout(db, session) {
     } catch (e) { console.warn('[handSales] paid notice failed:', e && e.message); }
   }
 }
+
+// ── 1P Portal MCP connector + owner digest ─────────────────────────────────
+// Read-only MCP server for the claude.ai connector, the weekly owner digest
+// and the (off by default) progress alerts. All of it lives in functions/mcp/;
+// this line is the only touch point with this file.
+Object.assign(exports, require('./mcp')({
+  admin, sendEmail, emailConfigured, timingSafeEqualStr, sendgridKey,
+  notifyEmail: NOTIFY_EMAIL, fromEmail: FROM_EMAIL,
+  // The portal's own write paths, so the connector's edit tools change data
+  // the same way the admin screens do.
+  editHelpers: {
+    applyGrant, findUserByEmail, markBetaGranted, markBetaActivated,
+    recordBetaApplication, advanceBetaStatus
+  }
+}));

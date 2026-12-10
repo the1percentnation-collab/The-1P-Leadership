@@ -1,8 +1,9 @@
 // /assessments/<slug> — runs one free assessment.
 //
-// The funnel: take it with no account → see the headline result → create a
-// free portal account to unlock the full report → the result is saved to the
-// portal and the CRM (submitAssessment). Answers live in localStorage until
+// The funnel: take it with no account → give a name and email to see any
+// result at all → claimAssessment creates a free portal account, saves the
+// result to the portal and the CRM, and emails them their result. A
+// signed-in member skips the gate (submitAssessment). Answers live in localStorage until
 // then, so a visitor who goes off to log in comes back to their result rather
 // than a blank quiz.
 import { getAssessment } from './assessments-data.js';
@@ -93,6 +94,7 @@ function renderIntro() {
     <ul class="intro-list">${points.map((p) => `<li><span>${p}</span></li>`).join('')}</ul>
     <button class="btn btn-red btn-block" type="button" id="start">${resume ? 'Pick up where you left off' : 'Start the assessment'}</button>
     ${resume ? '<div style="text-align:center;margin-top:10px;"><button class="text-btn" type="button" id="restart">Start over</button></div>' : ''}
+    <p class="fine" style="text-align:center;">At the end, enter your name and email to see your results. We email you a copy too.</p>
     ${def.disclaimer ? `<p class="disclaimer">${esc(def.disclaimer)}</p>` : ''}`;
   $('start').addEventListener('click', () => {
     if (!resume) { state = { answers: {}, profile: {}, index: 0, finished: false }; save(); }
@@ -308,35 +310,42 @@ function driversBlock(a) {
   </ul></div>`;
 }
 
+// The gate: once the last question is answered, nothing of the result
+// shows until they give a name and email. The score, the breakdown and the
+// plan all open together after claimAssessment, which saves the lead to the
+// CRM and emails them their result. The preview behind the form is
+// placeholder only, so no real number is in the page before they unlock.
 function renderTeaser() {
-  const r = scoreAssessment(def, state.answers);
-  const rep = buildReport(def, r, state.answers);
   const next = `/assessments/${slug}?unlock=1`;
+  const isProfile = def.mode === 'profile';
+  const placeholder = def.dimensions.map((d) => `<div class="acard">
+      <div class="acard-top"><span class="acard-name">${esc(d.label)}</span></div>
+      <div class="acard-score"><b>--</b><small>/100</small></div>
+      <div class="bar"><i style="width:50%"></i></div>
+    </div>`).join('');
+  track('assessment_gate_view', { assessment: slug });
   $('s-result').innerHTML = `
-    ${resultHead(r, rep)}
-    <section class="panel">
-      <div class="step plain">Your scores by area</div>
-      ${legend()}
-      ${areaCards(rep)}
-    </section>
+    <div class="res-top">
+      <div class="eyebrow">Your results are ready</div>
+      <h1 class="display res-label">${isProfile ? 'Your type is in.' : 'Your score is in.'}</h1>
+      <p class="res-line">Enter your name and email below to see it, along with your full breakdown and your 30-day plan.</p>
+    </div>
     <div class="locked">
       <div class="preview" aria-hidden="true">
-        <div class="panel spot"><h3>${readingOf(def) === 'lower-better' ? 'Your strongest pattern' : (def.mode === 'profile' ? 'Your type in depth' : 'Your focus area')}: ${esc(rep.focus ? rep.focus.label : '')}</h3>
-          <p>What your score means, the exact statements that pulled it down, and why it matters.</p>
-          <ol class="actions"><li>Your first action</li><li>Your second action</li><li>Your third action</li></ol></div>
+        ${isProfile ? '' : '<div class="ring" style="--p:50"><div><b>--</b><small>OUT OF 100</small></div></div>'}
+        <section class="panel"><div class="cards">${placeholder}</div></section>
         <div class="panel"><h3>Your 30-day plan</h3><p>Week 1. Week 2. Week 3. Week 4.</p></div>
       </div>
       <div class="unlock">
-        <div class="eyebrow">Your full report is ready</div>
-        <h2 class="display">Save your plan free.</h2>
-        <p class="sub">Enter your name and email. Your full report opens right here, and you can turn it into a plan with a weekly check-in, saved to a free portal account.</p>
+        <div class="eyebrow">Free, and yours to keep</div>
+        <h2 class="display">See your results.</h2>
+        <p class="sub">Your results open right here the moment you submit, and we email you a copy.</p>
         <ul>
-          <li>What each of your ${def.dimensions.length} scores means for you, and the exact answers behind it</li>
-          <li>${def.mode === 'profile' ? 'Your type in depth: its strengths, its blind spot and your runner-up' : 'Your strongest area, and the one to focus on first'}</li>
+          <li>${isProfile ? 'Your type, and what it means for you' : 'Your score out of 100, and what it means for you'}</li>
+          <li>Your breakdown across all ${def.dimensions.length} areas, with the exact answers behind each one</li>
+          <li>${isProfile ? 'Your type in depth: its strengths, its blind spot and your runner-up' : 'Your strongest area, and the one to focus on first'}</li>
           <li>A week-by-week 30-day plan with specific actions</li>
-          <li>Pick the goals that matter, check off tasks, and get a weekly check-in</li>
-          <li>A retake at day 30 that shows how far each area has moved</li>
-          <li>Every other free assessment, with your results saved in one place</li>
+          <li>A free portal account that saves this result, so you can retake it at day 30 and see what moved</li>
         </ul>
         <form class="form" id="unlock-form" novalidate>
           <label for="u-name">First and last name</label>
@@ -344,9 +353,9 @@ function renderTeaser() {
           <label for="u-email">Email</label>
           <input id="u-email" type="email" autocomplete="email" required>
           <div class="form-msg" id="u-msg" role="status" aria-live="polite"></div>
-          <button class="btn btn-red btn-block" type="submit" id="u-go">Unlock my report and plan</button>
+          <button class="btn btn-red btn-block" type="submit" id="u-go">Show my results</button>
         </form>
-        <p class="fine">No password needed now. We will create your free One Percent portal account, save this report to your profile, and email you a link to set your password. Already a member? <a href="/login?next=${encodeURIComponent(next)}">Log in instead</a>. By continuing you agree to our <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.</p>
+        <p class="fine">No password needed now. We will create your free One Percent portal account, save these results to it, and email you your results with a link to set your password. Already a member? <a href="/login?next=${encodeURIComponent(next)}">Log in instead</a>. By continuing you agree to our <a href="/terms">terms</a> and <a href="/privacy">privacy policy</a>.</p>
         ${def.cta && def.cta.early ? `<p class="fine">Rather talk it through first? <a href="${esc(def.cta.href)}">${esc(def.cta.label)}</a>.</p>` : ''}
       </div>
     </div>`;
@@ -377,11 +386,11 @@ function renderTeaser() {
       return;
     }
     $('u-go').disabled = true;
-    $('u-go').textContent = 'Opening your report…';
+    $('u-go').textContent = 'Opening your results…';
     const out = await claim(name, email);
     if (out.error === 'invalid') {
       msg(out.message);
-      const b = $('u-go'); if (b) { b.disabled = false; b.textContent = 'Unlock my full report'; }
+      const b = $('u-go'); if (b) { b.disabled = false; b.textContent = 'Show my results'; }
       return;
     }
     track('sign_up', { method: 'assessment_email', assessment: slug, fb: 'CompleteRegistration' });

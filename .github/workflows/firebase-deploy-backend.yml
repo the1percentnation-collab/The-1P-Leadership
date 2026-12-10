@@ -103,6 +103,9 @@ jobs:
           META_APP_SECRET: ${{ secrets.META_APP_SECRET }}
           META_VERIFY_TOKEN: ${{ secrets.META_VERIFY_TOKEN }}
           META_HUMAN_AGENT: ${{ secrets.META_HUMAN_AGENT }}
+          # 'true' emails the owner on every finished module and capstone
+          # (functions/mcp). Unset means off.
+          NOTIFY_ON_PROGRESS: ${{ secrets.NOTIFY_ON_PROGRESS }}
         run: |
           : > .env
           set_count=0
@@ -115,7 +118,8 @@ jobs:
                       GOOGLE_OAUTH_CLIENT_SECRET GOOGLE_OAUTH_REDIRECT_URI \
                       CRM_TICK_SECRET EMAIL_PROVIDER SENDGRID_WEBHOOK_KEY \
                       INBOUND_EMAIL_DOMAIN INBOUND_EMAIL_TOKEN FUNCTIONS_BASE_URL \
-                      META_PAGE_ACCESS_TOKEN META_APP_SECRET META_VERIFY_TOKEN META_HUMAN_AGENT; do
+                      META_PAGE_ACCESS_TOKEN META_APP_SECRET META_VERIFY_TOKEN META_HUMAN_AGENT \
+                      NOTIFY_ON_PROGRESS; do
             value="${!name}"
             if [ -n "$value" ]; then
               printf '%s=%s\n' "$name" "$value" >> .env
