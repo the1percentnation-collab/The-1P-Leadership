@@ -29,7 +29,7 @@ export async function libraryAccess({ fresh = false } = {}) {
   const data = snap.exists() ? snap.data() : {};
   const ids = Array.isArray(data.ownedBookIds) ? data.ownedBookIds.map(String) : [];
   // Admins see every book so they can proof an upload before it is sold.
-  const admin = data.role === 'admin' || data.role === 'owner';
+  const admin = data.role === 'staff' || data.role === 'owner';
   _ownedCache = { ids, admin };
   return _ownedCache;
 }

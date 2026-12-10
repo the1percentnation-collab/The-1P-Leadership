@@ -47,6 +47,8 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   await setDoc(doc(db, 'users/emp2'), { email: 'emp2@x.com', role: 'user', companyId: 'co2' });
   // An admin added straight to adminUids, with no companyId on their user doc.
   await setDoc(doc(db, 'users/adm'), { email: 'adm@x.com', role: 'admin', companyId: null });
+  // Platform staff (the owner's own team). Not an admin of any company.
+  await setDoc(doc(db, 'users/stf'), { email: 'stf@x.com', role: 'staff', companyId: null });
   await setDoc(doc(db, 'companies/co1'), { name: 'Co One', adminUids: ['adm'], seatCount: 10, seatsUsed: 1 });
   await setDoc(doc(db, 'companies/co2'), { name: 'Co Two', adminUids: ['other'], seatCount: 10, seatsUsed: 1 });
   await setDoc(doc(db, 'companies/co1/invites/ABC123'), { code: 'ABC123', status: 'pending', email: 'x@y.com' });
@@ -79,6 +81,7 @@ const solo = env.authenticatedContext('solo').firestore();
 const emp = env.authenticatedContext('emp').firestore();
 const emp2 = env.authenticatedContext('emp2').firestore();
 const adm = env.authenticatedContext('adm').firestore();
+const stf = env.authenticatedContext('stf').firestore();
 const owner = env.authenticatedContext('own', { role: 'owner' }).firestore();
 const anon = env.unauthenticatedContext().firestore();
 
@@ -243,8 +246,8 @@ await t('member CANNOT create an announcement',
 await t('member CANNOT edit an announcement',
   () => assertFails(updateDoc(doc(emp, 'announcements/a1'), { title: 'Hijacked' })));
 
-await t('admin CAN create an announcement',
-  () => assertSucceeds(addDoc(collection(adm, 'announcements'), { title: 'From admin', active: true })));
+await t('staff CAN create an announcement',
+  () => assertSucceeds(addDoc(collection(stf, 'announcements'), { title: 'From admin', active: true })));
 
 await t('owner CAN edit an announcement',
   () => assertSucceeds(updateDoc(doc(owner, 'announcements/a1'), { title: 'Launch week (updated)' })));
@@ -569,27 +572,27 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   await setDoc(doc(db, 'stock/book-i-cant/moves/m1'), { delta: 12, reason: 'adjust' });
   await setDoc(doc(db, 'counters/handSalesInvoice'), { next: 1002 });
 });
-await t('admin CAN move a Stripe order through fulfillment',
-  () => assertSucceeds(updateDoc(doc(adm, 'orders/stripe1'), { status: 'shipped', updatedAt: serverTimestamp() })));
-await t('admin CANNOT rewrite the amount on a Stripe order',
-  () => assertFails(updateDoc(doc(adm, 'orders/stripe1'), { amountTotal: 0 })));
-await t('admin CAN read a hand-sale order',
-  () => assertSucceeds(getDoc(doc(adm, 'orders/hand1'))));
-await t('admin CANNOT change a hand sale from the client (callable only)',
-  () => assertFails(updateDoc(doc(adm, 'orders/hand1'), { status: 'shipped', updatedAt: serverTimestamp() })));
-await t('admin CANNOT create an order from the client',
-  () => assertFails(setDoc(doc(adm, 'orders/fake'), { kind: 'manual', amountTotal: 1, status: 'new' })));
+await t('staff CAN move a Stripe order through fulfillment',
+  () => assertSucceeds(updateDoc(doc(stf, 'orders/stripe1'), { status: 'shipped', updatedAt: serverTimestamp() })));
+await t('staff CANNOT rewrite the amount on a Stripe order',
+  () => assertFails(updateDoc(doc(stf, 'orders/stripe1'), { amountTotal: 0 })));
+await t('staff CAN read a hand-sale order',
+  () => assertSucceeds(getDoc(doc(stf, 'orders/hand1'))));
+await t('staff CANNOT change a hand sale from the client (callable only)',
+  () => assertFails(updateDoc(doc(stf, 'orders/hand1'), { status: 'shipped', updatedAt: serverTimestamp() })));
+await t('staff CANNOT create an order from the client',
+  () => assertFails(setDoc(doc(stf, 'orders/fake'), { kind: 'manual', amountTotal: 1, status: 'new' })));
 await t('nobody signed out CAN read a hand-sale order (the invoice goes through getInvoice)',
   () => assertFails(getDoc(doc(anon, 'orders/hand1'))));
 await t('a member CANNOT read a hand-sale order',
   () => assertFails(getDoc(doc(solo, 'orders/hand1'))));
-await t('admin CAN read the shelf count and its history',
+await t('staff CAN read the shelf count and its history',
   () => Promise.all([
-    assertSucceeds(getDoc(doc(adm, 'stock/book-i-cant'))),
-    assertSucceeds(getDocs(collection(adm, 'stock/book-i-cant/moves')))
+    assertSucceeds(getDoc(doc(stf, 'stock/book-i-cant'))),
+    assertSucceeds(getDocs(collection(stf, 'stock/book-i-cant/moves')))
   ]));
-await t('admin CANNOT set the shelf count from the client',
-  () => assertFails(updateDoc(doc(adm, 'stock/book-i-cant'), { onHand: 99 })));
+await t('staff CANNOT set the shelf count from the client',
+  () => assertFails(updateDoc(doc(stf, 'stock/book-i-cant'), { onHand: 99 })));
 await t('owner CANNOT write a stock move from the client',
   () => assertFails(addDoc(collection(owner, 'stock/book-i-cant/moves'), { delta: 5 })));
 await t('a member CANNOT read the shelf count',
@@ -599,8 +602,8 @@ await t('nobody CAN read or reset the invoice counter',
     assertFails(getDoc(doc(owner, 'counters/handSalesInvoice'))),
     assertFails(setDoc(doc(owner, 'counters/handSalesInvoice'), { next: 1 }))
   ]));
-await t('admin CAN save hand-sale settings',
-  () => assertSucceeds(setDoc(doc(adm, 'config/handSales'), { cashapp: '$One' }, { merge: true })));
+await t('staff CAN save hand-sale settings',
+  () => assertSucceeds(setDoc(doc(stf, 'config/handSales'), { cashapp: '$One' }, { merge: true })));
 await t('anyone signed out CANNOT read hand-sale settings',
   () => assertFails(getDoc(doc(anon, 'config/handSales'))));
 
@@ -614,10 +617,10 @@ await t('anyone CAN read whether ARC sign-ups are open',
   () => assertSucceeds(getDoc(doc(anon, 'config/arc'))));
 await t('a member CANNOT open ARC sign-ups or raise the limit',
   () => assertFails(setDoc(doc(solo, 'config/arc'), { open: true, limit: 9999 }, { merge: true })));
-await t('admin CAN close ARC sign-ups',
-  () => assertSucceeds(setDoc(doc(adm, 'config/arc'), { open: false }, { merge: true })));
-await t('admin CAN read the ARC reader list',
-  () => assertSucceeds(getDocs(collection(adm, 'arcReaders'))));
+await t('staff CAN close ARC sign-ups',
+  () => assertSucceeds(setDoc(doc(stf, 'config/arc'), { open: false }, { merge: true })));
+await t('staff CAN read the ARC reader list',
+  () => assertSucceeds(getDocs(collection(stf, 'arcReaders'))));
 await t('an ARC reader CAN read their own record (their name marks the copy)',
   () => assertSucceeds(getDoc(doc(solo, 'arcReaders/solo'))));
 await t('an ARC reader CANNOT read another reader or the list',
@@ -631,10 +634,10 @@ await t('nobody CAN read or write ARC sign-up requests from the client',
     assertFails(setDoc(doc(anon, 'arcRequests/abc'), { email: 'x@x.com' })),
     assertFails(getDoc(doc(owner, 'arcRequests/abc')))
   ]));
-await t('admin CAN mark an ARC review as in',
-  () => assertSucceeds(updateDoc(doc(adm, 'arcReaders/solo'), { reviewedAt: serverTimestamp() })));
-await t('admin CANNOT change which book an ARC reader got',
-  () => assertFails(updateDoc(doc(adm, 'arcReaders/solo'), { bookId: 'other' })));
+await t('staff CAN mark an ARC review as in',
+  () => assertSucceeds(updateDoc(doc(stf, 'arcReaders/solo'), { reviewedAt: serverTimestamp() })));
+await t('staff CANNOT change which book an ARC reader got',
+  () => assertFails(updateDoc(doc(stf, 'arcReaders/solo'), { bookId: 'other' })));
 await t('nobody CAN add an ARC reader from the client (claimArcCopy only)',
   () => Promise.all([
     assertFails(setDoc(doc(solo, 'arcReaders/emp'), { uid: 'emp', bookId: 'i-cant' })),
@@ -765,6 +768,77 @@ await t('a member CANNOT write into someone else\'s workbook',
   () => assertFails(setDoc(doc(emp, 'users/solo/workbook/icant'), wb)));
 await t('a workbook doc CANNOT carry fields other than the answers',
   () => assertFails(setDoc(doc(solo, 'users/solo/workbook/icant'), { ...wb, role: 'admin' })));
+
+// ── A client company's admin is not platform staff ────────────────────────
+// users/{uid}.role == 'admin' is what every client company admin carries.
+// It used to open the whole platform; it must open only their own company.
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'courses/gated'), { slug: 'gated', title: 'Gated', status: 'live' });
+  await setDoc(doc(db, 'courses/gated/modules/1'), { title: 'Lesson 1', published: true });
+  await setDoc(doc(db, 'coupons/SAVE10'), { code: 'SAVE10', percentOff: 10 });
+  await setDoc(doc(db, 'examBank/1p-clc/questions/q1'), { prompt: 'Q', answer: 'A' });
+  await setDoc(doc(db, 'certifications/cert1'), { uid: 'solo', courseSlug: '1p-clc' });
+  await setDoc(doc(db, 'events/ev1'), { title: 'Webinar', startsAt: new Date() });
+  await setDoc(doc(db, 'events/ev1/registrations/r1'), { email: 'guest@x.com' });
+  await setDoc(doc(db, 'channels/secret'), { name: 'Secret', listed: false, visibility: 'private', memberUids: ['solo'] });
+  // A company admin who also belongs to the company they run.
+  await setDoc(doc(db, 'users/cadm'), { email: 'cadm@x.com', role: 'admin', companyId: 'co1' });
+  await setDoc(doc(db, 'companies/co1'), { adminUids: ['adm', 'cadm'] }, { merge: true });
+});
+const cadm = env.authenticatedContext('cadm').firestore();
+await t('company admin CANNOT read paid lesson content they did not buy',
+  () => assertFails(getDoc(doc(adm, 'courses/gated/modules/1'))));
+await t('company admin CANNOT edit a course or its lessons',
+  () => Promise.all([
+    assertFails(setDoc(doc(adm, 'courses/gated'), { title: 'Hijacked' }, { merge: true })),
+    assertFails(setDoc(doc(adm, 'courses/gated/modules/1'), { title: 'Hijacked' }, { merge: true }))
+  ]));
+await t('company admin CANNOT read or write coupons',
+  () => Promise.all([
+    assertFails(getDocs(collection(adm, 'coupons'))),
+    assertFails(setDoc(doc(adm, 'coupons/FREE100'), { code: 'FREE100', percentOff: 100 }))
+  ]));
+await t('company admin CANNOT read orders',
+  () => assertFails(getDoc(doc(adm, 'orders/stripe1'))));
+await t('company admin CANNOT read the exam bank or the certification register',
+  () => Promise.all([
+    assertFails(getDocs(collection(adm, 'examBank/1p-clc/questions'))),
+    assertFails(getDocs(collection(adm, 'certifications')))
+  ]));
+await t('company admin CANNOT create a platform announcement or change site settings',
+  () => Promise.all([
+    assertFails(addDoc(collection(adm, 'announcements'), { title: 'From a client', active: true })),
+    assertFails(setDoc(doc(adm, 'config/handSales'), { cashapp: '$Mine' }, { merge: true }))
+  ]));
+await t('company admin CANNOT edit public events or read who registered',
+  () => Promise.all([
+    assertFails(setDoc(doc(adm, 'events/ev1'), { title: 'Hijacked' }, { merge: true })),
+    assertFails(getDocs(collection(adm, 'events/ev1/registrations')))
+  ]));
+await t('company admin CANNOT open a private channel they are not a member of',
+  () => assertFails(getDoc(doc(adm, 'channels/secret'))));
+await t('company admin still CAN work inside their own company',
+  () => Promise.all([
+    assertSucceeds(getDoc(doc(adm, 'companies/co1/contacts/c1'))),
+    assertSucceeds(getDocs(query(collection(adm, 'companies'), where('adminUids', 'array-contains', 'adm'))))
+  ]));
+await t('company admin CAN post an announcement to their own company, not to everyone',
+  () => Promise.all([
+    assertSucceeds(setDoc(doc(cadm, 'posts/annCo1'), { authorUid: 'cadm', companyId: 'co1', text: 'Team news', category: 'announcements', authorRole: 'admin', likeCount: 0, commentCount: 0, pinned: false, createdAt: serverTimestamp() })),
+    assertFails(setDoc(doc(cadm, 'posts/annGlobal'), { authorUid: 'cadm', companyId: null, text: 'Not mine', category: 'announcements', likeCount: 0, commentCount: 0, pinned: false, createdAt: serverTimestamp() }))
+  ]));
+await t('staff CAN read lessons, coupons and the exam bank',
+  () => Promise.all([
+    assertSucceeds(getDoc(doc(stf, 'courses/gated/modules/1'))),
+    assertSucceeds(getDocs(collection(stf, 'coupons'))),
+    assertSucceeds(getDocs(collection(stf, 'examBank/1p-clc/questions')))
+  ]));
+await t('a member CANNOT make themselves staff',
+  () => Promise.all([
+    assertFails(updateDoc(doc(solo, 'users/solo'), { role: 'staff' })),
+    assertFails(updateDoc(doc(adm, 'users/adm'), { role: 'staff' }))
+  ]));
 
 await env.cleanup();
 

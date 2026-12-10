@@ -45,6 +45,13 @@ export const READ_SERIES = [
     short: 'Four long-form essays on what an unstructured day really costs you, and the one practice that pays it back.',
     meta: 'Four essays · about 9 minutes each',
     href: '/reads'
+  },
+  {
+    slug: 'money-notes',
+    title: 'Money Notes',
+    short: 'Short reads on how money actually works: how it grows, how it is taxed and how it is protected. Education only.',
+    meta: 'Six notes · about 3 minutes each',
+    href: '/reads/money-notes'
   }
 ];
 

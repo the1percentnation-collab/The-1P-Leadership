@@ -95,12 +95,12 @@ export const COURSES = [
     ],
     requirements: [
       'No prior coaching experience required. Come ready to practice, not just watch.',
-      'Four to five hours per week for sixteen weeks: live calls, module work, and real coaching practice.',
+      'Four to five hours per week for sixteen weeks: video lessons, module work, and real coaching practice.',
       'A willingness to coach real people during the program. Your 25 practice hours are part of certification.'
     ],
     includes: [
       'Eight modules mapped to the A.L.I.G.N. framework',
-      'Live weekly coaching call for twelve weeks',
+      'Recorded video lessons for every module',
       'Four-week practicum: exam, recorded session review, certification',
       'Coaching hour log with 25-hour certification requirement',
       'Written certification exam and published session rubric',
@@ -108,7 +108,7 @@ export const COURSES = [
       'First-year A.L.I.G.N. Practitioner License included'
     ],
     description: [
-      'Certified in 16 weeks. Four to five hours per week. Live weekly coaching, a certification exam, ' +
+      'Certified in 16 weeks. Four to five hours per week. Recorded video lessons, a certification exam, ' +
       'and a reviewed coaching session. You finish with a credential, a framework license, and a ' +
       'client-ready program to sell.',
       'This is a proprietary certification in the A.L.I.G.N. framework. You earn the credential once. ' +
@@ -489,6 +489,80 @@ export const COURSES = [
           { t: 'Brief 4: Quiet the Noise. Break the overthinking loop and move', d: 'Month 4' },
           { t: 'Brief 5: Running on Empty. Recover from burnout without burning your life down', d: 'Month 5' },
           { t: 'Brief 6: Say It Clearly. Have the conversation you have been avoiding', d: 'Month 6' }
+        ]
+      }
+    ]
+  },
+  {
+    // ─── Aligned Money (free financial education) ────────────────────────
+    // Six short lessons on how money grows, how it is taxed, how it is
+    // protected and the order to do things in. Content and the Firestore doc
+    // are written by scripts/seed-money.js from scripts/money-content, and the
+    // wording rules it is held to are in scripts/money-content/shared.js. The
+    // short reads that lead into it are the Money Notes series at
+    // /reads/money-notes.
+    slug: 'aligned-money',
+    title: 'Aligned Money',
+    short: 'Aligned Money',
+    subtitle: 'How money grows, how it is taxed, and how to protect it. The parts nobody taught you, in six short lessons.',
+    status: 'coming-soon',
+    eyebrow: 'Free · 6 Lessons',
+    category: 'Money & Financial Clarity',
+    price: 0,
+    priceLabel: 'Free',
+    priceNote: 'Free with a One Percent portal account. Education only: nothing is sold in this course.',
+    contentSource: 'firestore',
+    certificate: false,
+    commitment: false,
+    whatYoullLearn: [
+      'See where you actually stand with three numbers: your monthly gap, your net worth and your runway.',
+      'Use the Rule of 72 to understand what any interest rate means, for your savings and for your debt.',
+      'Tell apart the three ways money grows, fixed, variable and indexed, and the trade each one asks of you.',
+      'Sort your accounts into the three tax treatments and see whether your mix was a decision or a default.',
+      'Find the gaps in what protects your income, your family and the plan you are building.',
+      'Put it in order and leave with a one-page plan that names your next step.'
+    ],
+    requirements: [
+      'No background in finance. Every lesson starts from the beginning and uses plain language.',
+      'About ten minutes a lesson to read, plus the workbook exercise.',
+      'A willingness to look at your own numbers honestly. Your workbook answers are private and saved.'
+    ],
+    includes: [
+      'Six short lessons you can finish in a week',
+      'A saved workbook with an exercise for every lesson',
+      'Key takeaways for each lesson',
+      'A one-page plan you build in the last lesson',
+      'Read on desktop and mobile'
+    ],
+    description: [
+      'You earn. You pay your bills. From the outside it looks handled. And still you could not say for certain ' +
+      'whether you are on track, or on track for what. That is not a discipline problem. Nobody ever showed you the map.',
+      'Aligned Money is six short lessons on how money actually works: how to see where you stand, how money grows, ' +
+      'how it is taxed, how it is protected, and the order to do things in. Each lesson ends with a workbook ' +
+      'exercise that uses your own numbers, so you finish with a plan and not just notes.',
+      'This course is general financial education. It does not recommend products, promise returns or give tax, ' +
+      'legal or investment advice, and nothing is sold inside it.'
+    ],
+    curriculum: [
+      {
+        title: 'See it',
+        lessons: [
+          { t: 'Lesson 1: Draw the Map. Three numbers that show where your money stands', d: '6 min' }
+        ]
+      },
+      {
+        title: 'Understand it',
+        lessons: [
+          { t: 'Lesson 2: The Math That Runs Underneath. Compound growth and the Rule of 72', d: '6 min' },
+          { t: 'Lesson 3: Three Ways Money Grows. Fixed, variable and indexed', d: '6 min' },
+          { t: 'Lesson 4: What You Keep. The three tax treatments', d: '6 min' }
+        ]
+      },
+      {
+        title: 'Protect it and put it in order',
+        lessons: [
+          { t: 'Lesson 5: Protect the Engine. What can undo a plan, and what stands in the way', d: '6 min' },
+          { t: 'Lesson 6: The Order Matters. Your one-page plan', d: '6 min' }
         ]
       }
     ]

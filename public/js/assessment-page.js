@@ -8,9 +8,9 @@
 // than a blank quiz.
 import { getAssessment } from './assessments-data.js';
 import {
-  SCALE, PROFILE_QUESTIONS, LEVELS, scoreAssessment, headlineFor, buildReport, bandFor, suggestEmail,
+  SCALE, PROFILE_QUESTIONS, LEVELS, scoreAssessment, buildReport, bandFor, suggestEmail,
   readingOf, levelLabelFor, toneFor, howToRead,
-  isPriorityLead, cleanProfile, resultFromSaved
+  isPriorityLead, cleanProfile, resultFromSaved, resultLabel
 } from './assessment-core.js';
 import { onAuthReady, signOut } from './auth.js';
 import { db, functions, firebaseReady } from './firebase.js';
@@ -201,7 +201,7 @@ $('prof-go').addEventListener('click', () => {
   state.finished = true;
   save();
   const r = scoreAssessment(def, state.answers);
-  track('assessment_complete', { assessment: slug, score: r.overall, result: headlineFor(def, r) });
+  track('assessment_complete', { assessment: slug, score: r.overall, result: resultLabel(def, r) });
   showResult();
 });
 
@@ -396,7 +396,7 @@ function renderTeaser() {
     track('sign_up', { method: 'assessment_email', assessment: slug, fb: 'CompleteRegistration' });
     // They gave their details in good faith, so a server problem never
     // holds the report back. The save is retried on their next visit.
-    state.claimed = out.error ? { email, status: 'pending', name } : { email, name, status: out.status, emailed: !!out.emailed };
+    state.claimed = out.error ? { email, status: 'pending', name } : { email, name, status: out.status, emailed: !!out.emailed, saved: out.saved !== false };
     save();
     showClaimed.retried = true; // just tried twice; the next visit retries
     showClaimed();
@@ -427,6 +427,9 @@ async function claim(name, email) {
 // The status line under a report unlocked by name and email.
 function claimedNote(c) {
   if (c.status === 'pending') return 'Your report is below. We could not finish setting up your portal account just now, and will try again the next time you open this page.';
+  // An account that already holds a result for this assessment is never
+  // overwritten from a typed email. Logging in here saves this one.
+  if (c.status === 'existing' && c.saved === false) return `You already have a portal account with ${c.email}, with an earlier result for this assessment. Log in on this device to save this one to your profile.`;
   if (c.status === 'existing') return `You already have a portal account with ${c.email}. Log in to see this saved in your profile.`;
   return c.emailed
     ? `Your portal account is ready. Check ${c.email} for a link to set your password.`
@@ -439,7 +442,7 @@ function showClaimed() {
     showClaimed.retried = true;
     claim(state.claimed.name || '', state.claimed.email).then((out) => {
       if (out.error) return;
-      state.claimed = { email: state.claimed.email, status: out.status, emailed: !!out.emailed };
+      state.claimed = { email: state.claimed.email, name: state.claimed.name || '', status: out.status, emailed: !!out.emailed, saved: out.saved !== false };
       save();
       setSaved(claimedNote(state.claimed));
     });
@@ -459,7 +462,7 @@ function payloadFor(r) {
     slug,
     mode: def.mode,
     score: r.overall,
-    label: headlineFor(def, r),
+    label: resultLabel(def, r),
     oneLine: buildReport(def, r).oneLine,
     dims,
     highest: r.highest,
@@ -482,6 +485,11 @@ async function unlock(user) {
   trackPriorityLead();
   // Coming back to a result that is already saved (a refresh, or returning
   // from login) shows it without writing it, and its CRM activity, again.
+  // The same goes for a result claimed by name and email on this device and
+  // already saved to this very account: logging in must not record it twice.
+  const claimedHere = state.claimed && state.claimed.saved === true
+    && String(state.claimed.email || '').toLowerCase() === String(user.email || '').toLowerCase();
+  if (claimedHere && state.savedFor !== user.uid) { state.savedFor = user.uid; save(); }
   if (savedOnce || state.savedFor === user.uid) {
     setSaved('Saved to your member portal');
     return;

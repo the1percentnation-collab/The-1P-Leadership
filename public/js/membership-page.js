@@ -6,6 +6,7 @@
 // shows is a preview, never the authority. config/membership is publicly
 // readable for the course list and spots left.
 
+import { isEmptyCourse } from './catalog-core.js';
 import { db, functions, firebaseReady } from './firebase.js';
 import { onAuthReady } from './auth.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -55,7 +56,7 @@ function renderPrice() {
 
 function renderCourses() {
   const slugs = includedSlugs(config);
-  const courses = getCourses().filter((c) => slugs.includes(c.slug) && c.kind !== 'bundle');
+  const courses = getCourses().filter((c) => slugs.includes(c.slug) && c.kind !== 'bundle' && !isEmptyCourse(c));
   const live = courses.filter((c) => c.status === 'live');
   const soon = courses.filter((c) => c.status === 'coming-soon');
   const names = [...live, ...soon].map((c) => `${esc(c.title)}${c.status === 'coming-soon' ? ' <em style="color:#E4C65B;font-style:normal">(coming soon)</em>' : ''}`);

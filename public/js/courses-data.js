@@ -31,6 +31,10 @@ export async function loadCourses({ force = false } = {}) {
   if (firebaseReady) {
     try {
       const snap = await getDocs(collection(db, 'courses'));
+      // A registry course with no database record has no lessons anywhere:
+      // flag it so listings can treat it as empty (catalog-core isEmptyCourse).
+      const stored = new Set(snap.docs.map((d) => d.id));
+      bySlug.forEach((c, slug) => { if (!stored.has(slug)) bySlug.set(slug, { ...c, _noDoc: true }); });
       snap.docs.forEach((d) => {
         const data = d.data() || {};
         const seed = bySlug.get(d.id);

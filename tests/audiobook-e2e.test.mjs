@@ -150,7 +150,7 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   });
   await setDoc(doc(db, `users/${buyerUid}`), { email: 'buyer@e2e.test', displayName: 'Jordan Buyer', role: 'user', onboardingComplete: true, ownedBookIds: [] });
   await setDoc(doc(db, `users/${strangerUid}`), { email: 'stranger@e2e.test', role: 'user', onboardingComplete: true, ownedBookIds: [] });
-  await setDoc(doc(db, `users/${adminUid}`), { email: 'admin@e2e.test', role: 'admin', onboardingComplete: true });
+  await setDoc(doc(db, `users/${adminUid}`), { email: 'admin@e2e.test', role: 'staff', onboardingComplete: true });
   const st = ctx.storage(`gs://${BUCKET}`);
   await uploadBytes(ref(st, `books/${BOOK}/audio-01.mp3`), ch1Bytes, { contentType: 'audio/mpeg' });
   await uploadBytes(ref(st, `books/${BOOK}/audio-02.mp3`), ch2Bytes, { contentType: 'audio/mpeg' });

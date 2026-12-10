@@ -14,7 +14,7 @@
     "test:notify": "node announcement-fanout.test.cjs && node thread-alerts.test.cjs && node community-digest.test.cjs",
     "test:hub": "node hub-nextup.test.mjs && node hub-welcome.test.mjs && node toolkit.test.mjs",
     "test:launch": "node launch-date.test.mjs",
-    "test:points": "node points-history.test.mjs && node workbook-sync.test.mjs && node paging.test.mjs && node streak.test.cjs && node member-profile.test.cjs",
+    "test:points": "node points-history.test.mjs && node workbook-sync.test.mjs && node paging.test.mjs && node leader-capstone.test.mjs && node lesson-extras.test.mjs && node streak.test.cjs && node member-profile.test.cjs",
     "test:catalog": "node catalog.test.mjs",
     "test:books": "node hand-sales.test.mjs && node messenger.test.cjs && node books-fulfillment.test.cjs && node shipping.test.cjs && node audiobook.test.cjs && node audiobook-split.test.cjs && node purchase-email.test.cjs && node preview-epub.test.cjs && node hosting-redirects.test.cjs && node share-preview.test.cjs && node arc.test.cjs",
     "e2e:purchase": "bash run-e2e.sh purchase",
@@ -39,9 +39,10 @@
     "test:assessments": "node assessments.test.mjs && node assessment-prompt.test.mjs",
     "test:tools": "node focus-tax.test.mjs && node scorecard.test.mjs && node careers.test.mjs && node agreement.test.mjs && node membership.test.mjs && node drive-sync.test.mjs && node financial-services.test.cjs",
     "e2e:drive-sync": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-1p \"node tests/drive-sync-e2e.test.mjs\"",
-    "test:reads": "node reads.test.cjs",
+    "test:reads": "node reads.test.cjs && node money-course.test.cjs && node money-sequence.test.cjs",
     "test:plan": "node plan.test.mjs",
-    "e2e:plan": "bash run-e2e.sh plan"
+    "e2e:plan": "bash run-e2e.sh plan",
+    "e2e:assessments": "bash run-e2e.sh assessments"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.0",

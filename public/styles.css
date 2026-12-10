@@ -13690,3 +13690,63 @@ label.np-row { cursor: pointer; }
 .sms-earlier { margin: 0 0 12px; align-self: stretch; }
 .crm-list-more { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--border); color: var(--gray-mid); font-size: 13px; }
 .tl-more { text-align: center; padding: 16px 0 4px; }
+
+/* Leader Coach practicum: submission form and review result */
+.lc-form { background: #111; border: 1px solid #222; border-radius: 12px; padding: 18px; margin: 14px 0 0; }
+.lc-label { display: block; font-size: 12px; letter-spacing: .08em; text-transform: uppercase; color: #aaa; margin-bottom: 6px; }
+.lc-input { display: block; width: 100%; background: #0a0a0a; border: 1px solid #333; border-radius: 8px; color: #fff; padding: 11px 12px; font: inherit; font-size: 14px; }
+.lc-input:focus-visible { outline: 2px solid #E60306; outline-offset: 2px; }
+.lc-hint { font-size: 12px; color: #999; margin: 8px 0 12px; line-height: 1.5; }
+.lc-check { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: #ddd; margin: 4px 0 6px; line-height: 1.5; cursor: pointer; }
+.lc-check input { margin-top: 3px; flex: 0 0 auto; }
+.lc-msg { font-size: 13px; color: #f0b4b5; margin: 10px 0 0; min-height: 1.2em; }
+.lc-scores { list-style: none; margin: 14px 0 6px; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; }
+.lc-scores li { display: flex; justify-content: space-between; gap: 12px; background: #111; border: 1px solid #222; border-radius: 10px; padding: 10px 12px; font-size: 13px; color: #ccc; }
+.lc-scores b { color: #fff; white-space: nowrap; }
+.lc-total { font-size: 13px; color: #ccc; margin: 6px 0 12px; }
+.lc-total b { color: #fff; }
+.lc-feedback { background: #111; border-left: 3px solid #E60306; border-radius: 0 10px 10px 0; padding: 12px 14px; margin: 0 0 14px; }
+.lc-feedback-label { font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: #aaa; margin-bottom: 6px; }
+.lc-feedback p { margin: 0; font-size: 14px; color: #e6e6e6; line-height: 1.6; }
+
+/* Quiz and tracker lesson tabs (lesson-extras.js) */
+.cp-hold-note { background: rgba(230,3,6,.1); border: 1px solid rgba(230,3,6,.4); border-radius: 10px; color: #fff; font-size: 13px; padding: 12px 14px; margin-bottom: 16px; }
+.lx-empty { background: #111; border: 1px solid #1E1E1E; border-radius: 12px; padding: 24px; color: #888; font-size: 13px; text-align: center; }
+.lx-head h2 { font-family: 'Bebas Neue', sans-serif; font-size: 22px; color: #fff; margin: 0 0 6px; letter-spacing: .5px; }
+.lx-head p { color: #AAA; font-size: 13px; margin: 0 0 18px; line-height: 1.55; }
+.lx-q { border: 1px solid #222; background: #111; border-radius: 12px; padding: 16px 18px; margin: 0 0 14px; min-width: 0; }
+.lx-q legend { float: left; width: 100%; padding: 0; margin: 0 0 12px; color: #fff; font-size: 15px; line-height: 1.5; font-weight: 600; }
+.lx-q legend + * { clear: both; }
+.lx-qn { display: inline-block; color: #E60306; font-family: 'Bebas Neue', sans-serif; font-size: 20px; margin-right: 10px; }
+.lx-opt { display: flex; align-items: flex-start; gap: 10px; padding: 11px 12px; border: 1px solid #2A2A2A; border-radius: 8px; margin-top: 8px; color: #D0D0D0; font-size: 14px; line-height: 1.5; cursor: pointer; }
+.lx-opt:hover { border-color: #444; }
+.lx-opt input { margin-top: 3px; flex: 0 0 auto; accent-color: #E60306; }
+.lx-opt span { flex: 1; min-width: 0; }
+.lx-opt:has(input:focus-visible) { outline: 2px solid #E60306; outline-offset: 2px; }
+.lx-opt.is-right { border-color: #2e9b57; background: rgba(46,155,87,.12); color: #fff; }
+.lx-opt.is-wrong { border-color: #E60306; background: rgba(230,3,6,.1); color: #fff; }
+.lx-mark { flex: 0 0 auto; font-size: 14px; }
+.lx-explain { margin: 12px 0 0; padding: 10px 12px; border-left: 3px solid #444; background: #0D0D0D; color: #BBB; font-size: 13px; line-height: 1.55; border-radius: 0 8px 8px 0; }
+.lx-result { border-radius: 12px; padding: 16px 18px; margin: 0 0 16px; border: 1px solid #333; }
+.lx-result.is-pass { border-color: #2e9b57; background: rgba(46,155,87,.12); }
+.lx-result.is-fail { border-color: #E60306; background: rgba(230,3,6,.08); }
+.lx-result-score { font-family: 'Bebas Neue', sans-serif; font-size: 24px; color: #fff; letter-spacing: .5px; }
+.lx-result p { margin: 4px 0 0; color: #DDD; font-size: 13px; }
+.lx-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 6px; }
+.lx-msg { color: #f0b4b5; font-size: 13px; }
+.lx-progress { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 14px; color: #BBB; font-size: 12px; }
+.lx-progress-bar { flex: 1 1 160px; height: 6px; background: #222; border-radius: 999px; overflow: hidden; }
+.lx-progress-fill { height: 100%; background: #E60306; border-radius: 999px; transition: width .2s ease; }
+.lx-quiz, .lx-tracker { min-width: 0; max-width: 100%; }
+.lx-table-wrap { max-width: 100%; overflow-x: auto; border: 1px solid #222; border-radius: 12px; background: #111; }
+.lx-table { border-collapse: collapse; width: max-content; min-width: 100%; }
+.lx-table th, .lx-table td { padding: 8px 6px; text-align: center; border-bottom: 1px solid #1E1E1E; }
+.lx-table tbody tr:last-child th, .lx-table tbody tr:last-child td { border-bottom: 0; }
+.lx-table thead th { color: #888; font-size: 11px; font-weight: 600; }
+.lx-table tbody th, .lx-table .lx-corner { position: sticky; left: 0; background: #111; text-align: left; color: #E6E6E6; font-size: 13px; font-weight: 500; padding: 8px 14px; min-width: 150px; max-width: 220px; z-index: 1; }
+.lx-row-count { display: block; color: #777; font-size: 11px; margin-top: 2px; }
+.lx-tick { width: 34px; height: 34px; border-radius: 8px; border: 1px solid #333; background: #0D0D0D; color: #fff; font-size: 15px; line-height: 1; cursor: pointer; padding: 0; }
+.lx-tick:hover { border-color: #555; }
+.lx-tick:focus-visible { outline: 2px solid #E60306; outline-offset: 2px; }
+.lx-tick.is-on { background: #E60306; border-color: #E60306; }
+@media (prefers-reduced-motion: reduce) { .lx-progress-fill { transition: none; } }

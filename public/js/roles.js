@@ -44,7 +44,11 @@ function shape(user, role, companyId) {
     role,
     companyId: companyId || null,
     isOwner: role === 'owner',
-    isAdmin: role === 'admin' || role === 'owner'
+    // isAdmin: runs a company (their own team, seats and CRM).
+    // isStaff: works for the platform itself. Store, courses, certification
+    // and the other platform consoles gate on this, never on isAdmin.
+    isAdmin: role === 'admin' || role === 'owner' || role === 'staff',
+    isStaff: role === 'owner' || role === 'staff'
   };
 }
 

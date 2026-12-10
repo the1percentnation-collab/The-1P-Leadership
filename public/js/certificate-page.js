@@ -19,6 +19,8 @@ import { doc, getDoc, setDoc, serverTimestamp } from 'https://www.gstatic.com/fi
 import { getUserProfile, escapeHtml } from './community.js';
 import { loadEnrollments, isEnrolled } from './enrollments.js';
 import { loadCourseCompletion } from './course-progress.js';
+import { loadMyCapstones } from './leader-capstone.js';
+import { LEADER_SLUG, leaderCertificateGate } from './leader-capstone-core.js';
 import {
   certificateSheetHtml, certificateNumber, formatCertDate, CERT_SIGNER,
   certStylePickerHtml, normalizeCertStyle, DEFAULT_CERT_STYLE, CERT_STYLES
@@ -130,7 +132,7 @@ async function main() {
 
   let roleInfo = null;
   try { if (firebaseReady && currentUser()) roleInfo = await getRoleInfo(); } catch (e) {}
-  const isAdmin = !!(roleInfo && roleInfo.isAdmin);
+  const isAdmin = !!(roleInfo && roleInfo.isStaff);
 
   const slug = slugParam();
   const course = slug ? getCourseBySlug(slug, { includeInactive: isAdmin }) : null;
@@ -173,6 +175,37 @@ async function main() {
         panel(messageHtml({
           title: 'Certification not issued yet',
           body: 'The 1P Certified Life Coach credential is issued after you complete all modules, pass the written exam, have your recorded session approved, and log 25 approved practice hours. Track your progress on the Certification tab inside the course.',
+          actions: `<a class="btn btn-primary" href="/courses?course=${encodeURIComponent(course.slug)}">Open the course →</a>`
+        }));
+        return;
+      }
+    }
+
+    // The Leader Coach credential waits for an approved practicum. Module
+    // completion alone used to unlock it, so the "Anthony reviews" promise on
+    // the capstone was never enforced. A certificate issued before the review
+    // step existed is honoured.
+    if (course.slug === LEADER_SLUG && !isAdmin && firebaseReady) {
+      const uid = currentUser() ? currentUser().uid : '';
+      let alreadyIssued = false;
+      let docs = [];
+      try {
+        const prior = await getDoc(doc(db, 'users', uid, 'certificates', course.slug));
+        alreadyIssued = prior.exists() && !!(prior.data() || {}).issuedAt;
+      } catch (e) {}
+      if (!alreadyIssued) {
+        try { docs = await loadMyCapstones(); } catch (e) {}
+      }
+      const gate = leaderCertificateGate({ modulesComplete: isComplete, docs, alreadyIssued });
+      if (!gate.earned && gate.reason !== 'modules') {
+        const copy = {
+          submitted: ['Practicum under review', 'Your coaching session is with Anthony. Reviews take up to 5 business days, and your certificate unlocks as soon as it is approved.'],
+          revise: ['Practicum sent back', 'Your last session did not meet the standard yet. Open the capstone module to read your scores and feedback, then submit a new session.'],
+          none: ['Practicum not submitted yet', 'The Leader Coach credential is issued after Anthony approves your coaching practicum. Submit your recording and reflection in the capstone module.']
+        }[gate.reason] || ['Certificate not earned yet', 'Submit your coaching practicum in the capstone module.'];
+        panel(messageHtml({
+          title: copy[0],
+          body: copy[1],
           actions: `<a class="btn btn-primary" href="/courses?course=${encodeURIComponent(course.slug)}">Open the course →</a>`
         }));
         return;
