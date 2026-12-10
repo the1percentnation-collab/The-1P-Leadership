@@ -7,7 +7,7 @@ const { execFileSync } = require('node:child_process');
 
 const root = path.join(__dirname, '..');
 const md = require(path.join(root, 'scripts/lib/markdown.js'));
-const { loadSeries } = require(path.join(root, 'scripts/lib/essays.js'));
+const { loadAll, SERIES_LIST } = require(path.join(root, 'scripts/lib/essays.js'));
 
 let passed = 0;
 function ok(name, run) {
@@ -36,28 +36,38 @@ ok('a preview ends on whole blocks, never on a heading or the source note', () =
   assert.deepStrictEqual(blocks.map((b) => b.kind), ['paragraph']);
 });
 
-const { essays } = loadSeries();
+// Both series: The Focus Tax (long form) and Money Notes (short reads).
+const all = loadAll();
+const essays = all.flatMap((x) => x.essays);
 
-ok('every essay loads with a unique slug and issue number', () => {
+ok('every essay loads, slugs are unique across series, issues unique within one', () => {
   assert.ok(essays.length >= 1);
   assert.strictEqual(new Set(essays.map((e) => e.slug)).size, essays.length);
-  assert.strictEqual(new Set(essays.map((e) => e.issue)).size, essays.length);
+  for (const { series, essays: list } of all) {
+    assert.ok(list.length >= 1, `${series.slug} has no essays`);
+    assert.strictEqual(new Set(list.map((e) => e.issue)).size, list.length, `${series.slug} repeats an issue number`);
+  }
 });
 
-ok('every essay is long form, and its public preview is a small part of it', () => {
-  for (const e of essays) {
-    assert.ok(e.words >= 1200, `${e.slug} is ${e.words} words; the series is long-form`);
-    const previewWords = e.previewHtml.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
-    assert.ok(previewWords < e.words * 0.25, `${e.slug} previews ${previewWords} of ${e.words} words`);
-    assert.ok(!/ft-source/.test(e.previewHtml), `${e.slug} preview includes the source note`);
+ok('every essay is the length its series promises, and its public preview is a small part of it', () => {
+  assert.strictEqual(SERIES_LIST[0].minWords, 1200, 'The Focus Tax is long form');
+  for (const { series, essays: list } of all) {
+    for (const e of list) {
+      assert.ok(e.words >= series.minWords, `${e.slug} is ${e.words} words; ${series.title} needs ${series.minWords}`);
+      if (series.maxWords) assert.ok(e.words <= series.maxWords, `${e.slug} is ${e.words} words; ${series.title} is short reads`);
+      const previewWords = e.previewHtml.replace(/<[^>]+>/g, ' ').split(/\s+/).filter(Boolean).length;
+      assert.ok(previewWords < e.words * series.previewShare, `${e.slug} previews ${previewWords} of ${e.words} words`);
+      assert.ok(!/ft-source/.test(e.previewHtml), `${e.slug} preview includes the source note`);
+    }
   }
 });
 
 ok('no essay uses an em or en dash (brand voice)', () => {
-  const dir = path.join(root, 'scripts/focus-tax-content');
-  for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.md'))) {
-    const text = fs.readFileSync(path.join(dir, f), 'utf8');
-    assert.ok(!/[–—]/.test(text), `${f} contains an em or en dash`);
+  for (const { contentDir: dir } of SERIES_LIST) {
+    for (const f of fs.readdirSync(dir).filter((f) => f.endsWith('.md'))) {
+      const text = fs.readFileSync(path.join(dir, f), 'utf8');
+      assert.ok(!/[–—]/.test(text), `${f} contains an em or en dash`);
+    }
   }
 });
 
@@ -65,8 +75,9 @@ ok('no unconverted markdown reaches the page', () => {
   for (const e of essays) assert.ok(!/\*\*|^#{1,3} |\]\(/m.test(e.html), `${e.slug} has raw markdown`);
 });
 
-ok('a Brief pointer sits before the source note', () => {
-  for (const e of essays.filter((x) => x.brief)) {
+ok('a pointer to the longer form sits before the source note', () => {
+  for (const e of essays.filter((x) => x.brief || x.lesson)) {
+    assert.ok(e.html.includes('ft-next'), `${e.slug} has no pointer`);
     assert.ok(e.html.indexOf('ft-next') < e.html.indexOf('ft-source'), `${e.slug} pointer is after the source note`);
   }
 });
@@ -82,6 +93,48 @@ ok('the public pages carry the opening only, never the full text', () => {
     const lastFull = e.html.match(/<p>[^<]{40,}<\/p>(?![\s\S]*<p>[^<]{40,}<\/p>)/);
     if (lastFull) assert.ok(!page.includes(lastFull[0]), `${e.slug} page includes the end of the essay`);
   }
+});
+
+// ── Money Notes: financial education, held to the financial services wording ──
+const money = all.find((x) => x.series.slug === 'money-notes');
+const moneyCourse = require(path.join(root, 'scripts/seed-money.js'));
+
+ok('every series can be unlocked: claimRead knows each one by name', () => {
+  const fn = fs.readFileSync(path.join(root, 'functions/index.js'), 'utf8');
+  const map = fn.match(/const READ_SERIES = \{([^}]*)\}/)[1];
+  for (const s of SERIES_LIST) assert.ok(map.includes(`'${s.slug}': '${s.title}'`), `${s.slug} is missing from READ_SERIES`);
+});
+
+ok('every money note closes with the education disclaimer, and its public page carries it too', () => {
+  for (const e of money.essays) {
+    assert.ok(e.html.trim().endsWith(`<p class="ft-source">${md.escapeHtml(money.series.disclaimer)}</p>`), `${e.slug} does not end with the disclaimer`);
+    const page = fs.readFileSync(path.join(root, 'public/reads', `${e.slug}.html`), 'utf8');
+    assert.ok(page.includes('It is not tax, legal, investment or insurance advice'), `${e.slug} page has no disclaimer`);
+  }
+});
+
+ok('money notes never use a restricted title, promise a return, or name another company', () => {
+  const banned = [/financial\s+advis[eo]r/i, /wealth\s+manager/i, /financial\s+planner/i, /guaranteed\s+returns?/i, /risk[- ]free/i, /wealthwave/i, /how\s*money\s*works/i, /world financial/i, /transamerica/i];
+  for (const f of fs.readdirSync(money.series.contentDir).filter((f) => f.endsWith('.md'))) {
+    const text = fs.readFileSync(path.join(money.series.contentDir, f), 'utf8');
+    for (const re of banned) assert.ok(!re.test(text), `${f} matches ${re}`);
+  }
+});
+
+ok('every money note points at a lesson that exists in Aligned Money', () => {
+  const ids = new Set(moneyCourse.loadLessons().map((l) => l.id));
+  for (const e of money.essays) {
+    assert.ok(ids.has(e.lesson), `${e.slug} points at lesson ${e.lesson}`);
+    assert.ok(e.html.includes(`/courses.html?course=${moneyCourse.SLUG}`), `${e.slug} does not link the course`);
+  }
+});
+
+ok('the Money Notes archive is its own page and lists every note', () => {
+  const page = fs.readFileSync(path.join(root, 'public/reads/money-notes.html'), 'utf8');
+  assert.ok(page.includes('<link rel="canonical" href="https://the1pnation.com/reads/money-notes">'));
+  for (const e of money.essays) assert.ok(page.includes(`href="/reads/${e.slug}"`), `${e.slug} is not listed`);
+  const focus = fs.readFileSync(path.join(root, 'public/reads.html'), 'utf8');
+  for (const e of money.essays) assert.ok(!focus.includes(`/reads/${e.slug}`), `${e.slug} leaked into The Focus Tax archive`);
 });
 
 console.log(`\n${passed} checks passed.`);
