@@ -13082,7 +13082,11 @@ async function runTick(db, { dryRun = false } = {}) {
     return { error: (e && e.message) || String(e) };
   });
 
-  const [sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, campaigns] = await Promise.all([
+  // The names here, the step() calls below and the `steps` object after them
+  // are one list written three times. They are matched by position, so a step
+  // added to the calls alone shifts every later result onto the wrong name
+  // and drops the last one. tests/tick-steps.test.cjs fails when they differ.
+  const [sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, campaigns] = await Promise.all([
     step('sequences', processDueEnrollments(db, { dryRun })),
     // These only ever renew or send; there is nothing to preview, so a dry
     // run skips them rather than pretending to measure something.
@@ -13101,7 +13105,7 @@ async function runTick(db, { dryRun = false } = {}) {
     step('campaigns', sendDueCampaigns(db, { dryRun }))
   ]);
 
-  const steps = { sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, campaigns };
+  const steps = { sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, campaigns };
   const failedSteps = Object.keys(steps).filter((k) => steps[k] && steps[k].error);
   const summary = { ok: failedSteps.length === 0, dryRun, ms: Date.now() - startedAt, ...steps };
   if (failedSteps.length) summary.failedSteps = failedSteps;
