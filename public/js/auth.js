@@ -28,8 +28,11 @@ const OWNER_EMAIL = 'the1percentnation@gmail.com';
 // here, before any page code reads it. The same account signing back in keeps
 // its cache, so nothing a member wrote on this device is lost.
 const LAST_UID_KEY = '1p_last_uid';
-const ACCOUNT_KEYS = ['1p_clc_state', 'icant-course-v1'];
-const ACCOUNT_PREFIXES = ['1p_note_', '1p_course_progress_', '1p_wb_'];
+// Reading and listening positions belong here too: a new buyer on a browser
+// someone else had used was opened on that person's last chapter, with the
+// library showing the book 96% finished.
+const ACCOUNT_KEYS = ['1p_clc_state', 'icant-course-v1', '1p_listen_last'];
+const ACCOUNT_PREFIXES = ['1p_note_', '1p_course_progress_', '1p_wb_', '1p_book_pos_'];
 function forgetOtherAccountsLocalData(uid) {
   try {
     const last = localStorage.getItem(LAST_UID_KEY);

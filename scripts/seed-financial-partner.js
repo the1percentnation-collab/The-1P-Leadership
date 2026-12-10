@@ -1,13 +1,17 @@
 #!/usr/bin/env node
 // Seeds the financial services vertical:
-//   - the bookkeeping partner's CRM company (placeholder name — rename in
+//   - the bookkeeping partner's CRM company (Royal Balance Bookkeeping; the
+//     seeded record carries a placeholder name — rename it in
 //     /owner.html or here before going live, and add the partner's principal
 //     uids to adminUids so they see ONLY their own company's CRM)
 //   - config/leadRouting pointing 'financial-services' leads at that company
 //   - a non-sellable 'service' product doc for visibility in the store console
 //
-// Compliance note: insurance and securities licenses are IN PROGRESS, not
-// held. The financial-services page only captures leads; nothing transacts.
+// Compliance note: the insurance license is held and insurance is live as an
+// inquiry form. The securities license is still IN PROGRESS, so investment
+// planning stays a waitlist. The financial-services page only captures leads;
+// nothing transacts. Insurance leads go to the academy CRM unless
+// config/leadRouting has an 'insurance' entry pointing at another company.
 //
 // Run with Admin credentials:
 //   GOOGLE_APPLICATION_CREDENTIALS=... node scripts/seed-financial-partner.js
