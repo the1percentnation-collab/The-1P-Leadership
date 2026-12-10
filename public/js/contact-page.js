@@ -41,6 +41,7 @@ import { signatureBlockHtml, DEFAULT_SIGNATURE } from './email-layout-core.js';
 import { dialer, onDialerEvent } from './dialer-core.js';
 import { mountTemplatePicker } from './merge-fields.js';
 import { resolveCrmCompany } from './company-resolver.js';
+import { PAGE, mayHaveMore, nextCap } from './paging-core.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -780,10 +781,24 @@ function renderTimeline() {
       : `${rows.length} of ${all.length}`;
   }
 
+  const earlierBtn = state.tlMore
+    ? `<div class="tl-more"><button type="button" class="btn btn-secondary btn-sm" data-tl-earlier>Load earlier history</button></div>`
+    : '';
+  const wireEarlier = () => {
+    const b = host.querySelector('[data-tl-earlier]');
+    if (!b) return;
+    b.addEventListener('click', async () => {
+      b.disabled = true; b.textContent = 'Loading…';
+      state.tlCap = nextCap(state.tlCap || PAGE.timeline);
+      try { await refreshTimeline(); } catch (e) { b.disabled = false; b.textContent = 'Load earlier history'; }
+    });
+  };
+
   if (!rows.length) {
     host.innerHTML = `<div class="tl-empty">${all.length
       ? 'Nothing of that kind yet.'
-      : 'No history yet. Send a text, place a call, or leave a note to start the record.'}</div>`;
+      : 'No history yet. Send a text, place a call, or leave a note to start the record.'}</div>${earlierBtn}`;
+    wireEarlier();
     return;
   }
 
@@ -815,7 +830,8 @@ function renderTimeline() {
         </div>
       </div>`);
   });
-  host.innerHTML = html.join('');
+  host.innerHTML = html.join('') + earlierBtn;
+  wireEarlier();
 
   host.querySelectorAll('[data-em-expand]').forEach((b) => b.addEventListener('click', () => {
     state.openThreads.add(b.getAttribute('data-em-expand'));
@@ -1043,11 +1059,14 @@ async function refreshContact() {
 
 /** Everything the timeline reads, in one round trip. */
 async function refreshTimeline() {
+  // Only the newest slice of a long history is read; "Load earlier history"
+  // widens the window.
+  const cap = state.tlCap || PAGE.timeline;
   const [messages, calls, notes, activities, emails] = await Promise.all([
-    listMessages(state.companyId, state.contactId),
+    listMessages(state.companyId, state.contactId, { max: cap }),
     listCalls(state.companyId, { contactId: state.contactId, max: 100 }),
-    listNotes(state.companyId, state.contactId),
-    listActivities(state.companyId, state.contactId),
+    listNotes(state.companyId, state.contactId, { max: cap }),
+    listActivities(state.companyId, state.contactId, { max: cap }),
     listContactEmails(state.companyId, state.contactId)
   ]);
   state.messages = messages;
@@ -1055,6 +1074,7 @@ async function refreshTimeline() {
   state.notes = notes;
   state.activities = activities;
   state.emails = emails;
+  state.tlMore = mayHaveMore(messages, cap) || mayHaveMore(notes, cap) || mayHaveMore(activities, cap);
   renderTimeline();
 
   // Opening the card is reading the mail. Cleared server-side because the

@@ -1,6 +1,7 @@
 // CRM main page — Kanban + List views, filters, + New Contact modal.
 // Admin/owner only. Relies on crm.js for data + shape.
 
+import { PAGE, pageOf, moreLabel } from './paging-core.js';
 import { db, firebaseReady } from './firebase.js';
 import { onAuthReady } from './auth.js';
 import { getRoleInfo } from './roles.js';
@@ -56,6 +57,10 @@ const PANEL_HTML = `
 let contentEl = null;
 
 const state = {
+  // Render paging: every contact stays in memory for search and filters,
+  // but only this many are drawn until "Show more" is pressed.
+  listShown: PAGE.list,
+  colShown: {},
   role: null,
   companyId: null,
   uid: null,
@@ -495,7 +500,11 @@ function renderKanban() {
             <span class="crm-col-count">${byStage[s.id].length}</span>
           </div>
           <div class="crm-col-body" data-drop-stage="${s.id}">
-            ${byStage[s.id].map(contactCardHtml).join('') || '<div class="crm-col-empty">—</div>'}
+            ${(() => {
+              const pg = pageOf(byStage[s.id], state.colShown[s.id] || PAGE.column);
+              return (pg.rows.map(contactCardHtml).join('') || '<div class="crm-col-empty">—</div>')
+                + (pg.remaining ? `<button type="button" class="crm-col-more" data-col-more="${s.id}">${escapeHtml(moreLabel(pg.remaining, PAGE.column))}</button>` : '');
+            })()}
           </div>
         </div>
       `).join('')}
@@ -503,6 +512,11 @@ function renderKanban() {
   `;
 
   wireQuickActions(host);
+  host.querySelectorAll('[data-col-more]').forEach((b) => b.addEventListener('click', () => {
+    const id = b.getAttribute('data-col-more');
+    state.colShown[id] = (state.colShown[id] || PAGE.column) + PAGE.column;
+    renderKanban();
+  }));
 
   // Drag & drop — HTML5 native.
   host.querySelectorAll('.crm-card').forEach((el) => {
@@ -604,6 +618,8 @@ function renderList() {
   // The contact card's Prev / Next follows exactly this filtered, sorted list.
   rememberContactOrder(state.companyId, rows.map((c) => c.id));
 
+  const page = pageOf(rows, state.listShown);
+
   const hdr = (k, label) => {
     const active = state.sort.key === k;
     const arrow = active ? (state.sort.dir === 'asc' ? '↑' : '↓') : '';
@@ -627,7 +643,7 @@ function renderList() {
           </tr>
         </thead>
         <tbody>
-          ${rows.length ? rows.map((c) => {
+          ${rows.length ? page.rows.map((c) => {
             const meta = stageMeta(c.stage);
             const tags = (c.tags || []).slice(0, 3);
             return `
@@ -650,8 +666,17 @@ function renderList() {
           }).join('') : `<tr><td colspan="10" style="color:var(--gray-mid);">No contacts yet.</td></tr>`}
         </tbody>
       </table>
+      ${page.remaining ? `<div class="crm-list-more">
+        <span>Showing ${page.rows.length} of ${rows.length}</span>
+        <button type="button" class="btn btn-secondary btn-sm" data-list-more>${escapeHtml(moreLabel(page.remaining, PAGE.list))}</button>
+      </div>` : ''}
     </div>
   `;
+  const moreBtn = host.querySelector('[data-list-more]');
+  if (moreBtn) moreBtn.addEventListener('click', () => {
+    state.listShown += PAGE.list;
+    renderList();
+  });
   host.querySelectorAll('.crm-th[data-sort]').forEach((th) => {
     th.addEventListener('click', () => {
       const k = th.getAttribute('data-sort');

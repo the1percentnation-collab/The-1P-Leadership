@@ -23,8 +23,14 @@ import {
   listContacts, escapeHtml, fmtDateTime, fmtDate, toDate
 } from './crm.js';
 
+import { PAGE, mayHaveMore, nextCap } from './paging-core.js';
+
 const $ = (id) => document.getElementById(id);
-const state = { uid: null, companyId: null, convs: [], contacts: {}, activeId: null, messages: [], rows: [] };
+const state = {
+  uid: null, companyId: null, convs: [], contacts: {}, activeId: null, messages: [], rows: [],
+  // Only the newest slice is read; the buttons below widen it.
+  convCap: PAGE.inbox, msgCap: PAGE.thread
+};
 
 function ms(ts) {
   const d = toDate(ts);
@@ -99,7 +105,14 @@ function renderList() {
         ${r.unread ? `<span class="sms-unread">${r.unread}</span>` : ''}
       </div>
       <div class="sms-list-preview">${escapeHtml(r.preview.slice(0, 60))}</div>
-    </button>`).join('');
+    </button>`).join('') + (mayHaveMore(state.convs, state.convCap)
+      ? `<button type="button" class="sms-list-more" data-more-convs>Load older conversations</button>` : '');
+  const moreBtn = host.querySelector('[data-more-convs]');
+  if (moreBtn) moreBtn.addEventListener('click', async () => {
+    moreBtn.disabled = true; moreBtn.textContent = 'Loading…';
+    state.convCap = nextCap(state.convCap);
+    await refresh();
+  });
   host.querySelectorAll('[data-row]').forEach((b) => b.addEventListener('click', () => {
     const row = state.rows.find((r) => r.id === b.getAttribute('data-row'));
     if (!row) return;
@@ -113,12 +126,33 @@ function renderList() {
 }
 
 function bubblesHtml() {
-  return state.messages.length ? state.messages.map((m) => `
+  const earlier = mayHaveMore(state.messages, state.msgCap)
+    ? `<button type="button" class="sms-earlier" data-earlier-msgs>Load earlier messages</button>` : '';
+  return earlier + (state.messages.length ? state.messages.map((m) => `
         <div class="sms-bubble sms-${m.direction === 'out' ? 'out' : 'in'}">
           <div class="sms-bubble-body">${escapeHtml(m.body || '')}</div>
           <div class="sms-bubble-meta">${fmtDateTime(m.createdAt)}${m.status ? ' · ' + escapeHtml(m.status) : ''}</div>
-        </div>`).join('') : '<div class="crm-subpanel-empty">No messages yet.</div>';
+        </div>`).join('') : '<div class="crm-subpanel-empty">No messages yet.</div>');
 }
+
+// One listener for the "Load earlier messages" button, since the message
+// area is replaced on every redraw. The view stays on the message the reader
+// was looking at instead of jumping to the top.
+document.addEventListener('click', async (e) => {
+  const btn = e.target.closest && e.target.closest('[data-earlier-msgs]');
+  if (!btn) return;
+  const convId = state.activeId;
+  const box = $('sms-messages');
+  if (!convId || !box) return;
+  btn.disabled = true; btn.textContent = 'Loading…';
+  const fromBottom = box.scrollHeight - box.scrollTop;
+  state.msgCap = nextCap(state.msgCap);
+  const fresh = await listMessages(state.companyId, convId, { max: state.msgCap });
+  if (state.activeId !== convId) return;
+  state.messages = fresh;
+  box.innerHTML = bubblesHtml();
+  box.scrollTop = box.scrollHeight - fromBottom;
+});
 
 // Live inbox. One small listener watches the most recently active
 // conversation; when it changes (a text arrives, a reply goes out from
@@ -157,7 +191,7 @@ async function redrawActiveMessages() {
   const box = $('sms-messages');
   if (!convId || !box) return;
   const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  const fresh = await listMessages(state.companyId, convId);
+  const fresh = await listMessages(state.companyId, convId, { max: state.msgCap });
   if (state.activeId !== convId) return;                 // switched threads while loading
   state.messages = fresh;
   box.innerHTML = bubblesHtml();
@@ -172,7 +206,8 @@ async function openThread(convId) {
   const conv = state.convs.find((c) => c.id === convId);
   const host = $('sms-thread');
   host.innerHTML = `<div class="crm-subpanel-empty" style="margin:auto;">Loading…</div>`;
-  state.messages = await listMessages(state.companyId, convId);
+  state.msgCap = PAGE.thread;
+  state.messages = await listMessages(state.companyId, convId, { max: state.msgCap });
   if (conv && conv.unreadCount) { markConversationRead(state.companyId, convId); conv.unreadCount = 0; renderList(); }
 
   host.innerHTML = `
@@ -231,7 +266,7 @@ async function openThread(convId) {
 }
 
 async function refresh() {
-  state.convs = await listConversations(state.companyId);
+  state.convs = await listConversations(state.companyId, { max: state.convCap });
   renderList();
 }
 

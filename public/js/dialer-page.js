@@ -21,6 +21,7 @@ import {
 } from './crm.js';
 import { dialer, onDialerEvent } from './dialer-core.js';
 import { mountTemplatePicker } from './merge-fields.js';
+import { PAGE } from './paging-core.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -364,7 +365,7 @@ function renderSide() {
     try {
       await sendSms(state.companyId, c.id, text);
       input.value = '';
-      state.messages = await listMessages(state.companyId, c.id);
+      state.messages = await listMessages(state.companyId, c.id, { max: PAGE.side });
       renderSide();
     } catch (err) {
       $('dial-sms-err').textContent = err.message || String(err);
@@ -381,9 +382,9 @@ function renderSide() {
 
 async function loadPanels(contactId) {
   const [notes, calls, messages] = await Promise.all([
-    listNotes(state.companyId, contactId),
+    listNotes(state.companyId, contactId, { max: PAGE.side }),
     listCalls(state.companyId, { contactId, max: 10 }),
-    listMessages(state.companyId, contactId)
+    listMessages(state.companyId, contactId, { max: PAGE.side })
   ]);
   state.notes = notes;
   state.calls = calls;

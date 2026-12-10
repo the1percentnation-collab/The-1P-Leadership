@@ -13677,3 +13677,16 @@ label.np-row { cursor: pointer; }
   .np-device { flex-wrap: wrap; }
   .c-channel-follow span { display: none; }
 }
+
+/* Paging controls: CRM board, list, inbox, contact timeline */
+.crm-col-more, .sms-list-more, .sms-earlier {
+  display: block; width: 100%; margin-top: 8px; padding: 9px 10px;
+  background: transparent; border: 1px dashed var(--border); border-radius: 8px;
+  color: var(--gray-mid); font: inherit; font-size: 12px; cursor: pointer;
+}
+.crm-col-more:hover, .sms-list-more:hover, .sms-earlier:hover { color: var(--white); border-color: var(--gray-mid); }
+.crm-col-more:disabled, .sms-list-more:disabled, .sms-earlier:disabled { opacity: .6; cursor: default; }
+.sms-list-more { margin: 8px; width: calc(100% - 16px); }
+.sms-earlier { margin: 0 0 12px; align-self: stretch; }
+.crm-list-more { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--border); color: var(--gray-mid); font-size: 13px; }
+.tl-more { text-align: center; padding: 16px 0 4px; }
