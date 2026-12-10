@@ -668,6 +668,7 @@ function iconForActivity(type) {
     case 'import': return '⬆';
     case 'sequence_enrolled': return '⇶';
     case 'sequence_stopped': return '⏹';
+    case 'sequence_skipped': return '⚠';
     case 'dnc_added': return '⛔';
     case 'dnc_removed': return '✅';
     case 'sms_opt_out': return '⛔';
@@ -1306,7 +1307,7 @@ async function openSequenceModal() {
         <div class="crm-mini-row">
           <div class="crm-mini-main">
             <div class="crm-mini-title">${escapeHtml(e.sequenceName || e.sequenceId)}</div>
-            <div class="crm-mini-sub">Step ${(Number(e.currentStep) || 0) + 1} · next ${fmtDateTime(e.nextRunAt)}</div>
+            <div class="crm-mini-sub">Step ${(Number(e.currentStep) || 0) + 1} · next ${fmtDateTime(e.nextRunAt)}${Number(e.skippedCount) ? ` · ${Number(e.skippedCount)} not sent${e.lastSkipReason ? ': ' + escapeHtml(e.lastSkipReason) : ''}` : ''}</div>
           </div>
           <button class="crm-chip" data-seq-stop="${escapeHtml(e.id)}" data-seq-name="${escapeHtml(e.sequenceName || '')}">Stop</button>
         </div>`).join('')}` : ''}

@@ -11,7 +11,7 @@ import { resolveCrmCompany, mountCrmCompanySwitcher } from './company-resolver.j
 import {
   STAGES, CALL_DISPOSITIONS, SEQUENCE_TRIGGERS,
   listSequences, createSequence, updateSequence, deleteSequence,
-  listEnrollments, stopEnrollment, enrollContact, runAutomationNow,
+  listEnrollments, stopEnrollment, enrollContact, runAutomationNow, getAutomationClock,
   listTemplates, listContacts, listSmartLists, ensureDefaultSmartLists, applySmartList, listCalls, listAppointments,
   escapeHtml, fmtDateTime
 } from './crm.js';
@@ -39,7 +39,9 @@ function layoutHtml() {
     <div class="crm-section-sub" style="margin-top:0;">
       Follow-up cadences that run on their own. A reply, an inbound call, a booked appointment,
       an SMS opt-out or a do-not-call flag stops a contact's sequence immediately.
+      A step set to 0 hours goes out the moment someone is enrolled. Texts wait for your quiet hours to end.
     </div>
+    <div class="crm-section-sub" id="seq-clock" style="margin-top:6px;"></div>
     <div class="seq-wrap">
       <div>
         <div class="crm-toolbar" style="margin-bottom:12px;">
@@ -271,7 +273,7 @@ function renderEnrollments() {
         <div class="crm-mini-main">
           <div class="crm-mini-title"><a href="/contact?id=${encodeURIComponent(e.contactId)}" style="color:inherit;text-decoration:none;">${escapeHtml(e.contactName || e.contactId)}</a>
             <span class="crm-mini-sub">${escapeHtml(e.sequenceName || (seq && seq.name) || '')}</span></div>
-          <div class="crm-mini-sub">Step ${(Number(e.currentStep) || 0) + 1} of ${total} · next ${fmtDateTime(e.nextRunAt)}${e.lastOutcome ? ' · last: ' + escapeHtml(e.lastOutcome) : ''}</div>
+          <div class="crm-mini-sub">Step ${(Number(e.currentStep) || 0) + 1} of ${total} · next ${fmtDateTime(e.nextRunAt)}${e.lastOutcome ? ' · last: ' + escapeHtml(e.lastOutcome) : ''}${Number(e.skippedCount) ? ` · <strong>${Number(e.skippedCount)} not sent</strong>` : ''}</div>
         </div>
         <button class="crm-chip" data-stop="${escapeHtml(e.id)}" data-contact="${escapeHtml(e.contactId)}" data-seqname="${escapeHtml(e.sequenceName || '')}">Stop</button>
       </div>`;
@@ -355,6 +357,31 @@ async function reload() {
   ]);
   renderList();
   renderEnrollments();
+  renderClock();
+}
+
+// The clock runs every five minutes. Half an hour of silence means it has
+// stopped, and delayed steps are waiting on it.
+const CLOCK_STALE_MINUTES = 30;
+
+function clockLine(clock) {
+  if (!clock || clock.lastFinishedAt == null) return { text: '', warn: false };
+  const m = Number(clock.minutesAgo) || 0;
+  const ago = m < 1 ? 'under a minute ago' : m < 60 ? `${m} min ago` : m < 1440 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} d ago`;
+  if (m >= CLOCK_STALE_MINUTES) {
+    return { text: `The automation clock last ran ${ago}. Delayed steps and reminders are waiting on it. Press Run due steps now, then check the clock setup in docs/crm-clock.md.`, warn: true };
+  }
+  if (clock.lastOk === false) return { text: `The automation clock ran ${ago}, and part of that run failed.`, warn: true };
+  return { text: `Automation clock: last ran ${ago}.`, warn: false };
+}
+
+async function renderClock() {
+  const host = $('seq-clock');
+  if (!host) return;
+  const line = clockLine(await getAutomationClock(state.companyId));
+  host.textContent = line.text;
+  host.style.color = line.warn ? '#e60306' : '';
+  host.style.fontWeight = line.warn ? '600' : '';
 }
 
 async function main() {

@@ -1913,3 +1913,13 @@ export async function runAutomationNow(companyId) {
     return res.data;
   } catch (e) { return null; }
 }
+
+/** When the automation clock last ran: { lastFinishedAt, minutesAgo, lastOk }, or null if unknown. */
+export async function getAutomationClock(companyId) {
+  if (!firebaseReady) return null;
+  try {
+    const call = httpsCallable(functions, 'getAutomationClock');
+    const res = await call({ companyId });
+    return res.data;
+  } catch (e) { return null; }
+}

@@ -1,4 +1,10 @@
-# The CRM's clock.
+# The CRM's backup clock.
+#
+# The main clock is the Apps Script in scripts/apps-script/crm-clock.gs, which
+# calls the same function every 5 minutes (docs/crm-clock.md). This workflow
+# stays on so the CRM still ticks if that script is ever switched off. The
+# function runs one tick at a time, so the two never double up: a call that
+# arrives mid-run gets 200 with "skipped" and does nothing.
 #
 # Everything time-based in this project — sequence steps, Google Calendar watch
 # renewal, task and appointment reminders, launch-date promotion, approved

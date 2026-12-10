@@ -12390,7 +12390,56 @@ async function stopEnrollmentsForContact(db, companyId, contactId, reason) {
   return n;
 }
 
-/** Send one sequence step. Returns a short outcome string for the log. */
+// ── When an automated text may go out ────────────────────────────────────
+// A sequence used to text whenever the clock happened to reach it, and a
+// third of the clock's runs land between 9pm and 8am Central. The window is
+// the company's quiet hours (CRM > Settings > Dialer, 9pm to 8am unless
+// changed), read on the company's clock. Contacts carry no timezone, so a
+// lead two zones away is judged by the company's time, not their own.
+const SEQUENCE_TIME_ZONE_DEFAULT = 'America/Chicago';
+
+/** Quiet hours for automated texts, from the company doc. */
+function sequenceQuietHours(company) {
+  const c = company || {};
+  const d = c.dialer || {};
+  const hour = (v, fallback) => {
+    const n = Number(v);
+    return v !== null && v !== undefined && v !== '' && Number.isInteger(n) && n >= 0 && n <= 23 ? n : fallback;
+  };
+  let start = hour(d.quietHoursStart, 21);
+  let end = hour(d.quietHoursEnd, 8);
+  // "From 8 until 8" is no window at all. Treat it as unset, not as "never quiet".
+  if (start === end) { start = 21; end = 8; }
+  return { start, end, timeZone: String(c.timeZone || d.timeZone || SEQUENCE_TIME_ZONE_DEFAULT) };
+}
+
+/**
+ * null when a text may go out at `nowMs`, otherwise the time (epoch ms) the
+ * quiet hours end. `start` and `end` are whole hours on the wall clock of
+ * `timeZone`; a window that crosses midnight (21 to 8) is the usual case.
+ */
+function smsQuietUntil(nowMs, { start = 21, end = 8, timeZone = 'America/Chicago' } = {}) {
+  const clock = (tz) => {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+      .formatToParts(new Date(nowMs));
+    const get = (type) => Number((parts.find((p) => p.type === type) || {}).value);
+    return (get('hour') % 24) * 60 + get('minute');
+  };
+  let mins;
+  try { mins = clock(timeZone); } catch (e) { mins = clock('America/Chicago'); }
+  const s = start * 60;
+  const e = end * 60;
+  const quiet = s > e ? (mins >= s || mins < e) : (mins >= s && mins < e);
+  if (!quiet) return null;
+  const wait = ((e - mins) + 1440) % 1440;
+  return Math.floor(nowMs / 60000) * 60000 + wait * 60000;
+}
+
+/**
+ * Send one sequence step. Returns a short outcome string for the log, or
+ * { deferUntil, outcome } when the step should be tried again later without
+ * moving on (a text held for quiet hours).
+ */
 async function executeSequenceStep(db, companyId, enrollment, step, seq) {
   const FV = admin.firestore.FieldValue;
   const cRef = db.collection('companies').doc(companyId).collection('contacts').doc(enrollment.contactId);
@@ -12426,6 +12475,10 @@ async function executeSequenceStep(db, companyId, enrollment, step, seq) {
     if (!cfg.ok) return 'skipped: SMS not configured';
     const from = cfg.from;
     if (!body) return 'skipped: empty body';
+    // Checked after the skips above, so a text that could never send is
+    // reported now instead of being parked until morning first.
+    const holdUntil = smsQuietUntil(Date.now(), sequenceQuietHours(coSnap.exists ? coSnap.data() : null));
+    if (holdUntil) return { deferUntil: holdUntil, outcome: 'waiting: quiet hours' };
     const msg = await sendTelnyxSms({ to, body });
     const convRef = db.collection('companies').doc(companyId).collection('conversations').doc(contact.id);
     await convRef.set({
@@ -12469,10 +12522,20 @@ async function executeSequenceStep(db, companyId, enrollment, step, seq) {
       : '';
     const footerText = unsubLink ? `\n\n--\nUnsubscribe: ${unsubLink}` : '';
 
+    // Replies take the same route as a reply to an email sent from the
+    // contact card: the per-contact address where the provider supports one,
+    // otherwise the Reply-to saved in CRM > Settings > Email. This used to
+    // ignore both and go to the sender's own login address, an inbox the CRM
+    // never sees, so a lead's answer was not on the card and did not stop the
+    // sequence. A company that has saved no Reply-to keeps that old address,
+    // so nobody's replies move until they choose where they go.
+    const emailCfg = (coSnap.exists && coSnap.data().email) || {};
+    const savedReplyTo = String(emailCfg.replyTo || emailCfg.fromEmail || '').trim();
+
     await sendEmail({
       to: contact.email,
       from: { email: FROM_EMAIL, name: fromName },
-      replyTo: (ownerDoc && ownerDoc.email) || REPLY_TO,
+      replyTo: replyAddressFor(companyId, contact.id) || savedReplyTo || (ownerDoc && ownerDoc.email) || REPLY_TO,
       subject: subject || `A note from ${fromName}`,
       text: body + footerText,
       html: textToHtml(body) + footerHtml,
@@ -12522,7 +12585,6 @@ async function executeSequenceStep(db, companyId, enrollment, step, seq) {
 }
 
 async function processDueEnrollments(db, { companyId = null, limitN = 200, dryRun = false } = {}) {
-  const FV = admin.firestore.FieldValue;
   const now = admin.firestore.Timestamp.now();
   let docs = [];
   try {
@@ -12544,67 +12606,137 @@ async function processDueEnrollments(db, { companyId = null, limitN = 200, dryRu
     return {
       dryRun: true,
       wouldProcess: docs.length,
+      // Texts among these are still subject to quiet hours when they run.
       considered: docs.length,
       sample: docs.slice(0, 10).map((d) => `${d.ref.parent.parent.id}/${d.id} step ${Number(d.data().currentStep) || 0}`)
     };
   }
 
-  let processed = 0;
+  let processed = 0, deferred = 0, skipped = 0;
   const log = [];
   for (const d of docs) {
-    const en = d.data();
-    const cid = d.ref.parent.parent.id;
-    // Claim it first so two overlapping ticks cannot both send the step.
-    const claimed = await db.runTransaction(async (tx) => {
-      const fresh = await tx.get(d.ref);
-      if (!fresh.exists || fresh.data().status !== 'active') return false;
-      const nra = fresh.data().nextRunAt;
-      if (!nra || nra.toMillis() > now.toMillis()) return false;
-      tx.set(d.ref, { nextRunAt: admin.firestore.Timestamp.fromMillis(now.toMillis() + 10 * 60 * 1000), lockedAt: FV.serverTimestamp() }, { merge: true });
-      return true;
-    });
-    if (!claimed) continue;
+    const r = await runEnrollmentStep(db, d.ref);
+    if (!r) continue;
+    log.push(`${d.ref.parent.parent.id}/${d.id} step ${r.step}: ${r.outcome}`);
+    if (r.deferred) deferred++;
+    if (r.skipped) skipped++;
+    if (r.ran) processed++;
+  }
+  return { processed, deferred, skipped, considered: docs.length, log };
+}
 
-    try {
-      const seqSnap = await db.collection('companies').doc(cid).collection('sequences').doc(en.sequenceId).get();
-      if (!seqSnap.exists || seqSnap.data().active === false) {
-        await d.ref.set({ status: 'stopped', stoppedReason: 'sequence inactive', stoppedAt: FV.serverTimestamp() }, { merge: true });
-        continue;
-      }
-      const seq = { id: seqSnap.id, ...seqSnap.data() };
-      const steps = seq.steps || [];
-      const idx = Number(en.currentStep) || 0;
-      const step = steps[idx];
-      if (!step) {
-        await d.ref.set({ status: 'completed', completedAt: FV.serverTimestamp() }, { merge: true });
-        continue;
-      }
-      const outcome = await executeSequenceStep(db, cid, { id: d.id, ...en }, step, seq);
-      log.push(`${cid}/${d.id} step ${idx}: ${outcome}`);
-      const next = steps[idx + 1];
-      if (next) {
-        await d.ref.set({
-          currentStep: idx + 1,
-          nextRunAt: admin.firestore.Timestamp.fromMillis(now.toMillis() + (Number(next.delayHours) || 0) * 3600 * 1000),
-          lastOutcome: outcome, lastStepAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
-        }, { merge: true });
-      } else {
-        await d.ref.set({
-          currentStep: idx + 1, status: 'completed', lastOutcome: outcome,
-          completedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
-        }, { merge: true });
-      }
-      processed++;
-    } catch (e) {
-      console.warn('[tick] step failed', d.id, e && e.message);
-      // Retry in an hour rather than hammering a broken step every tick.
-      await d.ref.set({
-        nextRunAt: admin.firestore.Timestamp.fromMillis(now.toMillis() + 3600 * 1000),
-        lastOutcome: 'error: ' + (e && e.message), updatedAt: FV.serverTimestamp()
+/**
+ * Claim one enrollment, run the step it is on, and move it along. The clock
+ * (processDueEnrollments) and onEnrollmentCreated both come through here, and
+ * the claim is a transaction, so the two can reach the same enrollment at the
+ * same moment and only one of them sends.
+ *
+ * `slackMs` lets the caller treat a step due within that long as due now.
+ * Only onEnrollmentCreated uses it: an enrollment made in the browser carries
+ * the browser's clock, and a laptop running a minute fast would otherwise
+ * push an immediate step to the next clock run.
+ *
+ * Returns null when there was nothing to claim, otherwise
+ * { step, outcome, ran, skipped, deferred, dueAgainNow }.
+ */
+async function runEnrollmentStep(db, ref, { slackMs = 0 } = {}) {
+  const FV = admin.firestore.FieldValue;
+  const TS = admin.firestore.Timestamp;
+  const nowMs = Date.now();
+  const cid = ref.parent.parent.id;
+
+  const en = await db.runTransaction(async (tx) => {
+    const fresh = await tx.get(ref);
+    if (!fresh.exists || fresh.data().status !== 'active') return null;
+    const nra = fresh.data().nextRunAt;
+    if (!nra || typeof nra.toMillis !== 'function' || nra.toMillis() > nowMs + slackMs) return null;
+    // Ten minutes is the lock: long enough for a step to finish, short enough
+    // that a crashed run is picked up again by the clock.
+    tx.set(ref, { nextRunAt: TS.fromMillis(nowMs + 10 * 60 * 1000), lockedAt: FV.serverTimestamp() }, { merge: true });
+    return fresh.data();
+  });
+  if (!en) return null;
+
+  const idx = Number(en.currentStep) || 0;
+  const stop = async (reason) => {
+    await ref.set({ status: 'stopped', stoppedReason: reason, stoppedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() }, { merge: true });
+    return { step: idx, outcome: 'stopped: ' + reason, ran: false, skipped: false, deferred: false, dueAgainNow: false };
+  };
+
+  try {
+    const seqSnap = en.sequenceId
+      ? await db.collection('companies').doc(cid).collection('sequences').doc(String(en.sequenceId)).get()
+      : null;
+    if (!seqSnap || !seqSnap.exists || seqSnap.data().active === false) return await stop('sequence inactive');
+    const seq = { id: seqSnap.id, ...seqSnap.data() };
+    const steps = seq.steps || [];
+    const step = steps[idx];
+    if (!step) {
+      await ref.set({ status: 'completed', completedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() }, { merge: true });
+      return { step: idx, outcome: 'completed', ran: false, skipped: false, deferred: false, dueAgainNow: false };
+    }
+
+    const result = await executeSequenceStep(db, cid, { id: ref.id, ...en }, step, seq);
+
+    // Held, not sent: same step, later. Nothing is counted or advanced.
+    if (result && typeof result === 'object' && result.deferUntil) {
+      await ref.set({
+        nextRunAt: TS.fromMillis(result.deferUntil),
+        lastOutcome: result.outcome, updatedAt: FV.serverTimestamp()
+      }, { merge: true });
+      return { step: idx, outcome: result.outcome, ran: false, skipped: false, deferred: true, dueAgainNow: false };
+    }
+
+    const outcome = String(result);
+    // The contact was deleted. Walking the rest of the steps would only log
+    // "contact missing" once per step and then call the sequence completed.
+    if (outcome === 'contact missing') return await stop('contact deleted');
+
+    // A step that did not go out used to leave no trace: the enrollment moved
+    // on, finished as "completed", and a lead with no text consent on record
+    // looked exactly like one who had been texted. Say so on the contact.
+    const skipped = outcome.indexOf('skipped: ') === 0;
+    const skipReason = skipped ? outcome.slice('skipped: '.length) : null;
+    if (skipped && en.contactId) {
+      const what = step.channel === 'sms' ? 'text' : step.channel === 'email' ? 'email' : 'step';
+      await db.collection('companies').doc(cid).collection('contacts').doc(String(en.contactId))
+        .collection('activities').add({
+          type: 'sequence_skipped',
+          description: `Sequence ${what} not sent (${seq.name || 'sequence'}, step ${idx + 1}): ${skipReason}`,
+          actorUid: 'system', actorName: 'Automation', createdAt: FV.serverTimestamp(),
+          meta: { sequenceId: en.sequenceId, step: idx, channel: step.channel || null, reason: skipReason }
+        }).catch(() => {});
+    }
+    const tally = skipped
+      ? { skippedCount: FV.increment(1), lastSkipReason: skipReason }
+      : { sentCount: FV.increment(1) };
+
+    const next = steps[idx + 1];
+    const nextDelayMs = next ? (Number(next.delayHours) || 0) * 3600 * 1000 : 0;
+    if (next) {
+      await ref.set({
+        currentStep: idx + 1,
+        nextRunAt: TS.fromMillis(nowMs + nextDelayMs),
+        lastOutcome: outcome, lastStepAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(),
+        ...tally
+      }, { merge: true });
+    } else {
+      await ref.set({
+        currentStep: idx + 1, status: 'completed', lastOutcome: outcome,
+        completedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(),
+        ...tally
       }, { merge: true });
     }
+    return { step: idx, outcome, ran: true, skipped, deferred: false, dueAgainNow: !!next && nextDelayMs === 0 };
+  } catch (e) {
+    console.warn('[sequence] step failed', ref.id, e && e.message);
+    // Retry in an hour rather than hammering a broken step every tick.
+    await ref.set({
+      nextRunAt: TS.fromMillis(nowMs + 3600 * 1000),
+      lastOutcome: 'error: ' + (e && e.message), updatedAt: FV.serverTimestamp()
+    }, { merge: true });
+    return { step: idx, outcome: 'error: ' + (e && e.message), ran: false, skipped: false, deferred: false, dueAgainNow: false };
   }
-  return { processed, considered: docs.length, log };
 }
 
 async function renewAllGoogleWatches(db) {
@@ -13272,16 +13404,17 @@ async function runTick(db, { dryRun = false } = {}) {
 // Cloud Scheduler API, or a missing App Engine app is still unknown —
 // firebase-tools does not print the underlying HTTP error without --debug.
 //
-// Until that is resolved, .github/workflows/crm-tick.yml is the clock and
-// runAutomationTick below is what it calls. See scripts/deploy-functions.sh
-// for the IAM grant that is the real fix.
+// Until that is resolved, the clock is outside this project: an Apps Script
+// trigger (scripts/apps-script/crm-clock.gs) calls runAutomationTick below
+// every 5 minutes, with .github/workflows/crm-tick.yml as the backup. See
+// scripts/deploy-functions.sh for the IAM grant that is the real fix.
 
 /**
  * runAutomationTick — POST with header `X-Tick-Secret: $CRM_TICK_SECRET`.
  *
- * The manual and fallback path, driven by .github/workflows/crm-tick.yml.
- * Kept alongside the scheduled function above because it is the only way to
- * run a tick on demand, and the only way to run one as a dry run.
+ * The clock. Called every 5 minutes by scripts/apps-script/crm-clock.gs, with
+ * .github/workflows/crm-tick.yml as the backup caller (docs/crm-clock.md).
+ * One tick runs at a time; see claimTickLease below.
  *
  * `?dryRun=1` reports what a tick would do and writes nothing.
  */
@@ -13294,8 +13427,88 @@ exports.runAutomationTick = onRequest({ cors: false, invoker: 'public', secrets:
     return;
   }
   const dryRun = req.query.dryRun === '1' || req.query.dryRun === 'true';
-  const summary = await runTick(admin.firestore(), { dryRun });
+  const db = admin.firestore();
+  // A dry run writes nothing, so it neither takes the lease nor waits on it.
+  if (dryRun) {
+    const preview = await runTick(db, { dryRun });
+    res.status(preview.ok ? 200 : 500).json(preview);
+    return;
+  }
+  if (!(await claimTickLease(db))) {
+    // Not a failure: the work is being done, by the other caller.
+    res.status(200).json({ ok: true, skipped: 'another tick is still running' });
+    return;
+  }
+  let summary = null;
+  try {
+    summary = await runTick(db, { dryRun });
+  } finally {
+    await releaseTickLease(db, summary);
+  }
   res.status(summary.ok ? 200 : 500).json(summary);
+});
+
+// ── One tick at a time, and a record of the last one ─────────────────────
+// The clock now has two callers (the Apps Script trigger in
+// scripts/apps-script/crm-clock.gs and the GitHub workflow as its backup), so
+// two ticks can arrive together. Sequence steps and campaigns claim their work
+// in transactions; task and appointment reminders stamp `remindedAt` after
+// sending, so two overlapping ticks could send the same reminder twice. The
+// lease makes the second caller stand down.
+//
+// automationState/tick doubles as the heartbeat: when the last tick finished
+// and whether it was clean. No Firestore rule matches automationState, so
+// only the Admin SDK reads or writes it.
+const TICK_LEASE_MS = 320 * 1000; // the function's 300s timeout, plus margin
+
+async function claimTickLease(db) {
+  const ref = db.collection('automationState').doc('tick');
+  const nowMs = Date.now();
+  try {
+    return await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const held = snap.exists ? Number(snap.data().leaseUntilMs) || 0 : 0;
+      if (held > nowMs) return false;
+      tx.set(ref, { leaseUntilMs: nowMs + TICK_LEASE_MS, lastStartedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+      return true;
+    });
+  } catch (e) {
+    // A lock that cannot be taken must not stop the clock. Run unlocked.
+    console.warn('[tick] lease check failed, running without it:', e && e.message);
+    return true;
+  }
+}
+
+async function releaseTickLease(db, summary) {
+  try {
+    await db.collection('automationState').doc('tick').set({
+      leaseUntilMs: 0,
+      lastFinishedAt: admin.firestore.FieldValue.serverTimestamp(),
+      lastOk: !!(summary && summary.ok),
+      lastMs: summary ? summary.ms : null,
+      lastFailedSteps: (summary && summary.failedSteps) || []
+    }, { merge: true });
+  } catch (e) { console.warn('[tick] could not release the lease:', e && e.message); }
+}
+
+/**
+ * getAutomationClock({ companyId }) — when the clock last ran, for the
+ * Sequences page. A clock that has quietly stopped looks exactly like a quiet
+ * day from inside the CRM; this is what tells the two apart.
+ */
+exports.getAutomationClock = onCall(async (request) => {
+  const db = admin.firestore();
+  const { companyId } = request.data || {};
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  await assertCompanyAdmin(db, companyId, request);
+  const snap = await db.collection('automationState').doc('tick').get();
+  const d = snap.exists ? snap.data() : {};
+  const at = d.lastFinishedAt && typeof d.lastFinishedAt.toMillis === 'function' ? d.lastFinishedAt.toMillis() : null;
+  return {
+    lastFinishedAt: at,
+    minutesAgo: at ? Math.max(0, Math.round((Date.now() - at) / 60000)) : null,
+    lastOk: at ? d.lastOk !== false : null
+  };
 });
 
 /** The same sequence work for one company, from the CRM UI. */
@@ -13420,6 +13633,76 @@ exports.onCallWrittenForSequences = onDocumentWritten(
       await stopEnrollmentsForContact(db, companyId, after.contactId, `call ${after.disposition}`);
     }
     await autoEnroll(db, companyId, { id: c.id, ...c.data() }, 'disposition', after.disposition, `call: ${after.disposition}`);
+  }
+);
+
+// ── The first step goes out when the lead arrives ────────────────────────
+// Enrolling only ever wrote a row for the clock to find, so "0 hours after
+// enrolling" meant "whenever the clock next runs", which has been anywhere
+// from minutes to a day. A lead who fills in a form at 2pm is at their most
+// interested at 2pm. This fires on the enrollment itself and runs the step
+// straight away, then any steps that follow it with no delay.
+//
+// Two limits keep that safe:
+//   - A text still waits for quiet hours to end (executeSequenceStep).
+//   - A company gets INSTANT_STEP_MAX immediate steps per ten minutes. Tagging
+//     or importing five hundred contacts enrolls five hundred people in the
+//     same second; past the cap they are left for the clock, which works
+//     through them in order instead of five hundred functions sending at once.
+const INSTANT_STEP_MAX = 40;
+const INSTANT_STEP_WINDOW_MS = 10 * 60 * 1000;
+const INSTANT_STEP_SLACK_MS = 2 * 60 * 1000;
+
+/** true when this company may send one more immediate step in this window. */
+async function takeInstantStepSlot(db, companyId) {
+  const ref = db.collection('automationState').doc('instant_' + companyId);
+  const nowMs = Date.now();
+  try {
+    return await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const d = snap.exists ? snap.data() : {};
+      const open = Number(d.windowStartMs) || 0;
+      const fresh = !open || nowMs - open >= INSTANT_STEP_WINDOW_MS;
+      const used = fresh ? 0 : (Number(d.count) || 0);
+      if (used >= INSTANT_STEP_MAX) return false;
+      tx.set(ref, { windowStartMs: fresh ? nowMs : open, count: used + 1 });
+      return true;
+    });
+  } catch (e) {
+    // The counter is a brake, not a gate. If it cannot be read, the clock
+    // still sends the step; it just will not be instant.
+    console.warn('[instantStep] slot check failed:', e && e.message);
+    return false;
+  }
+}
+
+exports.onEnrollmentCreated = onDocumentCreated(
+  { document: 'companies/{companyId}/enrollments/{enrollmentId}', secrets: [sendgridKey] },
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    const en = snap.data() || {};
+    if (en.status !== 'active') return;
+    const nra = en.nextRunAt;
+    if (!nra || typeof nra.toMillis !== 'function') return;
+    // A first step with a real delay belongs to the clock.
+    if (nra.toMillis() > Date.now() + INSTANT_STEP_SLACK_MS) return;
+
+    const db = admin.firestore();
+    const { companyId, enrollmentId } = event.params;
+    if (!(await takeInstantStepSlot(db, companyId))) {
+      console.log(`[instantStep] ${companyId}/${enrollmentId} left for the clock (burst cap)`);
+      return;
+    }
+    // Up to five steps in a row, for a sequence that opens with an email and
+    // a task both at 0 hours. Anything longer is the clock's job.
+    let slackMs = INSTANT_STEP_SLACK_MS;
+    for (let i = 0; i < 5; i++) {
+      const r = await runEnrollmentStep(db, snap.ref, { slackMs });
+      slackMs = 0;
+      if (r) console.log(`[instantStep] ${companyId}/${enrollmentId} step ${r.step}: ${r.outcome}`);
+      if (!r || !r.dueAgainNow) break;
+    }
   }
 );
 

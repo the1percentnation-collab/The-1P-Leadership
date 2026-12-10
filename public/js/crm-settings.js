@@ -542,6 +542,9 @@ function callingCardHtml() {
           <div style="flex:1;"><label>Until</label><select class="c-input crm-select" id="set-qh-end">${hourOpts(d.quietHoursEnd)}</select></div>
         </div>
       </div>
+      <div class="crm-import-note" style="margin-top:8px;">
+        Sequence texts are never sent during these hours, whether or not the warning is ticked. A text that comes due overnight goes out when the hours end. Times are Central.
+      </div>
 
       <div class="crm-save-row" style="margin-top:18px;">
         <span id="set-call-status" class="crm-save-status"></span>

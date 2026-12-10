@@ -19,10 +19,9 @@
 // stopOthersOnEnroll: true (functions/index.js → autoEnroll). Enrolling in it
 // stops the nurture drip first, and they never receive both.
 //
-// Timing note: the tick is a GitHub Actions cron (.github/workflows/
-// crm-tick.yml) and lands roughly hourly, sometimes with a two hour gap. A
-// step at 0 hours means "on the next tick", not "immediately". Delays here
-// are spaced in days for that reason.
+// Timing note: a first step at 0 hours goes out the moment the reader is
+// enrolled (functions/index.js → onEnrollmentCreated). Every later step is
+// sent by the clock, which runs every 5 minutes (docs/crm-clock.md).
 //
 // Safe to re-run: both docs have fixed ids, so a second run overwrites the
 // copy rather than creating duplicates. Re-running does NOT disturb contacts
