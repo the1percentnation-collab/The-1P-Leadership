@@ -50,6 +50,16 @@
     #bk-form .form-legal { width: 100%; font-size: 11px; font-weight: 300; color: var(--gray-600, #8a8a8a); line-height: 1.5; margin-top: 8px; }
     #bk-form .form-legal a { color: inherit; text-decoration: underline; }
   
+/* Aligned Wealth chooser: two ways in, so a client and a recruit each
+   start on their own path and every lead arrives labeled. */
+.aw-paths { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-top: 24px; }
+.aw-path { display: block; border: 1px solid var(--border, #2a2a2a); border-radius: 10px; padding: 18px 20px; text-decoration: none; color: inherit; background: var(--charcoal, #141414); transition: border-color .15s ease; }
+.aw-path:hover, .aw-path:focus-visible { border-color: var(--red, #E60306); }
+.aw-path-k { font-size: 11px; letter-spacing: 1.5px; color: var(--red, #E60306); margin-bottom: 6px; }
+.aw-path-t { font-size: 18px; font-weight: 600; margin-bottom: 4px; }
+.aw-path-d { font-size: 13px; color: var(--gray-light); }
+@media (max-width: 720px) { .aw-paths { grid-template-columns: 1fr; } }
+
 /* Phone-width fixes. Scoped to max-width media queries; desktop unchanged. */
 @media (max-width: 720px) {
   #wl-service { width: 100%; background: var(--charcoal); color: var(--white); border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; min-height: 44px; }
@@ -79,6 +89,22 @@
             business get the same intention as everything else you build.
           </p>
         </div>
+
+        <!-- Two ways in. Clients and recruits each get their own path, and
+             the server labels the lead by the form it came through
+             (functions/index.js FIN_SERVICES, functions/careers.js). -->
+        <nav class="aw-paths" aria-label="Aligned Wealth: choose your path">
+          <a class="aw-path" href="#insurance">
+            <div class="aw-path-k">ALIGNED WEALTH CLIENTS</div>
+            <div class="aw-path-t">I want to protect my family</div>
+            <div class="aw-path-d">Ask for a conversation about coverage that fits your needs and budget.</div>
+          </a>
+          <a class="aw-path" href="#join-team">
+            <div class="aw-path-k">ALIGNED WEALTH TEAM</div>
+            <div class="aw-path-t">I want to join the team</div>
+            <div class="aw-path-d">See the Financial Representative role and how getting licensed works.</div>
+          </a>
+        </nav>
 
         <!-- Partner brand block. The partner keeps their own identity; 1P is
              the "in partnership with" line. -->
@@ -157,12 +183,36 @@
             <span id="ins-msg" style="font-size:12px; color:var(--gray-mid); align-self:center;"></span>
             <p style="font-size:11px; color:var(--gray-mid); width:100%; margin:4px 0 0;">By submitting, you agree to our <a href="/privacy" style="color:inherit;">Privacy Policy</a> and <a href="/terms" style="color:inherit;">Terms of Service</a>.</p>
           </form>
+          <p style="font-size:12px; color:var(--gray-light); margin-top:12px;">
+            Here to join the team instead? <a href="#join-team" style="color:var(--red,#E60306);">Start here</a>.
+          </p>
           <p style="font-size:11px; color:var(--gray-mid); margin-top:12px;">
             Insurance is offered by a Licensed Financial Services Professional
             through Aligned Wealth, a separate company from The One Percent
             Nation. Products and availability vary by state. Sending this form
             is a request for a conversation, not an application for coverage,
             and nothing on this page is tax, legal or investment advice.
+          </p>
+        </div>
+
+        <!-- Recruits go to /join, where the role is preselected. That form
+             tags the contact "Recruiting" and "Aligned Wealth: Recruit", so a
+             recruit never lands in the client pipeline. No pay or income
+             language here (tests/careers.test.mjs holds /join to the same). -->
+        <div class="card" id="join-team">
+          <h2>Join the Aligned Wealth team</h2>
+          <p style="font-size:13px; color:var(--gray-light); margin-bottom:14px;">
+            Looking to build a career, not buy coverage? We are growing a team
+            of financial representatives who help families protect the people
+            who depend on them. You do not need a background in finance. You
+            need to be coachable, consistent, and willing to earn your life
+            license with the team's help.
+          </p>
+          <a class="btn btn-primary" href="/join?role=life-insurance#team-financial">See the role and inquire &rarr;</a>
+          <p style="font-size:11px; color:var(--gray-mid); margin-top:12px;">
+            Financial representatives are independent contractors. Aligned
+            Wealth is a separate company from The One Percent Nation. This is
+            not an offer of employment or a contract.
           </p>
         </div>
 

@@ -39,7 +39,7 @@ const sgMail = require('@sendgrid/mail');
 // The Focus Tax calculator's math, shared with the page (generated from
 // public/js/focus-tax-core.js by scripts/build-focus-tax-server.cjs).
 const { computeFocusTax, WORK_WEEKS: FOCUS_TAX_WEEKS } = require('./focus-tax.js');
-const { careerTags, RECRUITING_TAG } = require('./careers.js');
+const { careerTags, RECRUITING_TAG, ALIGNED_WEALTH_RECRUIT_TAG, ALIGNED_WEALTH_ROLES, isAlignedWealthRole } = require('./careers.js');
 const indeedIntake = require('./indeed-intake.js');
 const handSales = require('./hand-sales-core.js');
 const messenger = require('./messenger.js');
@@ -16690,10 +16690,15 @@ exports.createRenewalCheckout = onCall({ secrets: STRIPE_SECRETS }, async (reque
 // planner".
 // ════════════════════════════════════════════════════════════════
 
+// Aligned Wealth leads from this page are clients. Recruits come in through
+// /join (submitLeadForm 'careers') and are tagged ALIGNED_WEALTH_RECRUIT_TAG,
+// so the two never share a pipeline. `alertAs` is how the owner's email names
+// the lead, so a client and a recruit read differently in the inbox.
+const ALIGNED_WEALTH_CLIENT_TAG = 'Aligned Wealth: Client';
 const FIN_SERVICES = {
   'bookkeeping': { label: 'Bookkeeping', tags: ['Financial Services', 'Bookkeeping'], routeKey: 'financial-services' },
-  'insurance': { label: 'Insurance', tags: ['Financial Services', 'Insurance'], routeKey: 'insurance', notify: true },
-  'investments-waitlist': { label: 'Investment planning waitlist', tags: ['Financial Services', 'Investments Waitlist'], routeKey: null }
+  'insurance': { label: 'Insurance', tags: ['Financial Services', 'Insurance', ALIGNED_WEALTH_CLIENT_TAG], routeKey: 'insurance', notify: true, alertAs: 'Aligned Wealth CLIENT (insurance)' },
+  'investments-waitlist': { label: 'Investment planning waitlist', tags: ['Financial Services', 'Investments Waitlist', ALIGNED_WEALTH_CLIENT_TAG], routeKey: null }
 };
 // A page cached from before insurance went live still posts the old key.
 // Treat it as the live inquiry it now is rather than refusing it.
@@ -16748,9 +16753,12 @@ exports.registerServiceInterest = onCall({ secrets: [sendgridKey] }, async (requ
   // notifyOwnerOfLead never throws; a failed email must not fail the form.
   if (service.notify) {
     await notifyOwnerOfLead({
-      source: `Financial Services: ${service.label}`,
+      source: service.alertAs || `Financial Services: ${service.label}`,
       name: name || null, email, phone,
-      fields: notes ? { 'What they asked about': notes } : {},
+      fields: Object.assign(
+        service.alertAs ? { 'Lead type': 'Client (wants coverage)' } : {},
+        notes ? { 'What they asked about': notes } : {}
+      ),
       contactUrl: `${APP_BASE_URL}/contact.html?id=${encodeURIComponent(ref.id)}&companyId=${encodeURIComponent(companyId)}`
     });
   }
@@ -17049,6 +17057,9 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
   if (formType === 'focus-tax' && fields.mode === 'team') tags.push('Corporate', 'Focus Tax: Team');
   // The page sends a role key, never a tag; careerTags maps it to a fixed set.
   if (formType === 'careers') tags.push(...careerTags(fields.role_key));
+  // A financial-team inquiry is an Aligned Wealth recruit, not a client.
+  const awRecruit = formType === 'careers' && isAlignedWealthRole(fields.role_key);
+  if (awRecruit) tags.push(ALIGNED_WEALTH_RECRUIT_TAG);
   // Someone who read a preview end to end is further down the funnel than
   // someone who only opened it, and the book they finished is the offer to
   // put in front of them.
@@ -17097,8 +17108,10 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
   // Cloud Function's runtime can be frozen the moment the handler returns,
   // which would drop an in-flight send.
   await notifyOwnerOfLead({
-    source: form.source,
-    name, email, phone, fields,
+    // The role title comes from the server's own list, never from the form.
+    source: awRecruit ? `Aligned Wealth RECRUIT (${ALIGNED_WEALTH_ROLES[fields.role_key]})` : form.source,
+    name, email, phone,
+    fields: awRecruit ? Object.assign({ 'Lead type': 'Recruit (wants to join the team)' }, fields) : fields,
     contactUrl: `${APP_BASE_URL}/contact.html?id=${encodeURIComponent(ref.id)}`
   });
 

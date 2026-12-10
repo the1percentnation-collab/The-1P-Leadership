@@ -14,7 +14,7 @@ import { loadPure } from './_load-pure.mjs';
 const data = await loadPure('careers-data.js');
 const server = createRequire(import.meta.url)('../functions/careers.js');
 const { TEAMS, ROLES, NOT_SURE, openRoles, roleByKey } = data;
-const { CAREER_ROLE_TAGS, careerTags, RECRUITING_TAG } = server;
+const { CAREER_ROLE_TAGS, careerTags, RECRUITING_TAG, ALIGNED_WEALTH_ROLES, isAlignedWealthRole } = server;
 
 let passed = 0;
 function ok(name, run) {
@@ -95,6 +95,13 @@ ok('the affiliated firm is never named anywhere on the site', () => {
 ok('no em dashes in the posted copy', () => {
   assert.ok(!/—/.test(JSON.stringify({ TEAMS, ROLES })));
   assert.ok(!/—/.test(fs.readFileSync(new URL('../public/join.html', import.meta.url), 'utf8').replace(/<style>[\s\S]*?<\/style>/, '')));
+});
+
+ok('the Aligned Wealth recruit roles are exactly the financial team, with matching titles', () => {
+  const financial = ROLES.filter((r) => r.team === 'financial');
+  assert.deepStrictEqual(Object.keys(ALIGNED_WEALTH_ROLES).sort(), financial.map((r) => r.key).sort());
+  financial.forEach((r) => assert.strictEqual(ALIGNED_WEALTH_ROLES[r.key], r.title));
+  assert.ok(!isAlignedWealthRole('coach') && !isAlignedWealthRole('not-sure') && !isAlignedWealthRole('toString'));
 });
 
 console.log(`\n${passed} passed`);
