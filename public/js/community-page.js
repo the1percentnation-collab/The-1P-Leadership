@@ -979,6 +979,7 @@ async function refreshLeaderboard() {
     getMyStats().catch(() => null)
   ]);
   state.leaderboard = board.rows || [];
+  state.memberCount = typeof board.memberCount === 'number' ? board.memberCount : null;
   state.myStats = mine;
   // Hydrate the author-level cache so post cards can show level pills.
   state.authorLevels = new Map();
@@ -1037,8 +1038,8 @@ function onTabClick(key) {
 }
 
 // ── Group info card on the right rail. Pulls counts from local state so
-// it works without a new server callable. Members count is the size of
-// the leaderboard top-50 (proxy for "engaged members"); channels count
+// it works without a new server callable. Members count comes back with
+// the leaderboard (a server-side count of the whole community); channels count
 // is just state.channels.length; pinned counts the channels whose doc
 // has a pinnedPostId (we read it lazily as the user switches channels,
 // so this number reflects channels visited so far — fine for v1).
@@ -1050,7 +1051,11 @@ function renderGroupInfoCard() {
   if (!root) return;
 
   const memberRows = state.leaderboard.slice(0, 8);
-  const memberCount = state.leaderboard.length;
+  // The real head count from the server. The leaderboard only lists members
+  // who have scored points, so its length is a fallback, never the answer.
+  const memberCount = typeof state.memberCount === 'number'
+    ? Math.max(state.memberCount, state.leaderboard.length)
+    : state.leaderboard.length;
   const channelCount = state.channels.length;
 
   const avatarsHtml = memberRows.map((m) => `
@@ -1074,7 +1079,7 @@ function renderGroupInfoCard() {
       <div class="c-group-card-stats">
         <div class="c-group-card-stat">
           <div class="c-group-card-stat-value">${memberCount}</div>
-          <div class="c-group-card-stat-label">Members</div>
+          <div class="c-group-card-stat-label">${memberCount === 1 ? 'Member' : 'Members'}</div>
         </div>
         <div class="c-group-card-stat">
           <div class="c-group-card-stat-value">${channelCount}</div>

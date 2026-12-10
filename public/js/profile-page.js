@@ -344,6 +344,27 @@ function profileCompletion(me) {
 }
 
 // ─── View mode ────────────────────────────────────────────────────────────
+function profileSkeletonHtml() {
+  return `
+    <div class="profile-shell" role="status" aria-live="polite" aria-label="Loading profile">
+      <aside class="profile-side">
+        <div class="profile-avatar-wrap"><div class="c-skel-avatar" style="width:140px;height:140px;"></div></div>
+        <div class="c-skel-line c-skel-line-w-60" style="height:16px;margin:14px auto 8px;"></div>
+        <div class="c-skel-line c-skel-line-w-40" style="margin:0 auto;"></div>
+      </aside>
+      <main class="profile-main" style="min-width:min(620px, calc(100vw - 80px));">
+        <section class="profile-card">
+          <div class="profile-card-head"><div class="c-skel-line c-skel-line-w-60" style="height:16px;"></div></div>
+          <div>
+            <div class="c-skel-line c-skel-line-w-90" style="margin-bottom:10px;"></div>
+            <div class="c-skel-line c-skel-line-w-80" style="margin-bottom:10px;"></div>
+            <div class="c-skel-line c-skel-line-w-60"></div>
+          </div>
+        </section>
+      </main>
+    </div>`;
+}
+
 async function renderView(profile, viewer) {
   const panel = $('panel');
   if (!profile) {
@@ -488,6 +509,10 @@ async function main() {
     renderEdit(me);
     renderMyNotifSettings(u.uid, myProfile, info.role);
   } else {
+    // Show the shape of a profile straight away. The lookups below can take
+    // several seconds on a cold start, and a blank page for that long read
+    // as a broken link.
+    $('panel').innerHTML = profileSkeletonHtml();
     // Read-only view of another user. Firestore rules allow self + owner + company admin
     // of target's company. Regular company users cannot read peer user docs directly, so
     // fall back to the companies/{cid}/members/{uid} digest for non-privileged viewers.

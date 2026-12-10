@@ -4288,7 +4288,22 @@ exports.getLeaderboard = onCall(async (request) => {
     };
   }).filter((r) => r.statsPoints > 0); // Hide users who never engaged.
 
-  return { ok: true, scope, rows };
+  // How many members are in this community, for the sidebar. The rows above
+  // only include people who have scored points, so counting them showed
+  // "1 Members" for a community of twenty-five. A count query reads no
+  // documents; if it fails the sidebar falls back to the row count.
+  let memberCount = null;
+  try {
+    const base = scope === 'company' && callerCompanyId
+      ? db.collection('users').where('companyId', '==', callerCompanyId)
+      : db.collection('users');
+    const agg = await base.count().get();
+    memberCount = Number(agg.data().count) || 0;
+  } catch (e) {
+    console.warn('[getLeaderboard] member count failed:', e && e.message);
+  }
+
+  return { ok: true, scope, rows, memberCount };
 });
 
 // The parts of a profile a member filled in to be seen by other members.
