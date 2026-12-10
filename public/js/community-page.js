@@ -41,7 +41,7 @@ function activePrivateChannel(key = null) {
 }
 
 function isStaff() {
-  return state.role === 'owner' || state.role === 'admin';
+  return state.role === 'owner' || state.role === 'staff';
 }
 
 /** May the signed-in user read the active channel's posts? */

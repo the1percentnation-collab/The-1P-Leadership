@@ -42,7 +42,9 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   await setDoc(doc(db, 'users/reader'), { email: 'reader@x.com', role: 'user', ownedBookIds: ['i-cant'] });
   await setDoc(doc(db, 'users/other'), { email: 'other@x.com', role: 'user', ownedBookIds: ['another-book'] });
   await setDoc(doc(db, 'users/nobooks'), { email: 'nobooks@x.com', role: 'user' });
-  await setDoc(doc(db, 'users/adm'), { email: 'adm@x.com', role: 'admin' });
+  await setDoc(doc(db, 'users/adm'), { email: 'adm@x.com', role: 'staff' });
+  // A client company's admin: not platform staff.
+  await setDoc(doc(db, 'users/cadm'), { email: 'cadm@x.com', role: 'admin' });
   const st = ctx.storage();
   await uploadBytes(ref(st, 'books/i-cant/book.epub'), EPUB, { contentType: 'application/epub+zip' });
   await uploadBytes(ref(st, 'books/i-cant/cover.jpg'), new Uint8Array([0xff, 0xd8, 0xff]), { contentType: 'image/jpeg' });
@@ -152,6 +154,15 @@ await t('an admin and the owner CAN read course files (uploads, previews)',
     assertSucceeds(getBytes(ref(adm, 'courses/icant/videos/l1.mp4'))),
     assertSucceeds(getBytes(ref(owner, 'courses/icant/attachments/workbook.pdf')))
   ]));
+
+const cadm = env.authenticatedContext('cadm').storage();
+await t('a client company admin CANNOT read or upload paid course files',
+  () => Promise.all([
+    assertFails(getBytes(ref(cadm, 'courses/icant/videos/l1.mp4'))),
+    assertFails(uploadBytes(ref(cadm, 'courses/icant/images/x.png'), PNG, { contentType: 'image/png' }))
+  ]));
+await t('a client company admin CANNOT read a book they do not own',
+  () => assertFails(getBytes(ref(cadm, 'books/i-cant/book.epub'))));
 
 await env.cleanup();
 

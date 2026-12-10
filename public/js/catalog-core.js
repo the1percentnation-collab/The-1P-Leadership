@@ -55,6 +55,40 @@ const TYPE_LABELS = {
 
 function str(v) { return v == null ? '' : String(v); }
 
+// Courses whose lessons ship in the site's code rather than the database.
+// They have no modules collection to count until they are moved over
+// (contentSource: 'firestore').
+const CODE_LESSON_COURSES = ['icant', '1p-clc-leader'];
+
+/**
+ * Has this course nothing a member could open?
+ *
+ * A course with no published lesson is a shell: a title, a price and an
+ * empty player. It is kept off every listing until its first lesson is
+ * published, and comes back on its own once one is.
+ *
+ *  - publishedModuleCount is counted server-side from the real lessons (the
+ *    automation tick, and the course builder on every save). An explicit 0
+ *    is the signal. A missing count means "not counted yet" and never hides
+ *    a course, so a real course cannot vanish while the count catches up.
+ *  - _noDoc marks a course that exists only in the code registry: no
+ *    database record, so no lessons can exist for it.
+ *  - A bundle sells other courses and has no lessons of its own.
+ *  - A future launch date is a deliberate announcement, so the course stays
+ *    listed as coming soon with its countdown.
+ */
+export function isEmptyCourse(c, { now = Date.now() } = {}) {
+  if (!c || !c.slug) return false;
+  if (c.kind === 'bundle' || c.status === 'bundle' || c.bundleHref) return false;
+  if (CODE_LESSON_COURSES.includes(c.slug) && c.contentSource !== 'firestore') return false;
+  const none = c.publishedModuleCount === 0
+    || (c._noDoc === true && typeof c.publishedModuleCount !== 'number');
+  if (!none) return false;
+  const launch = launchDateMs(c);
+  if (launch != null && !hasLaunched(launch, { now })) return false;
+  return true;
+}
+
 // A page on this site ("/listen?book=x"), never another origin: the
 // product's own landing page, where its buttons send people.
 function localPath(v) {
@@ -98,7 +132,8 @@ export function normalizeCourse(c, { now = Date.now() } = {}) {
     imageUrl: c.coverImage || c.image || c.imageUrl || null,
     videoUrl: null,
     posterUrl: null,
-    status: COURSE_STATUS[c.status] || 'coming-soon',
+    // An empty shell is hidden everywhere the catalog is listed.
+    status: isEmptyCourse(c, { now }) ? 'hidden' : (COURSE_STATUS[c.status] || 'coming-soon'),
     isBundle,
     bundleHref: c.bundleHref || null,
     externalUrl: null,

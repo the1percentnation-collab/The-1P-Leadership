@@ -43,8 +43,21 @@
     .fs-hero h1 { font-family: var(--font-display); font-weight: 400; font-size: 52px; line-height: 1; letter-spacing: 0.03em; color: #fff; margin-bottom: 14px; }
     .fs-hero p { max-width: 600px; margin: 0 auto; font-size: 17px; }
 
-    /* Jump links: what is on the page, and what is live, before any form. */
-    .fs-jump { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 28px 0 32px; }
+    /* Aligned Wealth chooser: two ways in, so a client and a recruit each
+       start on their own path and every lead arrives labeled. */
+    .aw-paths { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 28px 0 12px; }
+    .fs .aw-path {
+      display: block; padding: 20px; border-radius: 12px; text-decoration: none; color: #D6D6D6;
+      background: var(--surface); border: 1px solid rgba(255,255,255,0.12);
+      transition: border-color 0.15s, background 0.15s;
+    }
+    .fs .aw-path:hover, .fs .aw-path:focus-visible { border-color: var(--red); background: #1F1F1F; }
+    .aw-path-k, .fs-kicker { display: block; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #FF4B4E; }
+    .aw-path-t { font-size: 20px; font-weight: 600; line-height: 1.3; color: #fff; margin: 6px 0 4px; }
+    .aw-path-d { font-size: 15px; line-height: 1.5; color: #B4B4B4; }
+
+    /* Jump links to the other services, and which of them is live. */
+    .fs-jump { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 32px; }
     .fs .fs-jump a {
       display: block; padding: 16px 18px; border-radius: 12px; text-decoration: none;
       background: var(--surface); border: 1px solid rgba(255,255,255,0.12); color: #fff;
@@ -61,6 +74,9 @@
     .fs .card { padding: 32px; border-radius: 16px; border-color: rgba(255,255,255,0.12); margin-bottom: 24px; scroll-margin-top: 16px; }
     .fs .card h2 { font-size: 34px; line-height: 1.05; letter-spacing: 0.03em; font-weight: 400; margin: 10px 0 10px; }
     .fs .card > p { margin-bottom: 0; }
+    .fs .card > .fs-alt { font-size: 15px; margin-top: 18px; }
+    .fs a.btn { color: #fff; }
+    .fs .card > .btn { margin-top: 22px; min-height: 52px; padding: 14px 28px; font-size: 16px; justify-content: center; }
 
     .fs-partner { display: flex; align-items: center; gap: 20px; margin-top: 22px; padding: 18px 20px; border-radius: 12px; background: var(--black-2, #0F0F0F); border: 1px solid rgba(255,255,255,0.1); }
     .fs-partner img { width: 150px; height: auto; flex: 0 0 auto; }
@@ -119,7 +135,10 @@
       .fs-hero { padding-top: 12px; }
       .fs-hero h1 { font-size: 42px; }
       .fs-hero p { font-size: 16px; }
-      .fs-jump { grid-template-columns: 1fr; gap: 8px; margin: 22px 0 24px; }
+      .aw-paths { grid-template-columns: 1fr; gap: 8px; margin: 22px 0 8px; }
+      .fs .aw-path { padding: 16px; }
+      .fs-jump { grid-template-columns: 1fr; gap: 8px; margin: 0 0 24px; }
+      .fs .card > .btn { width: 100%; }
       .fs .fs-jump a { display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; }
       .fs-jump strong { margin-top: 0; }
       .fs .card { padding: 22px 18px; margin-bottom: 16px; }
@@ -160,8 +179,23 @@
           </p>
         </header>
 
-        <nav class="fs-jump" aria-label="Services on this page">
-          <a href="#insurance"><span class="fs-status">Available now</span><strong>Insurance</strong></a>
+        <!-- Two ways in. Clients and recruits each get their own path, and
+             the server labels the lead by the form it came through
+             (functions/index.js FIN_SERVICES, functions/careers.js). -->
+        <nav class="aw-paths" aria-label="Aligned Wealth: choose your path">
+          <a class="aw-path" href="#insurance">
+            <div class="aw-path-k">Aligned Wealth clients</div>
+            <div class="aw-path-t">I want to protect my family</div>
+            <div class="aw-path-d">Ask for a conversation about coverage that fits your needs and budget.</div>
+          </a>
+          <a class="aw-path" href="#join-team">
+            <div class="aw-path-k">Aligned Wealth team</div>
+            <div class="aw-path-t">I want to join the team</div>
+            <div class="aw-path-d">See the Financial Representative role and how getting licensed works.</div>
+          </a>
+        </nav>
+
+        <nav class="fs-jump" aria-label="Other services on this page">
           <a href="#investments"><span class="fs-status soon">Coming soon</span><strong>Investment planning</strong></a>
           <a href="#bookkeeping"><span class="fs-status">Available now</span><strong>Bookkeeping</strong></a>
         </nav>
@@ -190,12 +224,37 @@
             <span id="ins-msg" class="fs-msg" role="status" aria-live="polite"></span>
             <p class="fs-legal wide">By submitting, you agree to our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.</p>
           </form>
+          <p class="fs-alt">
+            Here to join the team instead? <a href="#join-team">Start here</a>.
+          </p>
           <p class="fs-note">
             Insurance is offered by a Licensed Financial Services Professional
             through Aligned Wealth, a separate company from The One Percent
             Nation. Products and availability vary by state. Sending this form
             is a request for a conversation, not an application for coverage,
             and nothing on this page is tax, legal or investment advice.
+          </p>
+        </div>
+
+        <!-- Recruits go to /join, where the role is preselected. That form
+             tags the contact "Recruiting" and "Aligned Wealth: Recruit", so a
+             recruit never lands in the client pipeline. No pay or income
+             language here (tests/careers.test.mjs holds /join to the same). -->
+        <div class="card" id="join-team">
+          <span class="fs-kicker">Aligned Wealth team</span>
+          <h2>Join the Aligned Wealth team</h2>
+          <p>
+            Looking to build a career, not buy coverage? We are growing a team
+            of financial representatives who help families protect the people
+            who depend on them. You do not need a background in finance. You
+            need to be coachable, consistent, and willing to earn your life
+            license with the team's help.
+          </p>
+          <a class="btn btn-primary" href="/join?role=life-insurance#team-financial">See the role and inquire &rarr;</a>
+          <p class="fs-note">
+            Financial representatives are independent contractors. Aligned
+            Wealth is a separate company from The One Percent Nation. This is
+            not an offer of employment or a contract.
           </p>
         </div>
 

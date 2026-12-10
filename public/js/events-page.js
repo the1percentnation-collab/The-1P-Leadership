@@ -69,7 +69,7 @@ function eventDateBadge(ts) {
 }
 
 function eventCardHtml(e) {
-  const canEdit = state.role === 'owner' || (state.role === 'admin');
+  const canEdit = state.role === 'owner' || state.role === 'staff';
   const badge = eventDateBadge(e.startsAt);
   // Join button priority: the link this member earned by registering (copied
   // onto their registrations mirror by registerForEvent), then the event's

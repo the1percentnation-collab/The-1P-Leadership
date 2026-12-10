@@ -35,6 +35,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // ── Email capture: what the functions think is Telnyx ─────────────────────
 const emails = [];
+const stripeCalls = [];
 const capture = http.createServer((req, res) => {
   let body = '';
   req.on('data', (c) => { body += c; });
@@ -44,6 +45,22 @@ const capture = http.createServer((req, res) => {
       res.writeHead(200, { 'Content-Type': 'application/json' });
       res.end(JSON.stringify({ data: { id: `msg_${emails.length}` } }));
       return;
+    }
+    // The same port stands in for Stripe (run-e2e.sh points STRIPE_API_BASE
+    // here). Only the duplicate subscription exists; everything else is a 404,
+    // which the functions treat as "Stripe did not answer".
+    const json = (o) => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(o)); };
+    if (req.url.startsWith('/v1/subscriptions/sub_dup')) {
+      stripeCalls.push(`${req.method} subscription`);
+      if (req.method === 'DELETE') return json({ id: 'sub_dup', object: 'subscription', status: 'canceled' });
+      return json({
+        id: 'sub_dup', object: 'subscription', status: 'active',
+        latest_invoice: { id: 'in_dup', object: 'invoice', payment_intent: { id: 'pi_dup', object: 'payment_intent' } }
+      });
+    }
+    if (req.method === 'POST' && req.url === '/v1/refunds') {
+      stripeCalls.push(`refund ${body}`);
+      return json({ id: 're_dup', object: 'refund', status: 'succeeded' });
     }
     res.writeHead(404); res.end();
   });
@@ -202,6 +219,52 @@ await t('course console: a member cannot change the list', async () => {
 await t('checkout: an active member cannot start a second membership', async () => {
   const j = await call('createMembershipCheckout', { billing: 'month' }, member.token);
   assert(j.error && j.error.status === 'ALREADY_EXISTS', JSON.stringify(j));
+});
+
+// Two checkout tabs, both paid: the second subscription is cancelled and
+// refunded, and the membership on record is left exactly as it was.
+await t('duplicate: an early invoice for a second subscription is not counted', async () => {
+  const before = (await read(`users/${member.uid}`)).membership;
+  const r = await post(event('invoice.paid', {
+    id: 'in_dup', object: 'invoice', subscription: 'sub_dup', paid: true,
+    parent: { subscription_details: { subscription: 'sub_dup', metadata: META } },
+    subscription_details: { metadata: META },
+    lines: { data: [{ period: { start: PERIOD_END - 2592000, end: PERIOD_END } }] }
+  }));
+  assert(r.status === 200, `status ${r.status}: ${r.text}`);
+  const after = (await read(`users/${member.uid}`)).membership;
+  assert(after.subscriptionId === SUB, JSON.stringify(after));
+  assert(after.paidMonths === before.paidMonths, `${before.paidMonths} -> ${after.paidMonths}`);
+});
+
+await t('duplicate: a second paid checkout is cancelled and refunded', async () => {
+  const sent = emails.length;
+  const dup = event('checkout.session.completed', {
+    ...checkout.data.object, id: 'cs_mb_dup', subscription: 'sub_dup'
+  });
+  const r = await post(dup);
+  assert(r.status === 200, `status ${r.status}: ${r.text}`);
+  const u = await read(`users/${member.uid}`);
+  assert(u.membershipActive === true && u.membership.subscriptionId === SUB, JSON.stringify(u.membership));
+  assert(stripeCalls.includes('DELETE subscription'), JSON.stringify(stripeCalls));
+  assert(stripeCalls.some((c) => /^refund .*payment_intent=pi_dup/.test(c)), JSON.stringify(stripeCalls));
+  const p = await read(`users/${member.uid}/purchases/cs_mb_dup`);
+  assert(p && p.status === 'duplicate_refunded' && p.duplicateOf === SUB, JSON.stringify(p));
+  assert((await read('config/membership')).foundingCount === 5, 'a duplicate took a founding spot');
+  for (let i = 0; i < 10 && emails.length === sent; i++) await sleep(300);
+  const note = emails.slice(sent).find((e) => /Duplicate membership payment refunded/.test(e.subject));
+  assert(note, JSON.stringify(emails.slice(sent).map((e) => e.subject)));
+
+  // Stripe re-sending the event must not cancel or refund a second time.
+  const calls = stripeCalls.length;
+  assert((await post(event('checkout.session.completed', dup.data.object))).status === 200);
+  assert(stripeCalls.length === calls, JSON.stringify(stripeCalls.slice(calls)));
+});
+
+await t('duplicate: the cancelled second subscription does not end the membership', async () => {
+  const r = await post(event('customer.subscription.deleted', { id: 'sub_dup', object: 'subscription', status: 'canceled', metadata: META }));
+  assert(r.status === 200, `status ${r.status}: ${r.text}`);
+  assert((await read(`users/${member.uid}`)).membershipActive === true);
 });
 
 const subObj = (extra) => ({ id: SUB, object: 'subscription', metadata: META, current_period_end: PERIOD_END, ...extra });

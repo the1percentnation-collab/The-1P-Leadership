@@ -104,7 +104,18 @@ function licenseStanding(expiresAtMs, nowMs, graceDays) {
   return now < exp + grace ? 'grace' : 'lapsed';
 }
 
+/**
+ * Which course a recorded-session submission belongs to. Submissions made
+ * before the Leader Coach course had its own review carry no courseSlug and
+ * are all Life Coach sessions.
+ */
+function capstoneCourse(data) {
+  const slug = String((data && data.courseSlug) || '').trim();
+  return slug || '1p-clc';
+}
+
 module.exports = {
+  capstoneCourse,
   CRITERIA,
   CRITERION_LABELS,
   PASS_RULE_DEFAULTS,

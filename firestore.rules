@@ -9,12 +9,24 @@ service cloud.firestore {
     function isOwner() { return isSignedIn() && request.auth.token.role == 'owner'; }
     function isSelf(uid) { return isSignedIn() && request.auth.uid == uid; }
 
-    // Owner, or any user whose users/{uid}.role == 'admin' (company admins).
+    // Platform staff: the owner, or a user whose users/{uid}.role == 'staff'.
+    //
+    // This used to accept role == 'admin', which is what every CLIENT COMPANY
+    // admin carries. That handed each client's admin the whole platform:
+    // course content, orders, coupons, the exam bank, private channels.
+    // Company admins keep their own company through isCompanyAdmin(cid); the
+    // platform-wide checks below are for the owner's own team only. `role` is
+    // frozen against self-writes in users/{uid}, so 'staff' can only be set
+    // by the Admin SDK.
     function isAnyAdmin() {
       return isOwner()
         || (isSignedIn()
             && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'staff');
+    }
+    // A company admin acting inside their own company's feed.
+    function isAdminOfPostCompany(data) {
+      return data.get('companyId', null) != null && isCompanyAdmin(data.companyId);
     }
 
     // Class-funnel admin. The Class Console (/class-admin.html) and its
@@ -794,10 +806,12 @@ service cloud.firestore {
         && isLegalChannel(request.resource.data)
         && (!('pinned' in request.resource.data) || request.resource.data.pinned == false)
         // #announcements is for the owner and admins, as its header says.
-        && (request.resource.data.get('category', 'general') != 'announcements' || isAnyAdmin())
+        && (request.resource.data.get('category', 'general') != 'announcements' || isAnyAdmin()
+            || isAdminOfPostCompany(request.resource.data))
         // The badge beside a post is drawn from authorRole, so a member may
         // not label their own post as written by an owner or admin.
-        && (request.resource.data.get('authorRole', 'user') == 'user' || isAnyAdmin())
+        && (request.resource.data.get('authorRole', 'user') == 'user' || isAnyAdmin()
+            || (request.resource.data.authorRole == 'admin' && isAdminOfPostCompany(request.resource.data)))
         && (
           !('mentionedUids' in request.resource.data)
           || (request.resource.data.mentionedUids is list
@@ -1338,19 +1352,13 @@ service cloud.firestore {
       // Public read: events are front-facing so anyone (signed in or not) can
       // view them and register from the public Events page.
       allow read: if true;
-      allow create, update, delete: if isOwner()
-        || (isSignedIn()
-            && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+      allow create, update, delete: if isAnyAdmin();
 
       // Registrations — written only by the registerForEvent Cloud Function
       // (Admin SDK). Readable by organizers (owner/admin) to see attendance;
       // attendee PII is not exposed to the general public.
       match /registrations/{regId} {
-        allow read: if isOwner()
-          || (isSignedIn()
-              && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-              && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'admin');
+        allow read: if isAnyAdmin();
         allow write: if false;
       }
 

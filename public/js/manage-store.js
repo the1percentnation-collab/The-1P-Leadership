@@ -273,7 +273,7 @@ async function main() {
   if (!u) { location.replace('/login.html?next=' + encodeURIComponent('/manage-store.html' + location.search)); return; }
   const info = await getRoleInfo(true);
   renderTopbar({ user: u, role: info.role, currentPage: null });
-  if (!info.isAdmin) { location.replace('/index.html'); return; }
+  if (!info.isStaff) { location.replace('/index.html'); return; }
   $('panel').style.display = 'block';
   wireTabs();
   await loadCatalog();

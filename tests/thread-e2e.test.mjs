@@ -74,7 +74,7 @@ await admin(async (db) => {
   await setDoc(doc(db, 'users/globexfan'), { role: 'user', companyId: 'globex', ...follow });
   await setDoc(doc(db, 'users/inner1'), { role: 'user', companyId: null });
   await setDoc(doc(db, 'users/inner2'), { role: 'user', companyId: null, channelAlerts: { secret: 'mentions' } });
-  await setDoc(doc(db, 'users/staff'), { role: 'admin', companyId: null });
+  await setDoc(doc(db, 'users/staff'), { role: 'staff', companyId: null });
 });
 
 const post = (text, extra = {}) => ({

@@ -3,11 +3,12 @@ service firebase.storage {
   match /b/{bucket}/o {
 
     // Mirrors firestore.rules isAnyAdmin(): owner custom claim OR
-    // users/{uid}.role == 'admin' (cross-service Firestore lookup).
+    // users/{uid}.role == 'staff' (cross-service Firestore lookup). A client
+    // company's admin (role 'admin') is not platform staff.
     function isCourseAdmin() {
       return request.auth != null && (
         request.auth.token.role == 'owner' ||
-        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'admin'
+        firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data.role == 'staff'
       );
     }
 

@@ -480,7 +480,6 @@ function renderCapstone() {
         <div class="meta-item"><div class="meta-dot"></div> Anthony reviews</div>
       </div>
     </div>
-    ${store.isComplete(6) ? '<div class="completion-banner"><h3>✓ Capstone Submitted — Awaiting Review</h3><p>Your submission is in. Anthony will review your practicum and issue your certification within 5 business days.</p></div>' : ''}
     <div class="lesson-block">
       <h2>Practicum Requirements</h2>
       <p>To complete the 1P-CLC Capstone, you must conduct a minimum 30-minute coaching session with a real person (not a friend roleplaying). The session must be recorded with the subject's consent, or conducted live in front of Anthony during a scheduled review call.</p>
@@ -489,7 +488,7 @@ function renderCapstone() {
         <li>Must follow the 1P Coaching Session Structure from Module 3</li>
         <li>Must demonstrate use of at least 5 powerful questions from the question bank</li>
         <li>Must not slip into advising, fixing, or problem-solving mode</li>
-        <li>A brief written reflection (300+ words) submitted with the recording</li>
+        <li>A written reflection (300+ words) submitted with the recording</li>
       </ul>
     </div>
     <div class="lesson-block">
@@ -524,12 +523,9 @@ function renderCapstone() {
         <span class="exercise-title">Practicum Reflection (Required — 300+ words)</span>
       </div>
       <p>After completing your coaching session, write your reflection below. Include what went well, where you struggled, what you would do differently, and what the experience revealed about you as a coach.</p>
-      ${notesField('m6', 'Write your 300+ word practicum reflection here. This is submitted alongside your recording for Anthony\'s review...', '200px')}
+      ${notesField('m6', 'Write your 300+ word practicum reflection here. It is sent with your recording when you submit below...', '200px')}
     </div>
-    <div class="callout">
-      <div class="callout-label">Ready to Submit?</div>
-      <p>Email your recording link and this reflection to certify@theonepercentnation.com with subject line: "1P-CLC Capstone Submission — [Your Name]". Anthony will review within 5 business days and reach out with your certification status.</p>
-    </div>
+    <div id="leader-capstone-slot"></div>
   `;
 }
 

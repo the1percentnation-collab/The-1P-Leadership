@@ -95,7 +95,7 @@ await env.withSecurityRulesDisabled(async (ctx) => {
   await setDoc(doc(db, 'books/i-cant'), { title: 'I Can\'t: Is Not A Strategy', author: 'Anthony Brown Sr.', status: 'live', version: '1', filePath: 'books/i-cant/book.epub', buyHref: '/bundle.html' });
   await setDoc(doc(db, `users/${ownerUid}`), { email: 'owner@e2e.test', role: 'user', onboardingComplete: true, ownedBookIds: ['i-cant'] });
   await setDoc(doc(db, `users/${otherUid}`), { email: 'other@e2e.test', role: 'user', onboardingComplete: true, ownedBookIds: [] });
-  await setDoc(doc(db, `users/${adminUid}`), { email: 'admin@e2e.test', role: 'admin', onboardingComplete: true });
+  await setDoc(doc(db, `users/${adminUid}`), { email: 'admin@e2e.test', role: 'staff', onboardingComplete: true });
   await setDoc(doc(db, 'courses/bundle-icant'), { title: 'The Complete I Can\'t Experience', status: 'live', kind: 'bundle', price: 197 });
   await uploadBytes(ref(ctx.storage(`gs://${BUCKET}`), 'books/i-cant/book.epub'), epubBytes, { contentType: 'application/epub+zip' });
   // Free samples: open access, one live and one still being proofed.

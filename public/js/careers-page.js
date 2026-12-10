@@ -81,6 +81,12 @@ function render() {
   // A link like /join?role=coach arrives with the role already chosen.
   const wanted = roleByKey(new URLSearchParams(location.search).get('role'));
   if (wanted) $('j-role').value = wanted.key;
+
+  // The teams are drawn after load, so a link like /join#team-financial
+  // (from the Financial Services page) has nothing to jump to on arrival.
+  // Jump now that the section exists.
+  const target = location.hash && document.getElementById(location.hash.slice(1));
+  if (target) target.scrollIntoView({ block: 'start' });
 }
 
 function show(text, isErr) {

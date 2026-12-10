@@ -472,7 +472,7 @@ async function main() {
   if (!u) { location.replace('/login.html?next=' + encodeURIComponent('/manage-library.html')); return; }
   const info = await getRoleInfo(true);
   renderTopbar({ user: u, role: info.role, currentPage: 'library-admin' });
-  if (!info.isAdmin) { location.replace('/index.html'); return; }
+  if (!info.isStaff) { location.replace('/index.html'); return; }
   $('panel').style.display = 'block';
   // Held until the books and courses are in, so the "Attached to courses"
   // list in the modal is never opened empty.

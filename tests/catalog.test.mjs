@@ -6,7 +6,7 @@ import assert from 'node:assert';
 import { loadPure } from './_load-pure.mjs';
 
 const {
-  normalizeCourse, normalizeProduct, isOnSale, visibleOn, hrefFor, isExternal,
+  normalizeCourse, normalizeProduct, isEmptyCourse, isOnSale, visibleOn, hrefFor, isExternal,
   ctaFor, nextLaunch, filterByTab, sortForDisplay
 } = await loadPure('catalog-core.js');
 const { priceInfo, saleEnded, freeJoinNote } = await loadPure('pricing.js');
@@ -352,6 +352,55 @@ ok('display order is live first, then the owner\'s sort order', () => {
     normalizeProduct(product({ id: 'live1', status: 'live', sortOrder: 1 }))
   ];
   assert.deepStrictEqual(sortForDisplay(items).map((i) => i.id), ['live1', 'live2', 'soon']);
+});
+
+// ── Empty courses stay off every listing ─────────────────────────────────
+
+ok('a course with no published lesson is hidden, and comes back with its first lesson', () => {
+  const empty = course({ publishedModuleCount: 0 });
+  assert.strictEqual(isEmptyCourse(empty, { now: NOW }), true);
+  assert.strictEqual(normalizeCourse(empty, { now: NOW }).status, 'hidden');
+  assert.strictEqual(visibleOn(normalizeCourse(empty, { now: NOW }), 'site'), false);
+  assert.strictEqual(visibleOn(normalizeCourse(empty, { now: NOW }), 'dashboard'), false);
+  const one = course({ publishedModuleCount: 1 });
+  assert.strictEqual(isEmptyCourse(one, { now: NOW }), false);
+  assert.strictEqual(normalizeCourse(one, { now: NOW }).status, 'live');
+});
+
+ok('coming soon with nothing in it is hidden too', () => {
+  assert.strictEqual(normalizeCourse(course({ status: 'coming-soon', publishedModuleCount: 0 }), { now: NOW }).status, 'hidden');
+});
+
+ok('a course that was never counted is left alone', () => {
+  // No count yet (the tick has not run, or the record predates it): never hide.
+  assert.strictEqual(isEmptyCourse(course(), { now: NOW }), false);
+  // moduleCount is the author's total and includes drafts; it is not the signal.
+  assert.strictEqual(isEmptyCourse(course({ moduleCount: 0 }), { now: NOW }), false);
+  assert.strictEqual(normalizeCourse(course(), { now: NOW }).status, 'live');
+});
+
+ok('a registry course with no database record has no lessons, so it is hidden', () => {
+  assert.strictEqual(isEmptyCourse(course({ status: 'coming-soon', _noDoc: true }), { now: NOW }), true);
+  // ...unless the record says otherwise.
+  assert.strictEqual(isEmptyCourse(course({ _noDoc: true, publishedModuleCount: 3 }), { now: NOW }), false);
+});
+
+ok('a future launch date keeps an empty course listed as coming soon', () => {
+  const announced = course({ status: 'coming-soon', publishedModuleCount: 0, launchDate: new Date(NOW + 5 * DAY) });
+  assert.strictEqual(isEmptyCourse(announced, { now: NOW }), false);
+  assert.strictEqual(normalizeCourse(announced, { now: NOW }).status, 'coming-soon');
+  // Once the date passes with nothing published, it drops off.
+  const missed = course({ status: 'live', publishedModuleCount: 0, launchDate: new Date(NOW - DAY) });
+  assert.strictEqual(isEmptyCourse(missed, { now: NOW }), true);
+});
+
+ok('bundles and code-rendered courses are never treated as empty', () => {
+  assert.strictEqual(isEmptyCourse(course({ slug: 'bundle-icant', status: 'bundle', _noDoc: true }), { now: NOW }), false);
+  assert.strictEqual(isEmptyCourse(course({ slug: 'b', bundleHref: '/bundle', publishedModuleCount: 0 }), { now: NOW }), false);
+  assert.strictEqual(isEmptyCourse(course({ slug: 'icant', publishedModuleCount: 0 }), { now: NOW }), false);
+  assert.strictEqual(isEmptyCourse(course({ slug: '1p-clc-leader', _noDoc: true }), { now: NOW }), false);
+  // Moved to the database, a code course is counted like any other.
+  assert.strictEqual(isEmptyCourse(course({ slug: 'icant', contentSource: 'firestore', publishedModuleCount: 0 }), { now: NOW }), true);
 });
 
 console.log(`\n${passed} checks passed.`);

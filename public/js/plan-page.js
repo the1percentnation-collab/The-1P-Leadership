@@ -16,7 +16,7 @@ import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/fireba
 import {
   collection, getDocs, query, where, orderBy, limit
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
-import { getAssessment } from './assessments-data.js';
+import { getAssessment, ASSESSMENTS } from './assessments-data.js';
 import { listAdminCompanies } from './company-resolver.js';
 import {
   MAX_ACTIVE, MAX_TASKS, TITLE_MAX, TEXT_MAX, NOTE_MAX, DAY_NAMES, TEAM_MIN,
@@ -278,7 +278,7 @@ function buildHtml() {
       return `<a class="mp-card" href="/plan-build?a=${encodeURIComponent(r.slug)}"><b>${esc(def.title)}</b><span>${esc(r.label || '')}${typeof r.score === 'number' && def.mode !== 'profile' ? ` · ${r.score}/100` : ''}</span><span style="color:var(--red);">Build a goal →</span></a>`;
     }).join('')}</div>` : ''}
     <div class="mp-grid">
-      <a class="mp-card" href="/assessments"><b>Take an assessment</b><span>17 free, five minutes each. Your goals come from your own results.</span></a>
+      <a class="mp-card" href="/assessments"><b>Take an assessment</b><span>${ASSESSMENTS.length} free, five minutes each. Your goals come from your own results.</span></a>
       <a class="mp-card" href="/goal-planning"><b>Goal Planner</b><span>Turn an income target and your schedule into a 90-day plan.</span></a>
       <button class="mp-card" type="button" data-op="open-custom" style="text-align:left;cursor:pointer;font:inherit;"><b>Write your own</b><span>A goal in your words, with up to ${MAX_TASKS} tasks.</span></button>
     </div>

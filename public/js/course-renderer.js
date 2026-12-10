@@ -16,6 +16,10 @@ import { lessonVideoHtml } from './video-embed.js';
 import { reportCourseComplete, reviewHref } from './course-completion.js';
 import { stampAnswer } from './workbook-sync-core.js';
 import { syncAnswers, createAnswerSaver } from './workbook-sync.js';
+import {
+  hasQuiz, hasTracker, quizTabHtml, bindQuizTab, trackerTabHtml, bindTrackerTab
+} from './lesson-extras.js';
+import { cleanQuiz, quizPassed, quizAnswerKey, trackerAnswerKey } from './lesson-extras-core.js';
 
 let _purify = null;
 async function getPurify() {
@@ -305,6 +309,33 @@ export async function mountFirestoreCourse(course, { startAt, includeDrafts = fa
     });
   }
 
+  // Quiz and tracker lessons. A member's attempt and ticks are kept with their
+  // workbook answers, so they sync across devices the same way.
+  const extrasIo = {
+    get: (key) => loadWbAnswers(course.slug)[key] || '',
+    set: (key, value) => saveWbAnswer(course.slug, key, value)
+  };
+  if (modules.some(hasQuiz)) {
+    tabs.push({
+      id: 'quiz',
+      label: 'Quiz',
+      html: (pm) => {
+        const m = byId(pm);
+        const saved = extrasIo.get(quizAnswerKey(m.id));
+        return quizTabHtml(m, saved, !!saved);
+      },
+      bind: (root, pm) => bindQuizTab(root, byId(pm), extrasIo)
+    });
+  }
+  if (modules.some(hasTracker)) {
+    tabs.push({
+      id: 'tracker',
+      label: 'Tracker',
+      html: (pm) => { const m = byId(pm); return trackerTabHtml(m, extrasIo.get(trackerAnswerKey(m.id))); },
+      bind: (root, pm) => bindTrackerTab(root, byId(pm), extrasIo)
+    });
+  }
+
   // Course-specific player extras. The Life Coach certification course adds
   // an ALIGN bar, an Hours Log tab, a Certification tab, and the live-call
   // sidebar footer — all defined in clc-certification.js so this renderer
@@ -338,7 +369,17 @@ export async function mountFirestoreCourse(course, { startAt, includeDrafts = fa
     tabs,
     progress: {
       isComplete: (id) => completed.has(id),
-      markComplete: (id) => markComplete(course.slug, id, completed)
+      markComplete: (id) => markComplete(course.slug, id, completed),
+      // A lesson whose quiz is marked required stays open until it is passed.
+      // Owner preview is never held up by it.
+      canComplete: (id) => {
+        if (includeDrafts) return null;
+        const m = modules.find((x) => x.id === id) || {};
+        const quiz = cleanQuiz(m.quiz);
+        if (!quiz || !quiz.required) return null;
+        if (quizPassed(quiz, extrasIo.get(quizAnswerKey(m.id)))) return null;
+        return { tab: 'quiz', message: `Pass the quiz (${quiz.passPct}% or better) to complete this lesson.` };
+      }
     },
     // Drafts are only ever in `modules` during owner preview; finishing a
     // draft-padded module list isn't the same course members will complete, so

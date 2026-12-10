@@ -15,7 +15,7 @@ process.env.GOOGLE_CLOUD_PROJECT = process.env.GCLOUD_PROJECT;
 
 const require = createRequire(import.meta.url);
 const admin = require('../functions/node_modules/firebase-admin');
-const { promoteLaunchedItems } = require('../functions/index.js');
+const { promoteLaunchedItems, syncLessonCounts } = require('../functions/index.js');
 
 const db = admin.firestore();
 const DAY = 24 * 60 * 60 * 1000;
@@ -104,8 +104,44 @@ const real = await promoteLaunchedItems(db);
 ok('a real run after a dry run still flips both', real.courses === 1 && real.products === 1, JSON.stringify(real));
 ok('...and the real run is not marked dry', real.dryRun === undefined);
 
+// ── syncLessonCounts — what listings read to hide an empty course ────────
+// A course's publishedModuleCount is counted from its real lessons. Drafts
+// do not count, a lesson with no `published` field does, and code-rendered
+// courses and bundles are left alone.
+const lc = {
+  'courses/lc-empty':            { title: 'Shell', status: 'live' },
+  'courses/lc-drafts':           { title: 'Drafts only', status: 'live' },
+  'courses/lc-drafts/modules/1': { title: 'Draft', published: false },
+  'courses/lc-real':             { title: 'Real', status: 'live', publishedModuleCount: 9 },
+  'courses/lc-real/modules/1':   { title: 'One', published: true },
+  'courses/lc-real/modules/2':   { title: 'Two' },
+  'courses/lc-real/modules/3':   { title: 'Three', published: false },
+  'courses/icant':               { title: 'Code course', status: 'live' },
+  'courses/lc-bundle':           { title: 'Bundle', status: 'bundle' }
+};
+const lcBatch = db.batch();
+for (const [path, data] of Object.entries(lc)) lcBatch.set(db.doc(path), data);
+await lcBatch.commit();
+const count = async (slug) => (await db.doc('courses/' + slug).get()).data().publishedModuleCount;
+
+const lcDry = await syncLessonCounts(db, { dryRun: true });
+ok('a dry run of the lesson count names what would change and writes nothing',
+  lcDry.dryRun === true && lcDry.wouldChange.includes('lc-empty') && (await count('lc-empty')) === undefined,
+  JSON.stringify(lcDry));
+await syncLessonCounts(db);
+ok('a course with no lessons counts zero', (await count('lc-empty')) === 0);
+ok('a course with only drafts counts zero', (await count('lc-drafts')) === 0);
+ok('published lessons are counted, a lesson with no flag counts, a draft does not', (await count('lc-real')) === 2);
+ok('a code-rendered course and a bundle are never counted',
+  (await count('icant')) === undefined && (await count('lc-bundle')) === undefined);
+await db.doc('courses/lc-drafts/modules/1').set({ published: true }, { merge: true });
+const lcAgain = await syncLessonCounts(db);
+ok('publishing the first lesson brings the count back up', (await count("lc-drafts")) === 1, JSON.stringify(lcAgain));
+ok('a second pass with nothing new writes nothing', (await syncLessonCounts(db)).changed === 0);
+
 // Clean up so a re-run of the suite starts from the same place.
 const del = db.batch();
+for (const path of Object.keys(lc)) del.delete(db.doc(path));
 for (const path of Object.keys({ ...seed, ...dry })) del.delete(db.doc(path));
 await del.commit();
 

@@ -7,7 +7,7 @@
 // Deploy: `npx firebase-tools deploy --only functions --project the-1p-leadership`
 
 const { onCall, onRequest, HttpsError } = require('firebase-functions/v2/https');
-const { onDocumentCreated, onDocumentWritten } = require('firebase-functions/v2/firestore');
+const { onDocumentCreated, onDocumentWritten, onDocumentDeleted } = require('firebase-functions/v2/firestore');
 const { setGlobalOptions } = require('firebase-functions/v2');
 const { defineSecret } = require('firebase-functions/params');
 const _adminModule = require('firebase-admin');
@@ -39,7 +39,7 @@ const sgMail = require('@sendgrid/mail');
 // The Focus Tax calculator's math, shared with the page (generated from
 // public/js/focus-tax-core.js by scripts/build-focus-tax-server.cjs).
 const { computeFocusTax, WORK_WEEKS: FOCUS_TAX_WEEKS } = require('./focus-tax.js');
-const { careerTags, RECRUITING_TAG } = require('./careers.js');
+const { careerTags, RECRUITING_TAG, ALIGNED_WEALTH_RECRUIT_TAG, ALIGNED_WEALTH_ROLES, isAlignedWealthRole } = require('./careers.js');
 const indeedIntake = require('./indeed-intake.js');
 const handSales = require('./hand-sales-core.js');
 const messenger = require('./messenger.js');
@@ -2529,6 +2529,7 @@ async function dispatchCampaign(db, companyId, campaignId, { sentVia = 'manual',
         status: 'sending',
         sentVia,
         sentBy,
+        sendingStartedAt: admin.firestore.FieldValue.serverTimestamp(),
         updatedAt: admin.firestore.FieldValue.serverTimestamp()
       });
       return c;
@@ -2581,6 +2582,11 @@ async function dispatchCampaign(db, companyId, campaignId, { sentVia = 'manual',
     let failed = 0;
     const errorSample = [];
 
+    // Everything from here to the final write used to run unguarded, so a
+    // throw part-way through (a provider error, a bad recipient row) left the
+    // campaign at 'sending' forever with no actions on the page. It now always
+    // ends in a final status with whatever was counted.
+    try {
     // Chunk into batches of 1000.
     const BATCH_SIZE = 1000;
     for (let i = 0; i < recipients.length; i += BATCH_SIZE) {
@@ -2650,6 +2656,23 @@ Unsubscribe: -unsubscribe_url-`;
         console.error('[sendCampaign] batch send failed:', e);
       }
     }
+    } catch (err) {
+      console.error('[sendCampaign] send interrupted:', err);
+      const note = campaignInterruptedNote(accepted, recipients.length, (err && err.message) || err);
+      // Some mail already left: record it as sent with the counts, because a
+      // retry would mail those people twice. Nothing left: it failed.
+      await campaignRef.update({
+        status: accepted > 0 ? 'sent' : 'failed',
+        ...(accepted > 0 ? { sentAt: admin.firestore.FieldValue.serverTimestamp() } : {}),
+        updatedAt: admin.firestore.FieldValue.serverTimestamp(),
+        recipientCount: recipients.length,
+        acceptedCount: accepted,
+        failedCount: Math.max(failed, recipients.length - accepted),
+        interrupted: true,
+        errorSample: [note].concat(errorSample).slice(0, 5)
+      });
+      throw new HttpsError('internal', note);
+    }
 
     await campaignRef.update({
       status: 'sent',
@@ -2690,11 +2713,42 @@ Unsubscribe: -unsubscribe_url-`;
  * Campaigns are read company by company with a single equality filter, which
  * needs no composite or collection-group index.
  */
+// How long a campaign may sit at 'sending' before the tick calls it dead. A
+// send runs inside one function call, which is killed at nine minutes, so
+// anything still 'sending' after half an hour was cut off mid-send.
+const CAMPAIGN_SENDING_STALE_MS = 30 * 60 * 1000;
+
+function campaignInterruptedNote(accepted, total, why) {
+  const reason = String(why || 'unknown error').slice(0, 200);
+  return accepted > 0
+    ? `The send was interrupted after ${accepted} of ${total} recipients (${reason}). Do not resend to the whole list: the first ${accepted} already have it.`
+    : `The send failed before any email went out (${reason}). Duplicate the campaign to try again.`;
+}
+
+/** True when a campaign has been 'sending' for longer than a send can run. */
+function isStaleSendingCampaign(c, now = Date.now()) {
+  if (!c || c.status !== 'sending') return false;
+  const t = c.sendingStartedAt || c.updatedAt;
+  const ms = t && typeof t.toMillis === 'function' ? t.toMillis() : null;
+  // No timestamp at all means it predates the stamp and is long dead.
+  if (ms == null) return true;
+  return now - ms > CAMPAIGN_SENDING_STALE_MS;
+}
+
 async function sendDueCampaigns(db, { dryRun = false, now = Date.now() } = {}) {
   const due = [];
   const missed = [];
+  const stuck = [];
   const companies = await db.collection('companies').get();
   for (const co of companies.docs) {
+    // A send that was killed mid-flight (timeout, crash, redeploy) never
+    // reached its final write. Nothing else moves a campaign out of 'sending',
+    // so it sat there with no actions. It is closed out as failed with a note;
+    // it is never re-sent, because some recipients may already have it.
+    const sending = await co.ref.collection('campaigns').where('status', '==', 'sending').get();
+    for (const d of sending.docs) {
+      if (isStaleSendingCampaign(d.data(), now)) stuck.push({ ref: d.ref, campaignId: d.id });
+    }
     const snap = await co.ref.collection('campaigns').where('status', '==', 'approved').get();
     for (const d of snap.docs) {
       const at = d.data().sendAt;
@@ -2705,10 +2759,36 @@ async function sendDueCampaigns(db, { dryRun = false, now = Date.now() } = {}) {
       else due.push(item);
     }
   }
-  if (dryRun) return { wouldSend: due.map((x) => x.campaignId), missed: missed.map((x) => x.campaignId) };
+  if (dryRun) {
+    return {
+      wouldSend: due.map((x) => x.campaignId),
+      missed: missed.map((x) => x.campaignId),
+      wouldRelease: stuck.map((x) => x.campaignId)
+    };
+  }
 
   let sent = 0;
   const errors = [];
+  const released = [];
+  for (const x of stuck) {
+    try {
+      // Re-read inside a transaction: the send may have finished since.
+      const closed = await db.runTransaction(async (tx) => {
+        const snap = await tx.get(x.ref);
+        if (!snap.exists || !isStaleSendingCampaign(snap.data(), now)) return false;
+        tx.update(x.ref, {
+          status: 'failed',
+          interrupted: true,
+          errorSample: ['The send was cut off before it finished, so some recipients may have received it and others not. Check your email provider\'s activity before sending again, and send any follow-up only to the people who were missed.'],
+          updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+        return true;
+      });
+      if (closed) released.push(x.campaignId);
+    } catch (err) {
+      errors.push(`${x.campaignId}: ${(err && err.message) || err}`);
+    }
+  }
   for (const x of due) {
     try {
       await dispatchCampaign(db, x.companyId, x.campaignId, { sentVia: 'scheduled' });
@@ -2720,6 +2800,7 @@ async function sendDueCampaigns(db, { dryRun = false, now = Date.now() } = {}) {
     }
   }
   const out = { sent, missed: missed.map((x) => x.campaignId) };
+  if (released.length) out.released = released;
   // An `error` key marks the step failed in runTick's summary.
   if (errors.length) out.error = errors.join('; ');
   return out;
@@ -4321,14 +4402,18 @@ function publicProfileFor({ target, targetUid, viewer, viewerIsOwner }) {
   if (!target) return null;
   const t = target || {};
   const v = viewer || {};
-  const staff = (r) => r === 'owner' || r === 'admin';
+  // Platform staff see everyone and are seen by everyone. A client company's
+  // admin keeps the badge beside their name but gets no reach past their own
+  // company.
+  const staff = (r) => r === 'owner' || r === 'staff';
+  const badged = (r) => staff(r) || r === 'admin';
   const visible = viewerIsOwner
     || staff(v.role)
     || staff(t.role)                       // the team is visible to everyone
     || !t.companyId                         // individual members post in the shared community
     || (v.companyId && v.companyId === t.companyId);
   if (!visible) return null;
-  const out = { uid: targetUid, role: staff(t.role) ? t.role : 'user' };
+  const out = { uid: targetUid, role: badged(t.role) ? t.role : 'user' };
   PUBLIC_PROFILE_FIELDS.forEach((k) => {
     const val = t[k];
     if (typeof val === 'string' && val.trim()) out[k] = val.trim().slice(0, 2000);
@@ -4913,7 +4998,7 @@ function threadAlertShouldNotify(uid, user, { post, isPrivate, channelKey, membe
 function canReadThread(uid, user, { post, isPrivate, memberUids }) {
   const role = (user && user.role) || 'user';
   if (isPrivate) {
-    return role === 'owner' || role === 'admin' || (Array.isArray(memberUids) && memberUids.includes(uid));
+    return role === 'owner' || role === 'staff' || (Array.isArray(memberUids) && memberUids.includes(uid));
   }
   return post.companyId == null || role === 'owner' || (!!user.companyId && user.companyId === post.companyId);
 }
@@ -5263,6 +5348,48 @@ exports.onPostCreated = onDocumentCreated(
 exports.onPrivatePostCreated = onDocumentCreated(
   { document: 'channels/{channelKey}/posts/{postId}' },
   (event) => handlePostCreated(event, event.params.channelKey)
+);
+
+// Deleting a post in Firestore leaves its comments and likes behind: they are
+// subcollections, and nothing removed them. They were unreachable from the
+// site but still stored, still counted in exports, and a deleted member's
+// words stayed on file. They now go with the post.
+async function purgePostChildren(db, channelKey, postId) {
+  const postRef = postRefFor(db, channelKey, postId);
+  let removed = 0;
+  for (const name of ['comments', 'likes']) {
+    const col = postRef.collection(name);
+    // Small pages so one busy thread cannot exceed a batch.
+    for (;;) {
+      const snap = await col.limit(300).get();
+      if (snap.empty) break;
+      const batch = db.batch();
+      snap.docs.forEach((d) => batch.delete(d.ref));
+      await batch.commit();
+      removed += snap.size;
+      if (snap.size < 300) break;
+    }
+  }
+  return removed;
+}
+exports.purgePostChildren = purgePostChildren;
+
+async function handlePostDeleted(event, channelKey) {
+  try {
+    const n = await purgePostChildren(admin.firestore(), channelKey, event.params.postId);
+    if (n) console.log(`[onPostDeleted] removed ${n} comments and likes under ${event.params.postId}`);
+  } catch (err) {
+    console.error('[onPostDeleted] cleanup failed:', err && err.message);
+  }
+}
+
+exports.onPostDeleted = onDocumentDeleted(
+  { document: 'posts/{postId}' },
+  (event) => handlePostDeleted(event, null)
+);
+exports.onPrivatePostDeleted = onDocumentDeleted(
+  { document: 'channels/{channelKey}/posts/{postId}' },
+  (event) => handlePostDeleted(event, event.params.channelKey)
 );
 
 // Replace the Phase 2 onCommentCreated to also fan out comment + mention notifs.
@@ -6177,12 +6304,20 @@ function getStripe() {
   return _stripeClient;
 }
 
+// Platform staff: the owner, or a user whose users/{uid}.role is 'staff'.
+// Mirrors isAnyAdmin() in firestore.rules. It used to accept role 'admin',
+// which every client company's admin carries, so each of them could grant
+// course access, issue certifications, edit coupons and read the owner's
+// numbers. Company admins are checked per company by assertCompanyAdmin.
+function isStaffRole(role) {
+  return role === 'owner' || role === 'staff';
+}
 async function isAdminCaller(db, request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) return false;
   if (request.auth.token && request.auth.token.role === 'owner') return true;
   const snap = await db.collection('users').doc(uid).get();
-  return snap.exists && snap.data().role === 'admin';
+  return snap.exists && snap.data().role === 'staff';
 }
 
 // Mirrors priceInfo in public/js/pricing.js: a sale only counts until its
@@ -8822,7 +8957,7 @@ exports.bookFile = onRequest({ cors: false, invoker: 'public', memory: '512MiB',
     if (!book) { res.status(404).send('unknown book'); return; }
     const userSnap = await db.collection('users').doc(token.uid).get();
     const u = userSnap.exists ? (userSnap.data() || {}) : {};
-    const isAdmin = token.role === 'owner' || u.role === 'admin' || u.role === 'owner';
+    const isAdmin = token.role === 'owner' || isStaffRole(u.role);
     const owns = Array.isArray(u.ownedBookIds) && u.ownedBookIds.includes(bookId);
     if (!isAdmin && (!owns || book.status === 'hidden')) { res.status(403).send('not in your library'); return; }
   }
@@ -8911,7 +9046,7 @@ exports.audioPass = onCall(async (request) => {
   const book = bookSnap.exists ? (bookSnap.data() || {}) : null;
   if (!audioCore.isAudioBook(book)) throw new HttpsError('not-found', 'Unknown audiobook.');
   const u = userSnap.exists ? (userSnap.data() || {}) : {};
-  const isAdmin = request.auth.token.role === 'owner' || u.role === 'admin' || u.role === 'owner';
+  const isAdmin = request.auth.token.role === 'owner' || isStaffRole(u.role);
   const owns = Array.isArray(u.ownedBookIds) && u.ownedBookIds.includes(bookId);
   if (!isAdmin && (!owns || book.status === 'hidden')) {
     throw new HttpsError('permission-denied', 'This audiobook isn\'t in your library yet.');
@@ -8958,7 +9093,7 @@ async function audioListener(db, book, bookId, query) {
     if (rec.revoked === true || !same(rec.token)) return null;
     const u = await db.collection('users').doc(rec.uid).get();
     const ud = u.exists ? (u.data() || {}) : {};
-    const isAdmin = ud.role === 'admin' || ud.role === 'owner';
+    const isAdmin = isStaffRole(ud.role);
     const owns = Array.isArray(ud.ownedBookIds) && ud.ownedBookIds.includes(bookId);
     if (!isAdmin && !owns) return null;
     return { uid: rec.uid, admin: isAdmin };
@@ -9054,7 +9189,7 @@ exports.audioFeedLink = onCall(async (request) => {
   const book = bookSnap.exists ? (bookSnap.data() || {}) : null;
   if (!audioCore.isAudioBook(book)) throw new HttpsError('not-found', 'Unknown audiobook.');
   const u = userSnap.exists ? (userSnap.data() || {}) : {};
-  const isAdmin = request.auth.token.role === 'owner' || u.role === 'admin' || u.role === 'owner';
+  const isAdmin = request.auth.token.role === 'owner' || isStaffRole(u.role);
   const owns = Array.isArray(u.ownedBookIds) && u.ownedBookIds.includes(bookId);
   if (!isAdmin && (!owns || book.status === 'hidden')) {
     throw new HttpsError('permission-denied', 'This audiobook isn\'t in your library yet.');
@@ -13082,7 +13217,7 @@ async function runTick(db, { dryRun = false } = {}) {
     return { error: (e && e.message) || String(e) };
   });
 
-  const [sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, campaigns] = await Promise.all([
+  const [sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, lessonCounts, campaigns] = await Promise.all([
     step('sequences', processDueEnrollments(db, { dryRun })),
     // These only ever renew or send; there is nothing to preview, so a dry
     // run skips them rather than pretending to measure something.
@@ -13097,11 +13232,13 @@ async function runTick(db, { dryRun = false } = {}) {
     step('storeDigest', sendStoreDigest(db, { dryRun })),
     step('planReminders', dryRun ? { skipped: 'dryRun' } : sendPlanReminders(db)),
     step('licenses', lapseExpiredLicenses(db, { dryRun })),
+    // Keeps each course's published-lesson count honest, whoever edited it.
+    step('lessonCounts', syncLessonCounts(db, { dryRun })),
     // Approved campaigns whose send time has arrived.
     step('campaigns', sendDueCampaigns(db, { dryRun }))
   ]);
 
-  const steps = { sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, campaigns };
+  const steps = { sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, lessonCounts, campaigns };
   const failedSteps = Object.keys(steps).filter((k) => steps[k] && steps[k].error);
   const summary = { ok: failedSteps.length === 0, dryRun, ms: Date.now() - startedAt, ...steps };
   if (failedSteps.length) summary.failedSteps = failedSteps;
@@ -13516,6 +13653,45 @@ exports.notifyProductInterest = onCall({ secrets: [sendgridKey] }, async (reques
 // than with a range query that would need a composite index per collection.
 // ────────────────────────────────────────────────────────────────
 
+// syncLessonCounts — courses/{slug}.publishedModuleCount is how every listing
+// knows whether a course has anything to open (isEmptyCourse in
+// public/js/catalog-core.js hides a course at 0). Lessons are edited from the
+// course builder, the seed scripts and the MCP connector, so the count is
+// recomputed here from the lessons themselves rather than trusted to each
+// writer. A lesson with no `published` field counts as published, the same
+// as everywhere else.
+//
+// Courses whose lessons ship in the site's code have no modules collection
+// to count; they are skipped until moved over (contentSource: 'firestore').
+const CODE_LESSON_COURSES = ['icant', '1p-clc-leader'];
+function lessonCountSkips(slug, c) {
+  if (CODE_LESSON_COURSES.includes(slug) && (c || {}).contentSource !== 'firestore') return true;
+  return !!c && (c.kind === 'bundle' || c.status === 'bundle' || !!c.bundleHref);
+}
+async function syncLessonCounts(db, { dryRun = false } = {}) {
+  const snap = await db.collection('courses').get();
+  const changed = [];
+  for (const d of snap.docs) {
+    const c = d.data() || {};
+    if (lessonCountSkips(d.id, c)) continue;
+    // Two count queries per course, so the tick costs a couple of reads per
+    // course rather than one per lesson. Drafts are the only lessons that
+    // carry published: false; everything else counts.
+    const mods = d.ref.collection('modules');
+    const [all, drafts] = await Promise.all([
+      mods.count().get(),
+      mods.where('published', '==', false).count().get()
+    ]);
+    const count = Math.max(0, all.data().count - drafts.data().count);
+    if (c.publishedModuleCount === count) continue;
+    changed.push(d.id);
+    if (!dryRun) await d.ref.set({ publishedModuleCount: count }, { merge: true });
+  }
+  const out = { checked: snap.size, changed: changed.length };
+  if (dryRun) { out.dryRun = true; out.wouldChange = changed; }
+  return out;
+}
+
 async function promoteLaunchedItems(db, { dryRun = false } = {}) {
   const now = admin.firestore.Timestamp.now();
   const due = (snap) => snap.docs.filter((d) => {
@@ -13568,13 +13744,14 @@ async function promoteLaunchedItems(db, { dryRun = false } = {}) {
 // ════════════════════════════════════════════════════════════════
 
 const OPN_COURSES = [
-  { slug: '1p-clc',              title: '1P Certified Life Coach',          price: 3497, modules: 8, eyebrow: 'Certification · 16 Weeks', desc: 'Certified in 16 weeks: live weekly coaching, a certification exam, a reviewed session, and an A.L.I.G.N. Practitioner License.' },
+  { slug: '1p-clc',              title: '1P Certified Life Coach',          price: 3497, modules: 8, eyebrow: 'Certification · 16 Weeks', desc: 'Certified in 16 weeks: recorded video lessons, a certification exam, a reviewed session, and an A.L.I.G.N. Practitioner License.' },
   { slug: 'bundle-icant',        title: 'The Complete I Can\'t Experience', price: 197, modules: 10, eyebrow: 'Best Value · Book + Course', desc: 'The course plus the book I Can\'t: Is Not A Strategy in your digital library. A print edition that also ships the paperback is $227 plus shipping. One module per chapter; every workbook is the book\'s own exercise.' },
-  { slug: 'icant',               title: 'I Can\'t: The Course',             price: 197, modules: 10, eyebrow: 'Self-paced', desc: 'The companion to the book, one module per chapter. Not sold separately: it is included in The Complete I Can\'t Experience.' },
-  { slug: 'mindset-foundations', title: 'Mindset Foundations',              price: 197, modules: 5,  eyebrow: 'Self-paced', desc: 'Rewire how you relate to success, setbacks, and self.' },
-  { slug: 'business-alignment',  title: 'Business Alignment',               price: 297, modules: 6,  eyebrow: 'Self-paced', desc: 'Build a business that reflects your values and sustains your life.' },
-  { slug: 'faith-leadership',    title: 'Faith & Leadership',               price: 197, modules: 4,  eyebrow: 'Self-paced', desc: 'Lead from purpose — grounded in principle, not performance.' },
-  { slug: 'performance-discipline', title: 'Performance & Discipline',      price: 247, modules: 5,  eyebrow: 'Self-paced', desc: 'Daily structure and habits that compound into long-term results.' }
+  { slug: 'icant',               title: 'I Can\'t: The Course',             price: 197, modules: 10, eyebrow: 'Self-paced', desc: 'The companion to the book, one module per chapter. Not sold separately: it is included in The Complete I Can\'t Experience.' }
+  // Mindset Foundations, Business Alignment, Faith & Leadership and
+  // Performance & Discipline were listed here with prices and module counts
+  // while they had no lessons. The site hides a course until it has a
+  // published lesson, so the advisor must not sell them either. Add each back
+  // when its content is live.
 ];
 
 function buildCourseKnowledge() {
@@ -13606,6 +13783,7 @@ GUIDELINES:
 - Maintain a warm, encouraging tone aligned with OPN's philosophy of realigning purpose.
 - Keep responses focused and actionable — avoid long walls of text.
 - When recommending courses, briefly explain WHY a specific course fits the member's stated goal.
+- Recommend only the courses listed above. Never name, describe, or quote a price for a course that is not on that list. If someone asks about a topic no listed course covers, say it is not available yet and offer to pass their interest to the course team.
 - You never share other members' data or progress information.
 - If a member suggests a new course topic or learning area they wish OPN offered, acknowledge their suggestion enthusiastically, ask 1-2 clarifying questions about their learning goals and preferred outcomes, then tell them you've submitted their suggestion to the course team. Use the keyword COURSE_SUGGESTION_DETECTED in your response ONLY when you have gathered enough context (after the clarifying exchange) and are ready to log the suggestion — wrap the full suggestion detail in JSON after that keyword like: COURSE_SUGGESTION_DETECTED{"topic":"...","goals":"...","outcomes":"..."}`;
 
@@ -16145,8 +16323,12 @@ exports.getCertificationStatus = onCall(async (request) => {
     if (e.status === 'approved') approvedMinutes += Number(e.minutes) || 0;
     else if (e.status === 'submitted') pendingMinutes += Number(e.minutes) || 0;
   });
-  const capstoneApproved = capsSnap.docs.some((d) => d.data().status === 'approved');
-  const capstoneSubmitted = capsSnap.docs.some((d) => d.data().status === 'submitted');
+  // The capstone collection holds sessions for every certification course.
+  // Only this course's count: an approved Leader Coach practicum must never
+  // satisfy the Life Coach requirement, or the other way round.
+  const capDocs = capsSnap.docs.filter((d) => certCore.capstoneCourse(d.data()) === slug);
+  const capstoneApproved = capDocs.some((d) => d.data().status === 'approved');
+  const capstoneSubmitted = capDocs.some((d) => d.data().status === 'submitted');
   const examPassed = attemptsSnap.docs.some((d) => d.data().passed === true);
   const attemptsUsed = attemptsSnap.docs.filter((d) => d.data().status === 'finished').length;
 
@@ -16154,7 +16336,7 @@ exports.getCertificationStatus = onCall(async (request) => {
   // get back only "approved" or "submitted", so a session sent for another
   // take showed no scores and no feedback, and they had nothing to work from.
   const rule = certCore.passRule(cfg);
-  const capstones = capsSnap.docs
+  const capstones = capDocs
     .map((d) => {
       const c = d.data();
       const reviewed = c.status === 'approved' || c.status === 'revise';
@@ -16235,7 +16417,7 @@ exports.issueCertification = onCall(async (request) => {
     throw new HttpsError('failed-precondition',
       `Only ${Math.floor(approvedMinutes / 60)} of ${cfg.requiredHours} approved practice hours.`);
   }
-  if (capsSnap.empty) {
+  if (!capsSnap.docs.some((d) => certCore.capstoneCourse(d.data()) === slug)) {
     throw new HttpsError('failed-precondition', 'No approved recorded-session review.');
   }
   if (!attemptsSnap.docs.some((d) => d.data().passed === true)) {
@@ -16508,10 +16690,15 @@ exports.createRenewalCheckout = onCall({ secrets: STRIPE_SECRETS }, async (reque
 // planner".
 // ════════════════════════════════════════════════════════════════
 
+// Aligned Wealth leads from this page are clients. Recruits come in through
+// /join (submitLeadForm 'careers') and are tagged ALIGNED_WEALTH_RECRUIT_TAG,
+// so the two never share a pipeline. `alertAs` is how the owner's email names
+// the lead, so a client and a recruit read differently in the inbox.
+const ALIGNED_WEALTH_CLIENT_TAG = 'Aligned Wealth: Client';
 const FIN_SERVICES = {
   'bookkeeping': { label: 'Bookkeeping', tags: ['Financial Services', 'Bookkeeping'], routeKey: 'financial-services' },
-  'insurance': { label: 'Insurance', tags: ['Financial Services', 'Insurance'], routeKey: 'insurance', notify: true },
-  'investments-waitlist': { label: 'Investment planning waitlist', tags: ['Financial Services', 'Investments Waitlist'], routeKey: null }
+  'insurance': { label: 'Insurance', tags: ['Financial Services', 'Insurance', ALIGNED_WEALTH_CLIENT_TAG], routeKey: 'insurance', notify: true, alertAs: 'Aligned Wealth CLIENT (insurance)' },
+  'investments-waitlist': { label: 'Investment planning waitlist', tags: ['Financial Services', 'Investments Waitlist', ALIGNED_WEALTH_CLIENT_TAG], routeKey: null }
 };
 // A page cached from before insurance went live still posts the old key.
 // Treat it as the live inquiry it now is rather than refusing it.
@@ -16566,9 +16753,12 @@ exports.registerServiceInterest = onCall({ secrets: [sendgridKey] }, async (requ
   // notifyOwnerOfLead never throws; a failed email must not fail the form.
   if (service.notify) {
     await notifyOwnerOfLead({
-      source: `Financial Services: ${service.label}`,
+      source: service.alertAs || `Financial Services: ${service.label}`,
       name: name || null, email, phone,
-      fields: notes ? { 'What they asked about': notes } : {},
+      fields: Object.assign(
+        service.alertAs ? { 'Lead type': 'Client (wants coverage)' } : {},
+        notes ? { 'What they asked about': notes } : {}
+      ),
       contactUrl: `${APP_BASE_URL}/contact.html?id=${encodeURIComponent(ref.id)}&companyId=${encodeURIComponent(companyId)}`
     });
   }
@@ -16867,6 +17057,9 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
   if (formType === 'focus-tax' && fields.mode === 'team') tags.push('Corporate', 'Focus Tax: Team');
   // The page sends a role key, never a tag; careerTags maps it to a fixed set.
   if (formType === 'careers') tags.push(...careerTags(fields.role_key));
+  // A financial-team inquiry is an Aligned Wealth recruit, not a client.
+  const awRecruit = formType === 'careers' && isAlignedWealthRole(fields.role_key);
+  if (awRecruit) tags.push(ALIGNED_WEALTH_RECRUIT_TAG);
   // Someone who read a preview end to end is further down the funnel than
   // someone who only opened it, and the book they finished is the offer to
   // put in front of them.
@@ -16915,8 +17108,10 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
   // Cloud Function's runtime can be frozen the moment the handler returns,
   // which would drop an in-flight send.
   await notifyOwnerOfLead({
-    source: form.source,
-    name, email, phone, fields,
+    // The role title comes from the server's own list, never from the form.
+    source: awRecruit ? `Aligned Wealth RECRUIT (${ALIGNED_WEALTH_ROLES[fields.role_key]})` : form.source,
+    name, email, phone,
+    fields: awRecruit ? Object.assign({ 'Lead type': 'Recruit (wants to join the team)' }, fields) : fields,
     contactUrl: `${APP_BASE_URL}/contact.html?id=${encodeURIComponent(ref.id)}`
   });
 
@@ -17182,6 +17377,16 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
   const FV = admin.firestore.FieldValue;
   const resultRef = db.collection('users').doc(uid).collection('assessments').doc(result.slug);
   const prior = await resultRef.get();
+  const priority = isPriorityAssessmentLead(result.profile.role, result.profile.teamSize);
+  // The same answers again are the same sitting, not a retake: a visitor who
+  // unlocked by email and then logged in, or a save retried after a dropped
+  // connection. Recording it twice would count a retake that never happened,
+  // show "what moved" as a row of zeros, and send the owner a second lead.
+  const was = prior.exists ? prior.data() : null;
+  if (was && Array.isArray(was.answers) && was.answers.length && was.answers.length === result.answers.length
+    && was.answers.every((v, i) => v === result.answers[i]) && was.score === result.score) {
+    return { priority, crm: null, duplicate: true };
+  }
   // The result this one replaces, so a retake can show what moved even for
   // results saved before the history below existed.
   const before = prior.exists && prior.data().dims ? {
@@ -17200,7 +17405,8 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
 
   const { role, teamSize } = result.profile;
   const utm = result.utm;
-  const priority = isPriorityAssessmentLead(role, teamSize);
+  // A type or pattern result has no meaningful number out of 100.
+  const scored = result.mode !== 'profile' && Object.keys(result.dims).length > 0;
   let crm = null;
   try {
     const userRef = db.collection('users').doc(uid);
@@ -17220,7 +17426,7 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
         type: 'assessment',
         actorName: 'Assessments',
         description: `Took ${meta.title}: ${result.label || result.score}`
-          + (Object.keys(result.dims).length ? ` (score ${result.score})` : ''),
+          + (scored && result.label ? ` (score ${result.score})` : ''),
         meta: { slug: result.slug, score: result.score, label: result.label, lowest: result.lowest, highest: result.highest, role, teamSize, utm }
       }
     });
@@ -17243,7 +17449,7 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
           phone: user.phone || null,
           fields: {
             Result: result.label || String(result.score),
-            Score: String(result.score),
+            Score: scored ? String(result.score) : 'not scored (type result)',
             Role: role ? ASSESSMENT_ROLES[role] : 'not given',
             Leads: teamSize ? `${teamSize} people` : 'not given',
             Campaign: utm.campaign || utm.source || 'direct'
@@ -17263,7 +17469,8 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
 // the button sets their password; for an existing one it logs them in.
 function assessmentResultsEmail({ firstName, title, score, label, oneLine, actionUrl, isNew }) {
   const hi = firstName ? `Hi ${firstName},` : 'Hi,';
-  const headline = label ? `${label}${score != null ? ` (${score} out of 100)` : ''}` : `${score} out of 100`;
+  const headline = label ? `${label}${score != null ? ` (${score} out of 100)` : ''}`
+    : (score != null ? `${score} out of 100` : 'your full report is ready');
   const button = isNew ? 'Set your password and see your report' : 'Log in to see your report';
   const portalLine = isNew
     ? 'We created your free One Percent portal account with this email. Set a password to open your full report any time, along with every other free assessment.'
@@ -17400,7 +17607,8 @@ exports.claimAssessment = onCall({ secrets: [sendgridKey] }, async (request) => 
     if (isNew) actionUrl = await admin.auth().generatePasswordResetLink(email, { url: `${APP_BASE_URL}${reportPath}` });
     if (emailConfigured()) {
       const msg = assessmentResultsEmail({
-        firstName, title: meta.title, score: Object.keys(result.dims).length ? result.score : null,
+        firstName, title: meta.title,
+        score: result.mode !== 'profile' && Object.keys(result.dims).length ? result.score : null,
         label: result.label, oneLine, actionUrl, isNew
       });
       const customArgs = { type: isNew ? 'welcome' : 'assessment', uid };
@@ -18058,7 +18266,8 @@ async function sendPlanReminders(db, { now = new Date() } = {}) {
 // a CRM tag, and the essay back in one call, so the reader never leaves the
 // page. The essays are free to members, so returning the text to anyone who
 // gives an email is the intended trade, not a leak.
-const READ_SERIES = { 'the-focus-tax': 'The Focus Tax' };
+// One entry per series in scripts/lib/essays.js (tests/reads.test.cjs checks).
+const READ_SERIES = { 'the-focus-tax': 'The Focus Tax', 'money-notes': 'Money Notes' };
 
 function readUnlockEmail({ firstName, seriesTitle, essayTitle, actionUrl }) {
   const hi = firstName ? `Hi ${firstName},` : 'Hi,';
@@ -18236,6 +18445,7 @@ exports.ASSESSMENT_SLUGS = ASSESSMENT_SLUGS;
 // that carry an endpoint definition, so this deploys nothing.
 // ────────────────────────────────────────────────────────────────
 exports.promoteLaunchedItems = promoteLaunchedItems;
+exports.syncLessonCounts = syncLessonCounts;
 // Same, for tests/campaign-schedule.test.mjs.
 exports.sendDueCampaigns = sendDueCampaigns;
 exports.dispatchCampaign = dispatchCampaign;
@@ -18517,6 +18727,70 @@ exports.voidAgreement = onCall(async (request) => {
 
 const membershipCore = require('./membership-core.js');
 
+// A membership checkout stays open for 31 minutes (Stripe's minimum is 30).
+const MEMBERSHIP_CHECKOUT_WINDOW_MS = 31 * 60 * 1000;
+
+/**
+ * A second membership subscription for someone already on one: cancel it and
+ * give the money back, then tell the owner. The first subscription is left
+ * exactly as it was.
+ */
+async function undoDuplicateMembership(db, stripe, { uid, subId, sessionId, currentSubId, email }) {
+  let cancelled = false;
+  let refunded = false;
+  let problem = '';
+  if (stripe && subId) {
+    try {
+      const sub = await stripe.subscriptions.retrieve(subId, { expand: ['latest_invoice.payment_intent'] });
+      const inv = sub && sub.latest_invoice && typeof sub.latest_invoice === 'object' ? sub.latest_invoice : null;
+      const pi = inv && inv.payment_intent
+        ? (typeof inv.payment_intent === 'object' ? inv.payment_intent.id : inv.payment_intent)
+        : null;
+      await stripe.subscriptions.cancel(subId);
+      cancelled = true;
+      if (pi) {
+        await stripe.refunds.create({ payment_intent: String(pi), reason: 'duplicate' });
+        refunded = true;
+      }
+    } catch (e) {
+      problem = String((e && e.message) || e).slice(0, 300);
+      console.error('[membership] duplicate undo failed:', problem);
+    }
+  }
+  await db.collection('users').doc(uid).collection('purchases').doc(sessionId).set({
+    kind: 'membership', mode: 'membership', subscriptionId: subId,
+    status: refunded ? 'duplicate_refunded' : 'duplicate',
+    duplicateOf: currentSubId || null,
+    createdAt: admin.firestore.FieldValue.serverTimestamp()
+  }, { merge: true });
+  if (emailConfigured()) {
+    try {
+      const done = cancelled && refunded;
+      await sendEmail({
+        to: NOTIFY_EMAIL,
+        from: { email: FROM_EMAIL, name: FROM_NAME_DEFAULT },
+        replyTo: REPLY_TO,
+        subject: done ? 'Duplicate membership payment refunded' : 'ACTION NEEDED: duplicate membership payment',
+        text: [
+          `${email || uid} paid for the membership a second time while already a member.`,
+          '',
+          done
+            ? 'The second subscription was cancelled and the payment refunded automatically. Their original membership is unchanged. Nothing for you to do.'
+            : `The second subscription ${cancelled ? 'was cancelled' : 'could NOT be cancelled'} and the payment ${refunded ? 'was refunded' : 'was NOT refunded'}. Open Stripe and finish it by hand.`,
+          '',
+          `Duplicate subscription: ${subId || 'unknown'}`,
+          `Original subscription: ${currentSubId || 'unknown'}`,
+          problem ? `Error: ${problem}` : ''
+        ].filter((l) => l !== null).join('\n'),
+        customArgs: { type: 'membership_duplicate' }
+      });
+    } catch (e) {
+      console.warn('[membership] duplicate notice failed:', e && e.message);
+    }
+  }
+  return { cancelled, refunded };
+}
+
 async function membershipConfig(db) {
   const ref = db.collection('config').doc('membership');
   const snap = await ref.get();
@@ -18566,6 +18840,30 @@ exports.createMembershipCheckout = onCall({ secrets: STRIPE_SECRETS }, async (re
   if (membershipCore.isActiveMember(user)) {
     throw new HttpsError('already-exists', 'You are already a member.');
   }
+  // One open checkout per person. A second click, a second tab, or coming
+  // back before the webhook had switched the membership on used to open a
+  // second checkout, and paying both left the member on two subscriptions.
+  const open = user.membershipCheckout || null;
+  const openedMs = open && open.createdAt && typeof open.createdAt.toMillis === 'function' ? open.createdAt.toMillis() : 0;
+  if (open && open.sessionId && Date.now() - openedMs < MEMBERSHIP_CHECKOUT_WINDOW_MS) {
+    let prior = null;
+    try { prior = await stripe.checkout.sessions.retrieve(String(open.sessionId)); } catch (e) { /* treat as gone */ }
+    // Only ever act on a session that was opened for this person.
+    if (prior && prior.client_reference_id === uid) {
+      if (prior.status === 'complete') {
+        throw new HttpsError('already-exists',
+          'Your payment went through and your membership is being switched on. Refresh this page in a minute.');
+      }
+      if (prior.status === 'open' && prior.url) {
+        if (open.billing === billing) {
+          return { ok: true, url: prior.url, plan: open.plan || null, reused: true };
+        }
+        // They changed between monthly and annual: close the old one first.
+        try { await stripe.checkout.sessions.expire(prior.id); } catch (e) { /* it may have just expired */ }
+      }
+    }
+  }
+
   const config = await membershipConfig(db);
   const plan = membershipCore.planForSignup(config.foundingCount);
   const dollars = membershipCore.priceFor(plan, billing);
@@ -18573,6 +18871,9 @@ exports.createMembershipCheckout = onCall({ secrets: STRIPE_SECRETS }, async (re
   const label = membershipCore.PLANS[plan].label;
 
   const session = await stripe.checkout.sessions.create({
+    // Stripe's shortest checkout lifetime, so an abandoned tab cannot be paid
+    // hours later on top of a membership started somewhere else.
+    expires_at: Math.floor((Date.now() + MEMBERSHIP_CHECKOUT_WINDOW_MS) / 1000),
     mode: 'subscription',
     line_items: [{
       price_data: {
@@ -18590,6 +18891,14 @@ exports.createMembershipCheckout = onCall({ secrets: STRIPE_SECRETS }, async (re
     success_url: `${APP_BASE_URL}/membership?welcome=1`,
     cancel_url: `${APP_BASE_URL}/membership`
   });
+  await db.collection('users').doc(uid).set({
+    membershipCheckout: {
+      sessionId: session.id,
+      billing,
+      plan,
+      createdAt: admin.firestore.FieldValue.serverTimestamp()
+    }
+  }, { merge: true });
   return { ok: true, url: session.url, plan, amount: dollars };
 });
 
@@ -18655,14 +18964,28 @@ async function handleMembershipCheckout(db, stripe, session) {
   const subId = session.subscription ? String(session.subscription) : null;
   const plan = membershipCore.PLANS[meta.plan] ? meta.plan : 'standard';
   const billing = meta.billing === 'year' ? 'year' : 'month';
+  const userRef = db.collection('users').doc(uid);
+  const userNow = (await userRef.get()).data() || {};
+  const prior = userNow.membership || {};
+  // Checked before anything is read from Stripe or written, so a duplicate
+  // never touches the membership on record.
+  if (membershipCore.isDuplicateSubscription(userNow, subId)) {
+    // Stripe retries a webhook it did not get a clean answer to. Undo once.
+    const seen = await userRef.collection('purchases').doc(session.id).get();
+    if (seen.exists && seen.data().duplicateOf !== undefined) return;
+    await undoDuplicateMembership(db, stripe, {
+      uid, subId, sessionId: session.id, currentSubId: prior.subscriptionId,
+      email: (session.customer_details && session.customer_details.email) || session.customer_email
+    });
+    return;
+  }
   let periodEnd = null;
   if (subId && stripe) {
     try { periodEnd = subscriptionPeriodEndMs(await stripe.subscriptions.retrieve(subId)); } catch (e) { /* best-effort */ }
   }
-  const userRef = db.collection('users').doc(uid);
-  const prior = ((await userRef.get()).data() || {}).membership || {};
   await userRef.set({
     membershipActive: true,
+    membershipCheckout: admin.firestore.FieldValue.delete(),
     membership: {
       status: 'active',
       plan,
@@ -18731,6 +19054,11 @@ async function handleMembershipInvoicePaid(db, invoice, meta) {
   const line = invoice.lines && invoice.lines.data && invoice.lines.data[0];
   const periodEnd = line && line.period && line.period.end ? line.period.end * 1000 : null;
   const months = meta.billing === 'year' ? 12 : 1;
+  // The first invoice of a duplicate subscription can arrive before its
+  // checkout event. It must not replace the subscription on record or count
+  // as paid months; the checkout handler cancels and refunds it.
+  const current = (await db.collection('users').doc(uid).get()).data() || {};
+  if (membershipCore.isDuplicateSubscription(current, invoiceSubscriptionId(invoice))) return;
   await db.collection('users').doc(uid).set({
     membershipActive: true,
     membership: {
