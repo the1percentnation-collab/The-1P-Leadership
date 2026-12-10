@@ -1,0 +1,53 @@
+name: Seed lead and recruit sequences
+# Writes the seven follow-up sequences for new leads and new recruits
+# (companies/{id}/sequences/lead-* and recruit-*) by running
+# scripts/seed-lead-sequences.js with the deploy service account.
+#
+# Every sequence is created PAUSED. A paused sequence enrolls nobody and sends
+# nothing, so merging this never emails anyone. Each one is switched on by
+# hand at /sequences.html once its copy has been read. The order to turn them
+# on is in docs/crm-lead-sequences.md.
+#
+# Safe to run on every push: the docs have fixed ids. A re-run never changes
+# whether a sequence is on or off, never overwrites copy the owner has edited
+# in the editor, and contacts already enrolled keep their position.
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'scripts/seed-lead-sequences.js'
+      - '.github/workflows/seed-lead-sequences.yml'
+  workflow_dispatch:
+
+concurrency:
+  group: seed-lead-sequences
+  cancel-in-progress: false
+
+jobs:
+  seed:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Write service account key
+        id: sa
+        env:
+          SA_JSON: ${{ secrets.FIREBASE_SERVICE_ACCOUNT_THE_1P_LEADERSHIP }}
+        run: |
+          echo "$SA_JSON" > "$RUNNER_TEMP/sa.json"
+          echo "path=$RUNNER_TEMP/sa.json" >> "$GITHUB_OUTPUT"
+
+      - name: Install script dependencies
+        working-directory: scripts
+        run: npm ci
+
+      - name: Seed
+        working-directory: scripts
+        env:
+          GOOGLE_APPLICATION_CREDENTIALS: ${{ steps.sa.outputs.path }}
+        run: node seed-lead-sequences.js

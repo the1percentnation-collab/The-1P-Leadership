@@ -13682,6 +13682,32 @@ exports.runAutomationNowForCompany = onCall({ secrets: [sendgridKey] }, async (r
 // whose trigger matches. Inbound SMS/calls stop sequences (wired into the
 // Twilio webhooks via stopEnrollmentsForContact).
 
+/**
+ * Does what happened match what the sequence waits for?
+ *
+ * A sequence with no value takes every event of its type. Most events carry
+ * one value (the new stage, the tag added, the kind of purchase), matched
+ * exactly as before. A booking carries no value of its own, so it passes the
+ * contact's tags, and a booking sequence's value is read as "only contacts
+ * with this tag". That is what keeps an Alignment Audit prep email away from
+ * a recruit who booked an intro call on the same calendar.
+ */
+function triggerValueMatches(want, value) {
+  if (!want) return true;
+  if (Array.isArray(value)) {
+    const w = String(want).trim().toLowerCase();
+    return value.some((v) => String(v).trim().toLowerCase() === w);
+  }
+  return String(want) === String(value);
+}
+
+/** true when the contact carries any of the named tags (case ignored). */
+function hasAnyTag(contact, names) {
+  if (!Array.isArray(names) || !names.length) return false;
+  const have = new Set((Array.isArray(contact && contact.tags) ? contact.tags : []).map((t) => String(t).trim().toLowerCase()));
+  return names.some((n) => have.has(String(n).trim().toLowerCase()));
+}
+
 async function autoEnroll(db, companyId, contact, triggerType, value, source) {
   if (!contact || !contact.id) return 0;
   let seqs;
@@ -13694,11 +13720,19 @@ async function autoEnroll(db, companyId, contact, triggerType, value, source) {
   for (const s of seqs.docs) {
     const seq = s.data();
     const want = (seq.trigger && seq.trigger.value) || null;
-    if (want && String(want) !== String(value)) continue;
+    if (!triggerValueMatches(want, value)) continue;
     if (!seq.steps || !seq.steps.length) continue;
+    // skipIfTagged: contacts this sequence has nothing to say to. A leader
+    // who has already asked for an Alignment Audit is not invited to one.
+    if (hasAnyTag(contact, seq.skipIfTagged)) continue;
     const dupe = await db.collection('companies').doc(companyId).collection('enrollments')
       .where('contactId', '==', contact.id).where('sequenceId', '==', s.id).get();
     if (dupe.docs.some((d) => d.data().status === 'active')) continue;
+    // A sequence marked oncePerContact never runs twice for the same person,
+    // even after it has finished. The Alignment Audit prep email is the case:
+    // a lead who later books a second meeting must not be told their Audit
+    // is on the calendar again.
+    if (seq.oncePerContact === true && !dupe.empty) continue;
     // A sequence marked stopOthersOnEnroll supersedes whatever the contact is
     // already in. Needed where one tag is a deeper version of another: a book
     // preview tags "Chapter Preview" on open and "Preview Finished" at the
@@ -13723,7 +13757,7 @@ async function autoEnroll(db, companyId, contact, triggerType, value, source) {
       .collection('activities').add({
         type: 'sequence_enrolled', description: `Enrolled in sequence: ${seq.name} (${source})`,
         actorUid: 'system', actorName: 'Automation', createdAt: FV.serverTimestamp(),
-        meta: { sequenceId: s.id, trigger: triggerType, value }
+        meta: { sequenceId: s.id, trigger: triggerType, value: Array.isArray(value) ? want : value }
       }).catch(() => {});
     n++;
   }
@@ -13863,7 +13897,11 @@ exports.onAppointmentBooked = onDocumentWritten(
       }).catch(() => {});
     }
     await contactRef.set({ lastActivityAt: FV.serverTimestamp() }, { merge: true });
-    await autoEnroll(db, companyId, { id: c.id, ...c.data() }, 'appointment_booked', null, 'booked an appointment');
+    // The contact's tags ride along as the value, so a booking sequence can be
+    // limited to one kind of lead (see triggerValueMatches).
+    const booker = { id: c.id, ...c.data() };
+    await autoEnroll(db, companyId, booker, 'appointment_booked',
+      Array.isArray(booker.tags) ? booker.tags : [], 'booked an appointment');
   }
 );
 
@@ -18770,6 +18808,10 @@ function planReminderHtml(msg) {
  * goal is stamped either way so it is not looked at again. Returns 'sent' or
  * why it was skipped.
  */
+// The id scripts/seed-lead-sequences.js gives the Priority Lead sequence.
+// tests/lead-sequences.test.cjs fails if the two drift.
+const PRIORITY_LEAD_SEQUENCE_ID = 'lead-priority';
+
 async function sendAuditNudge(db, goalRef, g, today) {
   const FV = admin.firestore.FieldValue;
   const userRef = goalRef.parent.parent;
@@ -18795,6 +18837,15 @@ async function sendAuditNudge(db, goalRef, g, today) {
   // Already asked for an Audit: the note would be noise. Keep the claim so
   // it is never sent later either.
   if (Array.isArray(contact.tags) && contact.tags.includes('Alignment Audit')) return stamp('audit-requested');
+  // The Priority Lead sequence makes the same invitation over its own three
+  // emails. Anyone it has ever enrolled has had the ask (or answered it), so
+  // this note would be a fourth. While that sequence is off it enrolls nobody
+  // and this note carries on exactly as before.
+  try {
+    const inSeq = await db.collection('companies').doc(user.crmCompanyId).collection('enrollments')
+      .where('contactId', '==', contact.id).where('sequenceId', '==', PRIORITY_LEAD_SEQUENCE_ID).limit(1).get();
+    if (!inSeq.empty) return stamp('in-sequence');
+  } catch (e) { console.warn('[plan] audit note sequence check failed:', e && e.message); }
   if (isEmailSuppressed(contact)) return stamp('unsubscribed');
   if (!emailConfigured()) { await release(); return 'email-not-configured'; }
 

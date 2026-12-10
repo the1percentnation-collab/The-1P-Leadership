@@ -164,7 +164,9 @@ ok('a booking stops sequences, then starts the ones set to begin on a booking, o
   const b = block(src, 'exports.onAppointmentBooked = onDocumentWritten(', '\n);\n');
   const marker = b.indexOf(".collection('automation').doc('booked_' + contactId)");
   const stop = b.indexOf("stopEnrollmentsForContact(db, companyId, contactId, 'booked an appointment', { unlessFlag: 'stopOnBooking' })");
-  const enroll = b.indexOf("autoEnroll(db, companyId, { id: c.id, ...c.data() }, 'appointment_booked', null,");
+  // The contact's tags ride along, so a booking sequence can be for one kind
+  // of lead (tests/lead-sequences.test.cjs).
+  const enroll = b.indexOf("autoEnroll(db, companyId, booker, 'appointment_booked',");
   assert.ok(marker > 0 && stop > marker && enroll > stop, `marker ${marker}, stop ${stop}, enroll ${enroll}`);
   assert.ok(/\.create\(\{ contactId, at:/.test(b), 'the marker must be a create, so a second delivery fails');
   // The marker must not be written onto the appointment itself (see the

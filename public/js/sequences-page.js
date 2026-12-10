@@ -65,7 +65,7 @@ function triggerLabel(seq) {
   if (t.id === 'stage_change') { const st = STAGES.find((s) => s.id === v); return `Enters ${st ? st.label : (v || 'any stage')}`; }
   if (t.id === 'disposition') { const d = CALL_DISPOSITIONS.find((x) => x.id === v); return `Call: ${d ? d.label : (v || 'any outcome')}`; }
   if (t.id === 'tag_added') return `Tag #${v || 'any'}`;
-  if (t.id === 'appointment_booked') return 'Books an appointment';
+  if (t.id === 'appointment_booked') return v ? `Books an appointment, tagged #${v}` : 'Books an appointment';
   if (t.id === 'purchase') { const k = PURCHASE_KINDS.find((x) => x.id === v); return `Buys: ${k ? k.label.toLowerCase() : 'anything'}`; }
   return 'Manual';
 }
@@ -126,6 +126,7 @@ function triggerValueHtml(d) {
   if (t === 'stage_change') return `<select class="c-input crm-select" id="seq-trigger-value"><option value="">Any stage</option>${STAGES.map((s) => `<option value="${s.id}" ${d.trigger.value === s.id ? 'selected' : ''}>${escapeHtml(s.label)}</option>`).join('')}</select>`;
   if (t === 'disposition') return `<select class="c-input crm-select" id="seq-trigger-value"><option value="">Any outcome</option>${CALL_DISPOSITIONS.map((x) => `<option value="${x.id}" ${d.trigger.value === x.id ? 'selected' : ''}>${escapeHtml(x.label)}</option>`).join('')}</select>`;
   if (t === 'tag_added') return `<input class="c-input" id="seq-trigger-value" placeholder="tag name (without #)" value="${escapeHtml(d.trigger.value || '')}" />`;
+  if (t === 'appointment_booked') return `<input class="c-input" id="seq-trigger-value" placeholder="any contact, or a tag name (without #)" value="${escapeHtml(d.trigger.value || '')}" />`;
   if (t === 'purchase') return `<select class="c-input crm-select" id="seq-trigger-value"><option value="">Any purchase</option>${PURCHASE_KINDS.map((x) => `<option value="${x.id}" ${d.trigger.value === x.id ? 'selected' : ''}>${escapeHtml(x.label)}</option>`).join('')}</select>`;
   return '';
 }
@@ -176,8 +177,8 @@ function renderEditor() {
             ${SEQUENCE_TRIGGERS.map((t) => `<option value="${t.id}" ${d.trigger.type === t.id ? 'selected' : ''}>${escapeHtml(t.label)}</option>`).join('')}
           </select></div>
       </div>
-      <div class="crm-field" id="seq-trigger-value-wrap" style="margin-top:10px;${['manual', 'appointment_booked'].includes(d.trigger.type) ? 'display:none;' : ''}">
-        <label>Which one</label>${triggerValueHtml(d)}
+      <div class="crm-field" id="seq-trigger-value-wrap" style="margin-top:10px;${d.trigger.type === 'manual' ? 'display:none;' : ''}">
+        <label>${d.trigger.type === 'appointment_booked' ? 'Only contacts with this tag (leave empty for everyone who books)' : 'Which one'}</label>${triggerValueHtml(d)}
       </div>
       <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;">
         <label class="crm-consent-check"><input type="checkbox" id="seq-active" ${d.active ? 'checked' : ''} /> Active</label>
