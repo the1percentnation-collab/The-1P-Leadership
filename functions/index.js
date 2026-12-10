@@ -6157,7 +6157,21 @@ function getStripe() {
   if (!key) return null;
   if (!_stripeClient) {
     // Lazy require so deploys work before the dependency/key are exercised.
-    _stripeClient = require('stripe')(key);
+    //
+    // Inside the Functions emulator, and nowhere else, STRIPE_API_BASE points
+    // the client at a local stand-in for Stripe so the refund path (which has
+    // to look a payment's checkout session up) can be tested end to end
+    // without a Stripe account or a card. The emulator check is what keeps a
+    // stray setting from ever sending the live key anywhere but Stripe.
+    const base = process.env.FUNCTIONS_EMULATOR === 'true' ? (process.env.STRIPE_API_BASE || '').trim() : '';
+    let opts;
+    if (base) {
+      try {
+        const u = new URL(base);
+        opts = { host: u.hostname, port: Number(u.port) || (u.protocol === 'https:' ? 443 : 80), protocol: u.protocol.replace(':', '') };
+      } catch (e) { opts = undefined; }
+    }
+    _stripeClient = opts ? require('stripe')(key, opts) : require('stripe')(key);
   }
   return _stripeClient;
 }
