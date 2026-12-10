@@ -18058,7 +18058,8 @@ async function sendPlanReminders(db, { now = new Date() } = {}) {
 // a CRM tag, and the essay back in one call, so the reader never leaves the
 // page. The essays are free to members, so returning the text to anyone who
 // gives an email is the intended trade, not a leak.
-const READ_SERIES = { 'the-focus-tax': 'The Focus Tax' };
+// One entry per series in scripts/lib/essays.js (tests/reads.test.cjs checks).
+const READ_SERIES = { 'the-focus-tax': 'The Focus Tax', 'money-notes': 'Money Notes' };
 
 function readUnlockEmail({ firstName, seriesTitle, essayTitle, actionUrl }) {
   const hi = firstName ? `Hi ${firstName},` : 'Hi,';

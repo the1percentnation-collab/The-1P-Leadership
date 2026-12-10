@@ -1,5 +1,5 @@
 name: Seed The Focus Tax
-# Writes the essay series (reads/the-focus-tax and its essays) to Firestore by running
+# Writes both essay series (The Focus Tax and Money Notes, under reads/) to Firestore by running
 # scripts/seed-focus-tax.js with the deploy service account. The public pages
 # at /reads ship with hosting; the full text members read lives in Firestore
 # and only exists once the seed runs. Running it here means a release, or an
@@ -14,6 +14,7 @@ on:
     paths:
       - 'scripts/seed-focus-tax.js'
       - 'scripts/focus-tax-content/**'
+      - 'scripts/money-notes-content/**'
       - 'scripts/lib/essays.js'
       - 'scripts/lib/markdown.js'
       - '.github/workflows/seed-focus-tax.yml'
