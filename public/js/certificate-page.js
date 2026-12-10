@@ -130,7 +130,7 @@ async function main() {
 
   let roleInfo = null;
   try { if (firebaseReady && currentUser()) roleInfo = await getRoleInfo(); } catch (e) {}
-  const isAdmin = !!(roleInfo && roleInfo.isAdmin);
+  const isAdmin = !!(roleInfo && roleInfo.isStaff);
 
   const slug = slugParam();
   const course = slug ? getCourseBySlug(slug, { includeInactive: isAdmin }) : null;

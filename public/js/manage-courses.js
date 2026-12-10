@@ -700,7 +700,7 @@ async function main() {
   }
 
   renderTopbar({ user: u, role: info.role, currentPage: null });
-  if (!info.isAdmin) {
+  if (!info.isStaff) {
     gate(`You are signed in as <b>${escapeHtml(u.email || '')}</b> but this page requires an admin or owner account.`);
     return;
   }

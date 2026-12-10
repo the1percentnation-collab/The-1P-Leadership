@@ -307,6 +307,8 @@ async function syncModuleCount() {
     const snap = await getDocs(collection(db, 'courses', S.slug, 'modules'));
     await setDoc(doc(db, 'courses', S.slug), {
       moduleCount: snap.size,
+      // Listings hide a course until this is above zero (isEmptyCourse).
+      publishedModuleCount: snap.docs.filter((d) => (d.data() || {}).published !== false).length,
       updatedAt: serverTimestamp(),
       updatedBy: _userEmail
     }, { merge: true });
@@ -611,7 +613,10 @@ async function saveModule() {
       updatedAt: serverTimestamp(),
       updatedBy: _userEmail
     };
+    const wasPublished = m.published !== false;
     await setDoc(doc(db, 'courses', S.slug, 'modules', String(m.id)), payload, { merge: true });
+    // Publishing the first lesson is what puts a course back on the listings.
+    if (wasPublished !== payload.published) syncModuleCount();
 
     Object.assign(m, payload, { updatedAt: null });
     btn.disabled = false;

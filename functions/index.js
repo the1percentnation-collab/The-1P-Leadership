@@ -4321,14 +4321,18 @@ function publicProfileFor({ target, targetUid, viewer, viewerIsOwner }) {
   if (!target) return null;
   const t = target || {};
   const v = viewer || {};
-  const staff = (r) => r === 'owner' || r === 'admin';
+  // Platform staff see everyone and are seen by everyone. A client company's
+  // admin keeps the badge beside their name but gets no reach past their own
+  // company.
+  const staff = (r) => r === 'owner' || r === 'staff';
+  const badged = (r) => staff(r) || r === 'admin';
   const visible = viewerIsOwner
     || staff(v.role)
     || staff(t.role)                       // the team is visible to everyone
     || !t.companyId                         // individual members post in the shared community
     || (v.companyId && v.companyId === t.companyId);
   if (!visible) return null;
-  const out = { uid: targetUid, role: staff(t.role) ? t.role : 'user' };
+  const out = { uid: targetUid, role: badged(t.role) ? t.role : 'user' };
   PUBLIC_PROFILE_FIELDS.forEach((k) => {
     const val = t[k];
     if (typeof val === 'string' && val.trim()) out[k] = val.trim().slice(0, 2000);
@@ -4913,7 +4917,7 @@ function threadAlertShouldNotify(uid, user, { post, isPrivate, channelKey, membe
 function canReadThread(uid, user, { post, isPrivate, memberUids }) {
   const role = (user && user.role) || 'user';
   if (isPrivate) {
-    return role === 'owner' || role === 'admin' || (Array.isArray(memberUids) && memberUids.includes(uid));
+    return role === 'owner' || role === 'staff' || (Array.isArray(memberUids) && memberUids.includes(uid));
   }
   return post.companyId == null || role === 'owner' || (!!user.companyId && user.companyId === post.companyId);
 }
@@ -6177,12 +6181,20 @@ function getStripe() {
   return _stripeClient;
 }
 
+// Platform staff: the owner, or a user whose users/{uid}.role is 'staff'.
+// Mirrors isAnyAdmin() in firestore.rules. It used to accept role 'admin',
+// which every client company's admin carries, so each of them could grant
+// course access, issue certifications, edit coupons and read the owner's
+// numbers. Company admins are checked per company by assertCompanyAdmin.
+function isStaffRole(role) {
+  return role === 'owner' || role === 'staff';
+}
 async function isAdminCaller(db, request) {
   const uid = request.auth && request.auth.uid;
   if (!uid) return false;
   if (request.auth.token && request.auth.token.role === 'owner') return true;
   const snap = await db.collection('users').doc(uid).get();
-  return snap.exists && snap.data().role === 'admin';
+  return snap.exists && snap.data().role === 'staff';
 }
 
 // Mirrors priceInfo in public/js/pricing.js: a sale only counts until its
@@ -8822,7 +8834,7 @@ exports.bookFile = onRequest({ cors: false, invoker: 'public', memory: '512MiB',
     if (!book) { res.status(404).send('unknown book'); return; }
     const userSnap = await db.collection('users').doc(token.uid).get();
     const u = userSnap.exists ? (userSnap.data() || {}) : {};
-    const isAdmin = token.role === 'owner' || u.role === 'admin' || u.role === 'owner';
+    const isAdmin = token.role === 'owner' || isStaffRole(u.role);
     const owns = Array.isArray(u.ownedBookIds) && u.ownedBookIds.includes(bookId);
     if (!isAdmin && (!owns || book.status === 'hidden')) { res.status(403).send('not in your library'); return; }
   }
@@ -8911,7 +8923,7 @@ exports.audioPass = onCall(async (request) => {
   const book = bookSnap.exists ? (bookSnap.data() || {}) : null;
   if (!audioCore.isAudioBook(book)) throw new HttpsError('not-found', 'Unknown audiobook.');
   const u = userSnap.exists ? (userSnap.data() || {}) : {};
-  const isAdmin = request.auth.token.role === 'owner' || u.role === 'admin' || u.role === 'owner';
+  const isAdmin = request.auth.token.role === 'owner' || isStaffRole(u.role);
   const owns = Array.isArray(u.ownedBookIds) && u.ownedBookIds.includes(bookId);
   if (!isAdmin && (!owns || book.status === 'hidden')) {
     throw new HttpsError('permission-denied', 'This audiobook isn\'t in your library yet.');
@@ -8958,7 +8970,7 @@ async function audioListener(db, book, bookId, query) {
     if (rec.revoked === true || !same(rec.token)) return null;
     const u = await db.collection('users').doc(rec.uid).get();
     const ud = u.exists ? (u.data() || {}) : {};
-    const isAdmin = ud.role === 'admin' || ud.role === 'owner';
+    const isAdmin = isStaffRole(ud.role);
     const owns = Array.isArray(ud.ownedBookIds) && ud.ownedBookIds.includes(bookId);
     if (!isAdmin && !owns) return null;
     return { uid: rec.uid, admin: isAdmin };
@@ -9054,7 +9066,7 @@ exports.audioFeedLink = onCall(async (request) => {
   const book = bookSnap.exists ? (bookSnap.data() || {}) : null;
   if (!audioCore.isAudioBook(book)) throw new HttpsError('not-found', 'Unknown audiobook.');
   const u = userSnap.exists ? (userSnap.data() || {}) : {};
-  const isAdmin = request.auth.token.role === 'owner' || u.role === 'admin' || u.role === 'owner';
+  const isAdmin = request.auth.token.role === 'owner' || isStaffRole(u.role);
   const owns = Array.isArray(u.ownedBookIds) && u.ownedBookIds.includes(bookId);
   if (!isAdmin && (!owns || book.status === 'hidden')) {
     throw new HttpsError('permission-denied', 'This audiobook isn\'t in your library yet.');
@@ -13082,7 +13094,7 @@ async function runTick(db, { dryRun = false } = {}) {
     return { error: (e && e.message) || String(e) };
   });
 
-  const [sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, campaigns] = await Promise.all([
+  const [sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, lessonCounts, campaigns] = await Promise.all([
     step('sequences', processDueEnrollments(db, { dryRun })),
     // These only ever renew or send; there is nothing to preview, so a dry
     // run skips them rather than pretending to measure something.
@@ -13097,11 +13109,13 @@ async function runTick(db, { dryRun = false } = {}) {
     step('storeDigest', sendStoreDigest(db, { dryRun })),
     step('planReminders', dryRun ? { skipped: 'dryRun' } : sendPlanReminders(db)),
     step('licenses', lapseExpiredLicenses(db, { dryRun })),
+    // Keeps each course's published-lesson count honest, whoever edited it.
+    step('lessonCounts', syncLessonCounts(db, { dryRun })),
     // Approved campaigns whose send time has arrived.
     step('campaigns', sendDueCampaigns(db, { dryRun }))
   ]);
 
-  const steps = { sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, campaigns };
+  const steps = { sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, lessonCounts, campaigns };
   const failedSteps = Object.keys(steps).filter((k) => steps[k] && steps[k].error);
   const summary = { ok: failedSteps.length === 0, dryRun, ms: Date.now() - startedAt, ...steps };
   if (failedSteps.length) summary.failedSteps = failedSteps;
@@ -13516,6 +13530,45 @@ exports.notifyProductInterest = onCall({ secrets: [sendgridKey] }, async (reques
 // than with a range query that would need a composite index per collection.
 // ────────────────────────────────────────────────────────────────
 
+// syncLessonCounts — courses/{slug}.publishedModuleCount is how every listing
+// knows whether a course has anything to open (isEmptyCourse in
+// public/js/catalog-core.js hides a course at 0). Lessons are edited from the
+// course builder, the seed scripts and the MCP connector, so the count is
+// recomputed here from the lessons themselves rather than trusted to each
+// writer. A lesson with no `published` field counts as published, the same
+// as everywhere else.
+//
+// Courses whose lessons ship in the site's code have no modules collection
+// to count; they are skipped until moved over (contentSource: 'firestore').
+const CODE_LESSON_COURSES = ['icant', '1p-clc-leader'];
+function lessonCountSkips(slug, c) {
+  if (CODE_LESSON_COURSES.includes(slug) && (c || {}).contentSource !== 'firestore') return true;
+  return !!c && (c.kind === 'bundle' || c.status === 'bundle' || !!c.bundleHref);
+}
+async function syncLessonCounts(db, { dryRun = false } = {}) {
+  const snap = await db.collection('courses').get();
+  const changed = [];
+  for (const d of snap.docs) {
+    const c = d.data() || {};
+    if (lessonCountSkips(d.id, c)) continue;
+    // Two count queries per course, so the tick costs a couple of reads per
+    // course rather than one per lesson. Drafts are the only lessons that
+    // carry published: false; everything else counts.
+    const mods = d.ref.collection('modules');
+    const [all, drafts] = await Promise.all([
+      mods.count().get(),
+      mods.where('published', '==', false).count().get()
+    ]);
+    const count = Math.max(0, all.data().count - drafts.data().count);
+    if (c.publishedModuleCount === count) continue;
+    changed.push(d.id);
+    if (!dryRun) await d.ref.set({ publishedModuleCount: count }, { merge: true });
+  }
+  const out = { checked: snap.size, changed: changed.length };
+  if (dryRun) { out.dryRun = true; out.wouldChange = changed; }
+  return out;
+}
+
 async function promoteLaunchedItems(db, { dryRun = false } = {}) {
   const now = admin.firestore.Timestamp.now();
   const due = (snap) => snap.docs.filter((d) => {
@@ -13568,7 +13621,7 @@ async function promoteLaunchedItems(db, { dryRun = false } = {}) {
 // ════════════════════════════════════════════════════════════════
 
 const OPN_COURSES = [
-  { slug: '1p-clc',              title: '1P Certified Life Coach',          price: 3497, modules: 8, eyebrow: 'Certification · 16 Weeks', desc: 'Certified in 16 weeks: live weekly coaching, a certification exam, a reviewed session, and an A.L.I.G.N. Practitioner License.' },
+  { slug: '1p-clc',              title: '1P Certified Life Coach',          price: 3497, modules: 8, eyebrow: 'Certification · 16 Weeks', desc: 'Certified in 16 weeks: recorded video lessons, a certification exam, a reviewed session, and an A.L.I.G.N. Practitioner License.' },
   { slug: 'bundle-icant',        title: 'The Complete I Can\'t Experience', price: 197, modules: 10, eyebrow: 'Best Value · Book + Course', desc: 'The course plus the book I Can\'t: Is Not A Strategy in your digital library. A print edition that also ships the paperback is $227 plus shipping. One module per chapter; every workbook is the book\'s own exercise.' },
   { slug: 'icant',               title: 'I Can\'t: The Course',             price: 197, modules: 10, eyebrow: 'Self-paced', desc: 'The companion to the book, one module per chapter. Not sold separately: it is included in The Complete I Can\'t Experience.' },
   { slug: 'mindset-foundations', title: 'Mindset Foundations',              price: 197, modules: 5,  eyebrow: 'Self-paced', desc: 'Rewire how you relate to success, setbacks, and self.' },
@@ -18236,6 +18289,7 @@ exports.ASSESSMENT_SLUGS = ASSESSMENT_SLUGS;
 // that carry an endpoint definition, so this deploys nothing.
 // ────────────────────────────────────────────────────────────────
 exports.promoteLaunchedItems = promoteLaunchedItems;
+exports.syncLessonCounts = syncLessonCounts;
 // Same, for tests/campaign-schedule.test.mjs.
 exports.sendDueCampaigns = sendDueCampaigns;
 exports.dispatchCampaign = dispatchCampaign;

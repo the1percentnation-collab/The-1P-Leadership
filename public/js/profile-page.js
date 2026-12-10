@@ -457,7 +457,7 @@ async function renderView(profile, viewer) {
 async function renderMyNotifSettings(uid, profile, role) {
   const root = $('notif-settings');
   if (!root) return;
-  const isStaff = role === 'owner' || role === 'admin';
+  const isStaff = role === 'owner' || role === 'staff';
   let channels = [];
   try {
     channels = (await listChannels({ isAdmin: isStaff })).filter((c) => canAccessChannel(c, uid, isStaff));

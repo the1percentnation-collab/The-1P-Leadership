@@ -60,8 +60,18 @@ ok('colleagues in the same company can see each other', () => {
 
 ok('the owner can see anyone, and anyone can see the team', () => {
   assert(view({ target: { ...target, companyId: 'co2' }, targetUid: 'u1', viewer: {}, viewerIsOwner: true }));
-  const staff = view({ target: { ...target, companyId: 'co2', role: 'admin' }, targetUid: 'u1', viewer: { role: 'user', companyId: 'co1' } });
-  assert.strictEqual(staff.role, 'admin');
+  const staff = view({ target: { ...target, companyId: 'co2', role: 'staff' }, targetUid: 'u1', viewer: { role: 'user', companyId: 'co1' } });
+  assert.strictEqual(staff.role, 'staff');
+});
+
+ok('a client company admin is not staff: no reach past their own company', () => {
+  // Another company's admin cannot be looked up from outside it...
+  assert.strictEqual(view({ target: { ...target, companyId: 'co2', role: 'admin' }, targetUid: 'u1', viewer: { role: 'user', companyId: 'co1' } }), null);
+  // ...and being an admin does not open other companies' members.
+  assert.strictEqual(view({ target: { ...target, companyId: 'co2' }, targetUid: 'u1', viewer: { role: 'admin', companyId: 'co1' } }), null);
+  // Inside the company they keep the Admin badge.
+  const own = view({ target: { ...target, companyId: 'co1', role: 'admin' }, targetUid: 'u1', viewer: { role: 'user', companyId: 'co1' } });
+  assert.strictEqual(own.role, 'admin');
 });
 
 ok('a missing account is not found, and an empty one reads as "Member"', () => {

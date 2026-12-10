@@ -698,7 +698,7 @@ async function main() {
   // by ?preview=1 and persisted per-tab so roadmap→lesson navigation keeps it.
   let roleInfo = null;
   try { if (firebaseReady && currentUser()) roleInfo = await getRoleInfo(); } catch (e) {}
-  const isAdmin = !!(roleInfo && roleInfo.isAdmin);
+  const isAdmin = !!(roleInfo && roleInfo.isStaff);
   if (urlParam('preview') === '1' && isAdmin) sessionStorage.setItem('1p_owner_preview', '1');
   const preview = isAdmin && sessionStorage.getItem('1p_owner_preview') === '1';
 

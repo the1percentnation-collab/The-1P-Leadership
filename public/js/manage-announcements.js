@@ -243,7 +243,7 @@ async function main() {
   if (!u) { location.replace('/login.html?next=' + encodeURIComponent('/manage-announcements.html')); return; }
   const info = await getRoleInfo(true);
   renderTopbar({ user: u, role: info.role, currentPage: 'announcements-admin' });
-  if (!info.isAdmin) { location.replace('/index.html'); return; }
+  if (!info.isStaff) { location.replace('/index.html'); return; }
   $('panel').style.display = 'block';
   $('btn-new-announcement').addEventListener('click', () => openModal(null));
   await reload();
