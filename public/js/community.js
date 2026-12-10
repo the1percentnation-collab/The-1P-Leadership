@@ -825,8 +825,11 @@ export async function getLeaderboard({ scope = 'global', limit: lim = 20 } = {})
     const res = await call({ scope, limit: lim });
     const rows = (res.data && res.data.rows) || [];
     // Hydrate level locally so the server doesn't need to know thresholds.
+    const count = res.data && res.data.memberCount;
     return {
-      rows: rows.map((r) => ({ ...r, level: levelFromPoints(r.statsPoints) }))
+      rows: rows.map((r) => ({ ...r, level: levelFromPoints(r.statsPoints) })),
+      // Everyone in the community, not just the people with points.
+      memberCount: typeof count === 'number' ? count : null
     };
   } catch (e) {
     console.warn('[community] getLeaderboard failed', e);
