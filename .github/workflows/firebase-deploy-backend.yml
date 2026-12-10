@@ -106,6 +106,9 @@ jobs:
           # 'true' emails the owner on every finished module and capstone
           # (functions/mcp). Unset means off.
           NOTIFY_ON_PROGRESS: ${{ secrets.NOTIFY_ON_PROGRESS }}
+          # Shared secret for the Indeed applicant intake (docs/indeed-intake.md).
+          # Unset means the endpoint answers 503 and nothing is created.
+          INDEED_INTAKE_SECRET: ${{ secrets.INDEED_INTAKE_SECRET }}
         run: |
           : > .env
           set_count=0
@@ -119,7 +122,7 @@ jobs:
                       CRM_TICK_SECRET EMAIL_PROVIDER SENDGRID_WEBHOOK_KEY \
                       INBOUND_EMAIL_DOMAIN INBOUND_EMAIL_TOKEN FUNCTIONS_BASE_URL \
                       META_PAGE_ACCESS_TOKEN META_APP_SECRET META_VERIFY_TOKEN META_HUMAN_AGENT \
-                      NOTIFY_ON_PROGRESS; do
+                      NOTIFY_ON_PROGRESS INDEED_INTAKE_SECRET; do
             value="${!name}"
             if [ -n "$value" ]; then
               printf '%s=%s\n' "$name" "$value" >> .env
