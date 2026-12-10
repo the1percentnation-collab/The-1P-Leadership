@@ -21,7 +21,7 @@ process.env.GOOGLE_CLOUD_PROJECT = process.env.GCLOUD_PROJECT;
 
 const require = createRequire(import.meta.url);
 const admin = require('../functions/node_modules/firebase-admin');
-const { sendDueCampaigns, dispatchCampaign } = require('../functions/index.js');
+const { sendDueCampaigns, dispatchCampaign, purgePostChildren } = require('../functions/index.js');
 
 const db = admin.firestore();
 const HOUR = 60 * 60 * 1000;
@@ -80,6 +80,46 @@ console.log('draft');
 let draftErr = null;
 try { await dispatchCampaign(db, CO, 'draft'); } catch (e) { draftErr = e; }
 ok('dispatching a draft is refused', draftErr && draftErr.code === 'failed-precondition', draftErr && draftErr.message);
+
+// A send killed mid-flight never reached its final write, and nothing else
+// moved a campaign out of 'sending'. The tick now closes those out.
+console.log('stuck in sending');
+const MIN = 60 * 1000;
+await col.doc('stuck').set({ ...base, status: 'sending', sendingStartedAt: at(-2 * HOUR) });
+await col.doc('legacy-stuck').set({ ...base, status: 'sending' });
+await col.doc('in-flight').set({ ...base, status: 'sending', sendingStartedAt: at(-2 * MIN) });
+const dryStuck = await sendDueCampaigns(db, { dryRun: true });
+ok('a dry run reports the stuck ones and writes nothing',
+  JSON.stringify((dryStuck.wouldRelease || []).slice().sort()) === '["legacy-stuck","stuck"]' && (await status('stuck')) === 'sending',
+  JSON.stringify(dryStuck));
+const swept = await sendDueCampaigns(db);
+ok('the tick closes them out as failed', (await status('stuck')) === 'failed' && (await status('legacy-stuck')) === 'failed', JSON.stringify(swept));
+ok('a send still inside its window is left alone', (await status('in-flight')) === 'sending');
+const stuckDoc = (await col.doc('stuck').get()).data();
+ok('the campaign says what happened and is never re-sent',
+  stuckDoc.interrupted === true && /cut off/.test((stuckDoc.errorSample || [])[0] || '') && swept.sent === 0,
+  JSON.stringify(stuckDoc.errorSample));
+ok('a second tick has nothing left to release', !(await sendDueCampaigns(db)).released);
+
+// Deleting a post used to leave its comments and likes stored underneath it.
+console.log('deleted post');
+const post = db.collection('posts').doc('gone');
+await post.set({ text: 'bye' });
+for (let i = 0; i < 5; i++) await post.collection('comments').doc('c' + i).set({ text: 'reply ' + i });
+await post.collection('likes').doc('u1').set({ createdAt: at(0) });
+const keep = db.collection('posts').doc('stays');
+await keep.set({ text: 'hi' });
+await keep.collection('comments').doc('c0').set({ text: 'still here' });
+await post.delete();
+const removed = await purgePostChildren(db, null, 'gone');
+ok('its comments and likes are removed', removed === 6
+  && (await post.collection('comments').get()).empty && (await post.collection('likes').get()).empty, String(removed));
+ok('another post is untouched', (await keep.collection('comments').get()).size === 1);
+const priv = db.collection('channels').doc('co1').collection('posts').doc('p1');
+await priv.collection('comments').doc('c0').set({ text: 'private reply' });
+ok('a private channel post is cleaned the same way',
+  (await purgePostChildren(db, 'co1', 'p1')) === 1 && (await priv.collection('comments').get()).empty);
+ok('a post with nothing under it removes nothing', (await purgePostChildren(db, null, 'never-existed')) === 0);
 
 console.log(`\n${passed} passed`);
 process.exit(process.exitCode || 0);

@@ -17,6 +17,10 @@ import { COURSES } from './courses-registry.js';
 import { loadCourses, getCourses } from './courses-data.js';
 import { parseVideoUrl, videoEmbedHtml, videoFileHtml, providerLabel } from './video-embed.js';
 import { uploadCourseFile, deleteCourseFile, formatBytes } from './course-uploads.js';
+import {
+  parseQuiz, quizToText, cleanQuiz, cleanPassPct, cleanTracker, cleanDays,
+  QUIZ_DEFAULT_PASS, TRACKER_DEFAULT_DAYS, TRACKER_MAX_ITEMS
+} from './lesson-extras-core.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -307,6 +311,8 @@ async function syncModuleCount() {
     const snap = await getDocs(collection(db, 'courses', S.slug, 'modules'));
     await setDoc(doc(db, 'courses', S.slug), {
       moduleCount: snap.size,
+      // Listings hide a course until this is above zero (isEmptyCourse).
+      publishedModuleCount: snap.docs.filter((d) => (d.data() || {}).published !== false).length,
       updatedAt: serverTimestamp(),
       updatedBy: _userEmail
     }, { merge: true });
@@ -535,6 +541,20 @@ function selectModule(id, { force = false } = {}) {
   $('m-summary').value = summary.join('\n');
   $('mc-summary').open = summary.length > 0;
 
+  const quiz = cleanQuiz(m.quiz);
+  $('m-quiz').value = quizToText(quiz);
+  $('m-quiz-pass').value = quiz ? quiz.passPct : QUIZ_DEFAULT_PASS;
+  $('m-quiz-required').checked = !!(quiz && quiz.required);
+  $('mc-quiz').open = !!quiz;
+  showQuizStatus();
+
+  const tracker = cleanTracker(m.tracker);
+  $('m-tr-title').value = (tracker && tracker.title) || '';
+  $('m-tr-intro').value = (tracker && tracker.intro) || '';
+  $('m-tr-items').value = tracker ? tracker.items.join('\n') : '';
+  $('m-tr-days').value = tracker ? tracker.days : TRACKER_DEFAULT_DAYS;
+  $('mc-tracker').open = !!tracker;
+
   S.videoFile = m.videoFile || null;
   renderVideoFileInfo();
 
@@ -577,6 +597,48 @@ function buildWorkbook() {
   };
 }
 
+// The quiz is typed as plain text (see parseQuiz for the format) and stored as
+// structured questions. A quiz with a mistake in it is never saved half-read:
+// buildQuiz throws with the first problem so the owner can fix it.
+function buildQuiz() {
+  const text = $('m-quiz').value;
+  if (!text.trim()) return null;
+  const { questions, problems } = parseQuiz(text);
+  if (problems.length) throw new Error(`Quiz: ${problems[0]}`);
+  if (!questions.length) return null;
+  return {
+    questions,
+    passPct: cleanPassPct($('m-quiz-pass').value),
+    required: $('m-quiz-required').checked
+  };
+}
+
+function showQuizStatus() {
+  const el = $('m-quiz-status');
+  if (!el) return;
+  const text = $('m-quiz').value;
+  if (!text.trim()) { el.textContent = ''; return; }
+  const { questions, problems } = parseQuiz(text);
+  el.style.color = problems.length ? 'var(--red, #ff7070)' : 'var(--gray-light)';
+  el.textContent = problems.length
+    ? problems[0]
+    : `${questions.length} question${questions.length === 1 ? '' : 's'} ready.`;
+}
+
+function buildTracker() {
+  const lines = splitLines($('m-tr-items').value);
+  if (!lines.length) return null;
+  if (lines.length > TRACKER_MAX_ITEMS) {
+    throw new Error(`Tracker: list up to ${TRACKER_MAX_ITEMS} habits. You have ${lines.length}.`);
+  }
+  return cleanTracker({
+    title: $('m-tr-title').value,
+    intro: $('m-tr-intro').value,
+    days: cleanDays($('m-tr-days').value),
+    items: lines
+  });
+}
+
 async function saveModule() {
   const out = $('module-editor-result');
   const m = activeModule();
@@ -588,6 +650,9 @@ async function saveModule() {
     if (rawVideo && !parseVideoUrl(rawVideo)) {
       throw new Error('Video URL not recognized — use a YouTube, Vimeo, or Loom link, or clear the field.');
     }
+    // Read before the button changes, so a quiz mistake leaves the form as is.
+    const quiz = buildQuiz();
+    const tracker = buildTracker();
     const btn = $('btn-module-save');
     btn.disabled = true;
     btn.textContent = 'Saving…';
@@ -606,12 +671,17 @@ async function saveModule() {
       attachments: S.attachments.length ? S.attachments.map((a) => ({ ...a })) : null,
       workbook: buildWorkbook(),
       summary: summary.length ? summary : null,
+      quiz,
+      tracker,
       published: $('m-published').checked,
       sortOrder: m.sortOrder ?? (S.modules.indexOf(m) + 1),
       updatedAt: serverTimestamp(),
       updatedBy: _userEmail
     };
+    const wasPublished = m.published !== false;
     await setDoc(doc(db, 'courses', S.slug, 'modules', String(m.id)), payload, { merge: true });
+    // Publishing the first lesson is what puts a course back on the listings.
+    if (wasPublished !== payload.published) syncModuleCount();
 
     Object.assign(m, payload, { updatedAt: null });
     btn.disabled = false;
@@ -647,6 +717,8 @@ async function addLesson() {
       attachments: null,
       workbook: null,
       summary: null,
+      quiz: null,
+      tracker: null,
       published: false,
       sortOrder: S.modules.length + 1,
       updatedAt: serverTimestamp(),
@@ -746,6 +818,24 @@ async function togglePreview() {
         <ul style="margin-top:8px;">${summary.map((s) => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
       </div>` : '');
 
+    // Quiz and tracker, summarised the way the workbook is. A quiz with a
+    // mistake in it shows the mistake here instead of a half-read quiz.
+    const quizParsed = $('m-quiz').value.trim() ? parseQuiz($('m-quiz').value) : null;
+    const trackerItems = splitLines($('m-tr-items').value);
+    const activityRows =
+      (quizParsed ? `<div style="margin-top:24px; border-top:1px solid rgba(255,255,255,.08); padding-top:16px;">
+        <div class="academy-eyebrow">Quiz tab</div>
+        ${quizParsed.problems.length
+          ? `<p style="margin-top:8px; color:var(--red, #ff7070);">${escapeHtml(quizParsed.problems[0])}</p>`
+          : `<p style="margin-top:8px;">${quizParsed.questions.length} question${quizParsed.questions.length === 1 ? '' : 's'}, pass mark ${cleanPassPct($('m-quiz-pass').value)}%${$('m-quiz-required').checked ? ', required to complete the lesson' : ''}.</p>
+             <ol>${quizParsed.questions.map((q) => `<li>${escapeHtml(q.q)}<br><span style="color:var(--gray-mid); font-size:12px;">Answer: ${escapeHtml(q.options[q.answer])}</span></li>`).join('')}</ol>`}
+      </div>` : '') +
+      (trackerItems.length ? `<div style="margin-top:24px; border-top:1px solid rgba(255,255,255,.08); padding-top:16px;">
+        <div class="academy-eyebrow">Tracker tab</div>
+        <p style="margin-top:8px;">${cleanDays($('m-tr-days').value)} days</p>
+        <ul>${trackerItems.slice(0, TRACKER_MAX_ITEMS).map((t) => `<li>${escapeHtml(t)}</li>`).join('')}</ul>
+      </div>` : '');
+
     const attachRows = S.attachments.length
       ? `<div style="margin-top:24px; border-top:1px solid rgba(255,255,255,.08); padding-top:16px;">
           <div class="academy-eyebrow">Resources</div>
@@ -762,6 +852,7 @@ async function togglePreview() {
         (subtitle ? `<p class="lesson-subtitle">${escapeHtml(subtitle)}</p>` : '') +
       `</div>` +
       `<div class="lesson-body">${purify.sanitize(quillHtml() || '', { USE_PROFILES: { html: true } })}</div>` +
+      activityRows +
       attachRows +
       extras;
     S.htmlWasOpen = src.style.display !== 'none';
@@ -1294,6 +1385,7 @@ export function initBuilder(options = {}) {
   form.addEventListener('input', (e) => {
     markDirty();
     if (e.target && e.target.id === 'm-video') updateVideoHint();
+    if (e.target && e.target.id === 'm-quiz') showQuizStatus();
   });
   $('m-published').addEventListener('change', () => {
     $('m-published-label').textContent = $('m-published').checked ? 'Published' : 'Draft';

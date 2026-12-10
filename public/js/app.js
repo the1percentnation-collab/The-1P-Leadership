@@ -8,6 +8,7 @@ import { MODULES } from './modules.js';
 import { onAuthReady } from './auth.js';
 import { firebaseReady } from './firebase.js';
 import { mountCoursePlayer } from './course-player.js';
+import { mountLeaderCapstone } from './leader-capstone.js';
 
 function bindNotes(root) {
   root.querySelectorAll('[data-note-key]').forEach((el) => {
@@ -51,6 +52,9 @@ export async function mount({ startAt, certificateHref = null } = {}) {
         root.querySelectorAll('.module-header .module-eyebrow, .module-header .module-title')
           .forEach((el) => el.remove());
         bindNotes(root);
+        // The practicum lesson carries a slot for the submission form and
+        // the review result.
+        mountLeaderCapstone(root);
       }
     }],
     progress: {
@@ -59,8 +63,8 @@ export async function mount({ startAt, certificateHref = null } = {}) {
       onNavigate: (id) => store.setCurrent(id)
     },
     labels: {
-      completeLast: 'Submit for Certification →',
-      completedLast: '✓ Certification Submitted'
+      completeLast: 'Mark Module Complete →',
+      completedLast: '✓ Module Complete'
     },
     certificateHref,
     startAt: requested

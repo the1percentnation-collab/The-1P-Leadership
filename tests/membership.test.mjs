@@ -124,4 +124,33 @@ ok('the pages never promise the library or a live session as part of the members
   assert.ok(!/librar|live session/i.test(card), 'homepage member card mentions the library or live sessions');
 });
 
+console.log('a second subscription');
+ok('a member paying again on a different subscription is a duplicate', () => {
+  const member = { membershipActive: true, membership: { subscriptionId: 'sub_A' } };
+  assert.equal(core.isDuplicateSubscription(member, 'sub_B'), true);
+  assert.equal(server.isDuplicateSubscription(member, 'sub_B'), true);
+});
+ok('the same subscription, a first purchase, and a lapsed member rejoining are not', () => {
+  assert.equal(core.isDuplicateSubscription({ membershipActive: true, membership: { subscriptionId: 'sub_A' } }, 'sub_A'), false);
+  assert.equal(core.isDuplicateSubscription({}, 'sub_A'), false);
+  assert.equal(core.isDuplicateSubscription({ membershipActive: false, membership: { subscriptionId: 'sub_A' } }, 'sub_B'), false);
+  assert.equal(core.isDuplicateSubscription({ membershipActive: true, membership: {} }, 'sub_B'), false);
+});
+const fnSrc = fs.readFileSync(new URL('../functions/index.js', import.meta.url), 'utf8');
+ok('checkout reuses an open session and refuses a paid one', () => {
+  assert(/if \(prior && prior\.client_reference_id === uid\)/.test(fnSrc));
+  assert(/prior\.status === 'complete'/.test(fnSrc));
+  assert(/return \{ ok: true, url: prior\.url, plan: open\.plan \|\| null, reused: true \}/.test(fnSrc));
+});
+ok('the webhook undoes a duplicate before it can replace the membership on record', () => {
+  const body = fnSrc.slice(fnSrc.indexOf('async function handleMembershipCheckout'));
+  assert(body.indexOf('isDuplicateSubscription(userNow, subId)') < body.indexOf('membershipActive: true'));
+  assert(/stripe\.subscriptions\.cancel\(subId\)/.test(fnSrc));
+  assert(/stripe\.refunds\.create\(\{ payment_intent: String\(pi\), reason: 'duplicate' \}\)/.test(fnSrc));
+});
+ok('an early invoice for the duplicate does not count as a paid month', () => {
+  const body = fnSrc.slice(fnSrc.indexOf('async function handleMembershipInvoicePaid'));
+  assert(body.indexOf('isDuplicateSubscription(current, invoiceSubscriptionId(invoice))') < body.indexOf('paidMonths'));
+});
+
 console.log(`\n${passed} passed`);

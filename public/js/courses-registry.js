@@ -95,12 +95,12 @@ export const COURSES = [
     ],
     requirements: [
       'No prior coaching experience required. Come ready to practice, not just watch.',
-      'Four to five hours per week for sixteen weeks: live calls, module work, and real coaching practice.',
+      'Four to five hours per week for sixteen weeks: video lessons, module work, and real coaching practice.',
       'A willingness to coach real people during the program. Your 25 practice hours are part of certification.'
     ],
     includes: [
       'Eight modules mapped to the A.L.I.G.N. framework',
-      'Live weekly coaching call for twelve weeks',
+      'Recorded video lessons for every module',
       'Four-week practicum: exam, recorded session review, certification',
       'Coaching hour log with 25-hour certification requirement',
       'Written certification exam and published session rubric',
@@ -108,7 +108,7 @@ export const COURSES = [
       'First-year A.L.I.G.N. Practitioner License included'
     ],
     description: [
-      'Certified in 16 weeks. Four to five hours per week. Live weekly coaching, a certification exam, ' +
+      'Certified in 16 weeks. Four to five hours per week. Recorded video lessons, a certification exam, ' +
       'and a reviewed coaching session. You finish with a credential, a framework license, and a ' +
       'client-ready program to sell.',
       'This is a proprietary certification in the A.L.I.G.N. framework. You earn the credential once. ' +

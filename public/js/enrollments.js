@@ -7,6 +7,7 @@
 //
 // Fallback: localStorage when Firebase is unavailable (offline read cache).
 
+import { isEmptyCourse } from './catalog-core.js';
 import { auth, db, functions, firebaseReady } from './firebase.js';
 import {
   doc, getDoc, collection, getDocs
@@ -154,5 +155,5 @@ export function availableCourses() {
   const set = _cache || new Set();
   return getCourses().filter((c) =>
     !set.has(c.slug) && c.sellable !== false && c.status !== 'beta' && !c.optionOf
-    && !isToolkitItem(c));
+    && !isToolkitItem(c) && !isEmptyCourse(c));
 }

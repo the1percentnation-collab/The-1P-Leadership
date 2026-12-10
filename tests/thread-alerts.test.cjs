@@ -109,8 +109,12 @@ t('a private channel reaches members by default and never outsiders', () => {
 });
 t('staff outside a private channel only hear about it if they follow it', () => {
   const ctx = { post, isPrivate: true, channelKey: 'secret', memberUids: [] };
-  assert.strictEqual(server.threadAlertShouldNotify('a1', { role: 'admin' }, ctx), false);
-  assert.strictEqual(server.threadAlertShouldNotify('a1', { role: 'admin', ...following() }, ctx), true);
+  assert.strictEqual(server.threadAlertShouldNotify('a1', { role: 'staff' }, ctx), false);
+  assert.strictEqual(server.threadAlertShouldNotify('a1', { role: 'staff', ...following() }, ctx), true);
+});
+t('a client company admin is not staff: a private channel they are not in stays silent', () => {
+  const ctx = { post, isPrivate: true, channelKey: 'secret', memberUids: [] };
+  assert.strictEqual(server.threadAlertShouldNotify('a1', { role: 'admin', ...following() }, ctx), false);
 });
 
 console.log('the rolling row and the throttle');

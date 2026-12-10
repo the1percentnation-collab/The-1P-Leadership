@@ -12,6 +12,7 @@
 //     modules,              // [{ id, title, subtitle, eyebrow, duration, meta }]
 //     tabs,                 // [{ id, label, html(mod), bind?(rootEl, mod) }]
 //     progress,             // { isComplete(id), markComplete(id)→Promise, onNavigate?(id) }
+//                           //   canComplete?(id) → null, or { message, tab? } to hold the lesson open
 //     moduleHeaderHtml?,    // (mod) → extra html under the module title (e.g. ALIGN bar)
 //     sidebarFooterHtml?,   // () → html pinned at the bottom of the sidebar
 //     labels?,              // { complete, completeLast, completed, completedLast }
@@ -260,6 +261,22 @@ export function mountCoursePlayer(config) {
       const i = idx();
       const isLast = i === modules.length - 1;
       if (!progress.isComplete(mod.id)) {
+        // An owner of this player can hold a lesson open (a required quiz not
+        // passed yet). Show why, on the tab where it gets fixed.
+        const block = progress.canComplete ? progress.canComplete(mod.id) : null;
+        if (block) {
+          if (block.tab && tabs.some((t) => t.id === block.tab)) state.tab = block.tab;
+          render();
+          const pane = container.querySelector('#cp-tab-content');
+          if (pane) {
+            const note = document.createElement('div');
+            note.className = 'cp-hold-note';
+            note.setAttribute('role', 'alert');
+            note.textContent = block.message || 'Finish this lesson\'s activity first.';
+            pane.prepend(note);
+          }
+          return;
+        }
         complete.disabled = true;
         try { await progress.markComplete(mod.id); } catch (e) { console.warn('[course-player] markComplete failed', e); }
       }
