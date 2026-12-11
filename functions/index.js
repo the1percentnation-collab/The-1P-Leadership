@@ -44,6 +44,8 @@ const {
   RECRUIT_CLOSED, recruitPlacement, recruitAdvance, recruitStageKey, recruitStageLabel, isRecruitingSequence,
   COACH_BENCH_COURSE
 } = require('./careers.js');
+// Where a lead came from: the campaign, referring site and landing page.
+const { cleanAttribution, channelOf, describeAttribution, storedAttribution, campaignTag } = require('./attribution.js');
 const indeedIntake = require('./indeed-intake.js');
 const handSales = require('./hand-sales-core.js');
 const messenger = require('./messenger.js');
@@ -17880,6 +17882,153 @@ async function notifyOwnerOfLead({ source, name, email, phone, fields, contactUr
   }
 }
 
+// ── Where a lead came from ───────────────────────────────────────────────
+// The first touch: the campaign, referring site and landing page the visitor
+// arrived by (functions/attribution.js). Written once and never replaced, so
+// "which channel produces customers" is answered by how someone first found
+// the site, not by the last form they happened to fill in.
+const FIRST_TOUCH_FRESH_MS = 2 * 60 * 1000;
+
+/**
+ * Store the first touch on a contact. Returns true when it was written.
+ *   - A contact that already has one keeps it.
+ *   - A submission that says nothing ("Direct") is recorded only on a contact
+ *     this submission just created. On an older contact, a direct visit today
+ *     says nothing about how they first arrived, so the gap stays honest.
+ * Never throws: the lead is already saved.
+ */
+async function recordFirstTouch(ref, attribution, nowMs = Date.now()) {
+  try {
+    const cur = await ref.get();
+    if (!cur.exists) return false;
+    const have = cur.data() || {};
+    if (have.attribution) return false;
+    const made = have.createdAt && typeof have.createdAt.toMillis === 'function' ? have.createdAt.toMillis() : 0;
+    // "Direct" covers both nothing sent and only a landing page sent.
+    const saysNothing = channelOf(attribution) === 'Direct';
+    if (saysNothing && !(made && nowMs - made < FIRST_TOUCH_FRESH_MS)) return false;
+    await ref.set({
+      attribution: { ...storedAttribution(attribution), at: admin.firestore.FieldValue.serverTimestamp() }
+    }, { merge: true });
+    return true;
+  } catch (e) {
+    console.warn('[recordFirstTouch] skipped:', e && e.message);
+    return false;
+  }
+}
+
+// ── Hot leads reach the owner fast ───────────────────────────────────────
+// Every lead already emails the owner. These are the ones worth interrupting
+// for: the forms that are a request for a conversation, and an assessment
+// from someone who leads a team. They also ring the portal bell and push to
+// the owner's phone if push is on, and send a text when the owner has
+// switched that on in CRM > Settings.
+const HOT_LEAD_FORMS = {
+  'alignment-audit': 'Alignment Audit request',
+  'speaking': 'Speaking request',
+  'contact': 'Contact form message'
+};
+
+/** The form's hot-lead label, or null when the lead is not one. */
+function hotLeadKind(formType, fields) {
+  if (Object.prototype.hasOwnProperty.call(HOT_LEAD_FORMS, formType)) return HOT_LEAD_FORMS[formType];
+  if (formType === 'focus-tax' && fields && fields.mode === 'team') return 'Team Focus Tax report';
+  return null;
+}
+
+/** The owner's text setting, read from the company. Off unless complete. */
+function hotLeadTextSettings(company) {
+  const a = (company && company.alerts) || {};
+  const to = String(a.hotLeadPhone || '').replace(/[^\d+]/g, '');
+  const valid = /^\+[1-9]\d{9,14}$/.test(to);
+  return { on: a.hotLeadText === true && valid, to: valid ? to : '', wanted: a.hotLeadText === true };
+}
+
+/** The text itself. Short: who, what, and the link to their CRM page. */
+function hotLeadTextBody({ kind, name, detail, contactId }) {
+  const who = String(name || 'Someone').slice(0, 60);
+  const extra = detail ? ` (${String(detail).slice(0, 60)})` : '';
+  return `1P hot lead: ${kind}. ${who}${extra}. ${APP_BASE_URL}/contact.html?id=${encodeURIComponent(contactId)}`;
+}
+
+/**
+ * Tell the company's admins about a hot lead: bell, push, and a text when it
+ * is switched on and it is not the middle of the night. Returns what
+ * happened, for the log and the tests. Never throws.
+ */
+async function alertOwnerOfHotLead(db, companyId, { kind, name, detail, contactId }, nowMs = Date.now()) {
+  const out = { bell: 0, push: 0, text: 'off' };
+  try {
+    if (!companyId || !contactId || !kind) return out;
+    const coSnap = await db.collection('companies').doc(String(companyId)).get();
+    const company = coSnap.exists ? coSnap.data() : {};
+    const who = String(name || 'Someone').slice(0, 80);
+    const link = `/contact.html?id=${encodeURIComponent(contactId)}`;
+    const key = String(kind).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const uids = (Array.isArray(company.adminUids) ? company.adminUids : []).filter(Boolean).slice(0, 5);
+    for (const uid of uids) {
+      try {
+        const fresh = await notifyUser(db, uid, {
+          id: `hotlead_${contactId}_${key}`.slice(0, 200),
+          type: 'hot_lead',
+          title: `${kind}: ${who}`,
+          fromName: 'CRM',
+          preview: String(detail || '').slice(0, 140),
+          link
+        });
+        if (fresh) out.bell++;
+        const r = await pushToUser(db, uid, {
+          title: `Hot lead: ${kind}`,
+          body: [who, detail].filter(Boolean).join(' · ').slice(0, 160),
+          data: { url: `${APP_BASE_URL}${link}`, type: 'hot_lead' }
+        });
+        out.push += r.sent || 0;
+      } catch (e) {
+        console.warn('[hot lead] bell/push failed:', e && e.message);
+      }
+    }
+
+    const text = hotLeadTextSettings(company);
+    if (!text.on) { out.text = text.wanted ? 'no valid number' : 'off'; return out; }
+    if (!telnyxSmsConfig().ok) { out.text = 'texting is not set up'; return out; }
+    // The owner's night is quiet too. The email and the bell still arrive.
+    if (smsQuietUntil(nowMs, sequenceQuietHours(company)) !== null) { out.text = 'held: quiet hours'; return out; }
+    try {
+      await sendTelnyxSms({ to: text.to, body: hotLeadTextBody({ kind, name, detail, contactId }) });
+      out.text = 'sent';
+    } catch (e) {
+      out.text = 'failed';
+      console.warn('[hot lead] text failed:', e && e.message);
+    }
+  } catch (e) {
+    console.warn('[hot lead] alert skipped:', e && e.message);
+  }
+  return out;
+}
+
+/**
+ * testHotLeadText({ companyId }): an admin sends themselves the test text, to
+ * confirm the number and the texting setup before relying on it. It goes to
+ * the saved number only, never one passed in.
+ */
+exports.testHotLeadText = onCall(async (request) => {
+  const db = admin.firestore();
+  const { companyId } = request.data || {};
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  await assertCompanyAdmin(db, companyId, request);
+  await rateLimitCaller(db, request, { action: 'testHotLeadText', max: 5, windowSec: 600 });
+  const snap = await db.collection('companies').doc(String(companyId)).get();
+  const text = hotLeadTextSettings(snap.exists ? snap.data() : {});
+  if (!text.to) throw new HttpsError('failed-precondition', 'Save a mobile number first, with the country code, such as +14055551234.');
+  if (!telnyxSmsConfig().ok) throw new HttpsError('failed-precondition', 'Texting is not set up on this account yet.');
+  try {
+    await sendTelnyxSms({ to: text.to, body: '1P CRM test: hot lead texts will arrive at this number.' });
+  } catch (e) {
+    throw new HttpsError('unavailable', 'The text did not send: ' + String((e && e.message) || e).slice(0, 160));
+  }
+  return { ok: true, to: text.to.replace(/\d(?=\d{4})/g, '•') };
+});
+
 /** Minimal HTML escaping for values interpolated into notification email. */
 function escapeHtmlBasic(s) {
   return String(s == null ? '' : s)
@@ -18070,8 +18219,13 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
   const companyId = await resolveAcademyCompanyId(db);
   if (!companyId) throw new HttpsError('internal', 'Lead routing is not configured yet.');
 
+  // How they arrived, as their browser remembered it. Cleaned here: a public
+  // form can send anything.
+  const attribution = cleanAttribution(data.attribution);
+
   const tags = form.tags.slice();
   if (consent) tags.push('Opt-In: Calls/SMS/Email');
+  if (campaignTag(attribution)) tags.push(campaignTag(attribution));
   // A leader pricing their team's Focus Tax is a corporate lead: the same
   // buyer-input math the annual program conversation starts from.
   if (formType === 'focus-tax' && fields.mode === 'team') tags.push('Corporate', 'Focus Tax: Team');
@@ -18094,6 +18248,7 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
   const ref = await upsertCrmContact(db, companyId, {
     name, email, phone, companyName, source: form.source, tags, publicForm: true
   });
+  await recordFirstTouch(ref, attribution);
   await recordFormConsent(db, ref, {
     phone,
     parsed: parsedConsent, source: form.source, channel: formType,
@@ -18124,7 +18279,7 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
     description: `${form.source} form${summary ? ': ' + summary.slice(0, 200) : ''}`,
     actorUid: 'system', actorName: `${form.source} form`,
     createdAt: FV.serverTimestamp(),
-    meta: { formType, fields }
+    meta: { formType, fields, attribution: storedAttribution(attribution) }
   });
 
   // Tell the owner. The lead is already saved, so this is best-effort and
@@ -18135,9 +18290,22 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
     // The role title comes from the server's own list, never from the form.
     source: awRecruit ? `Aligned Wealth RECRUIT (${ALIGNED_WEALTH_ROLES[fields.role_key]})` : form.source,
     name, email, phone,
-    fields: awRecruit ? Object.assign({ 'Lead type': 'Recruit (wants to join the team)' }, fields) : fields,
+    fields: Object.assign(
+      awRecruit ? { 'Lead type': 'Recruit (wants to join the team)' } : {},
+      fields,
+      { 'Came from': describeAttribution(attribution) }
+    ),
     contactUrl: `${APP_BASE_URL}/contact.html?id=${encodeURIComponent(ref.id)}`
   });
+
+  // The ones worth interrupting for also ring the bell, push, and text the
+  // owner when that is switched on. Best-effort, like the email above.
+  const hotKind = hotLeadKind(formType, fields);
+  if (hotKind) {
+    await alertOwnerOfHotLead(db, companyId, {
+      kind: hotKind, name, detail: companyName || fields.organization || fields.company || '', contactId: ref.id
+    });
+  }
 
   // The calculator promised a report, so send it. Recomputed here from the
   // submitted inputs (clamped by computeFocusTax), never from totals the page
@@ -18334,6 +18502,9 @@ function parseAssessmentPayload(data) {
 
   return {
     meta,
+    // The first touch for the CRM contact. Older pages send only the three
+    // campaign tags; newer ones send the referring site and landing page too.
+    attribution: cleanAttribution(data.attribution) || cleanAttribution(utm),
     // Only ever emailed back to the address that asked for it.
     oneLine: short(data.oneLine, 200),
     result: {
@@ -18397,7 +18568,7 @@ async function recordAssessmentProgress(db, uid, result) {
 // Saves a result to users/{uid}/assessments/{slug} and mirrors it into the
 // CRM (tags, activity, and an owner email for a priority lead). The result
 // is saved even if the CRM step fails. Returns { priority, crm }.
-async function recordAssessment(db, uid, { meta, result }, { authEmail, source } = {}) {
+async function recordAssessment(db, uid, { meta, result, attribution }, { authEmail, source } = {}) {
   const FV = admin.firestore.FieldValue;
   const resultRef = db.collection('users').doc(uid).collection('assessments').doc(result.slug);
   const prior = await resultRef.get();
@@ -18465,6 +18636,7 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
       if (priority) tags.push('Priority Lead');
       if (utm.campaign) tags.push(`Campaign: ${utm.campaign}`);
       await crm.ref.set({ tags: FV.arrayUnion(...tags), lastActivityAt: FV.serverTimestamp() }, { merge: true });
+      await recordFirstTouch(crm.ref, attribution || null);
       if (priority) {
         await notifyOwnerOfLead({
           source: `Assessment (${meta.title})`,
@@ -18476,9 +18648,16 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
             Score: scored ? String(result.score) : 'not scored (type result)',
             Role: role ? ASSESSMENT_ROLES[role] : 'not given',
             Leads: teamSize ? `${teamSize} people` : 'not given',
-            Campaign: utm.campaign || utm.source || 'direct'
+            Campaign: utm.campaign || utm.source || 'direct',
+            'Came from': describeAttribution(attribution || null)
           },
           contactUrl: `${APP_BASE_URL}/contact.html?id=${encodeURIComponent(crm.contactId)}`
+        });
+        await alertOwnerOfHotLead(db, await resolveAcademyCompanyId(db), {
+          kind: 'Priority Lead',
+          name: user.displayName || user.email || null,
+          detail: [meta.title, role ? ASSESSMENT_ROLES[role] : null, teamSize ? `leads ${teamSize}` : null].filter(Boolean).join(', '),
+          contactId: crm.contactId
         });
       }
     }
@@ -21228,6 +21407,8 @@ exports.indeedApplicantIntake = onRequest({ cors: false, invoker: 'public', time
 Object.assign(exports, require('./mcp')({
   admin, sendEmail, emailConfigured, timingSafeEqualStr, sendgridKey,
   notifyEmail: NOTIFY_EMAIL, fromEmail: FROM_EMAIL,
+  // The Monday digest's pipeline section reads the academy's own CRM.
+  getCompanyId: resolveAcademyCompanyId,
   // The portal's own write paths, so the connector's edit tools change data
   // the same way the admin screens do.
   editHelpers: {

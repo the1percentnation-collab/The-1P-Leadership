@@ -12,6 +12,7 @@
 
 const data = require('./data');
 const { courseOverview } = require('./server');
+const { collectPipeline, renderPipeline } = require('./pipeline');
 
 const WEEK_MS = 7 * data.DAY_MS;
 
@@ -23,7 +24,7 @@ function shortDate(v) {
 }
 
 /** Everything the digest says, as plain data. Pure apart from the reads. */
-async function collectDigest(db, now = Date.now()) {
+async function collectDigest(db, now = Date.now(), { companyId = null } = {}) {
   const since = now - WEEK_MS;
   const inactiveBefore = now - data.INACTIVE_DAYS * data.DAY_MS;
   const [users, catalog, activity, testers] = await Promise.all([
@@ -75,19 +76,24 @@ async function collectDigest(db, now = Date.now()) {
   return {
     weekOf: shortDate(since), asOf: data.isoChicago(now),
     newSignups, newBeta, members, capstones, followUp,
-    overview: courseOverview(users, catalog, activity).courses
+    overview: courseOverview(users, catalog, activity).courses,
+    // The CRM half. Read on its own terms: a problem there is reported in
+    // its own section and never costs the portal half above.
+    pipeline: await collectPipeline(db, companyId, now)
   };
 }
 
 function renderText(d) {
   const out = [];
-  out.push(`1P Portal weekly digest — week of ${d.weekOf}`, '');
+  out.push(`1P Portal weekly digest: week of ${d.weekOf}`, '');
   out.push('AT A GLANCE');
   out.push(`New signups: ${d.newSignups.length} · New beta testers: ${d.newBeta.length} · `
     + `Capstones submitted: ${d.capstones.length} · Need follow-up: ${d.followUp.length}`);
   d.overview.forEach((c) => out.push(`  ${c.course}: ${c.enrolled} enrolled, ${c.inProgress} in progress, `
     + `${c.caughtUp ? `${c.caughtUp} caught up (waiting on new modules), ` : ''}`
     + `${c.completed} completed, ${c.notStarted} not started`));
+
+  if (d.pipeline) out.push(...renderPipeline(d.pipeline));
 
   out.push('', `NEW SIGNUPS (${d.newSignups.length})`);
   if (!d.newSignups.length) out.push('  None this week.');
@@ -125,7 +131,14 @@ function renderHtml(text) {
 
 // ── HTTP + triggers ───────────────────────────────────────────────────────
 
-function makeDigestHandler({ getDb, sendEmail, emailConfigured, timingSafeEqualStr, to, from }) {
+function digestSubject(d) {
+  const leads = d.pipeline && d.pipeline.newLeads ? d.pipeline.newLeads.length : 0;
+  const calls = d.pipeline && d.pipeline.callsAhead ? d.pipeline.callsAhead.length : 0;
+  return `1P weekly digest: ${leads} new lead${leads === 1 ? '' : 's'}, ${calls} call${calls === 1 ? '' : 's'} ahead, `
+    + `${d.newSignups.length} signups, ${d.capstones.length} capstones, ${d.followUp.length} to follow up`;
+}
+
+function makeDigestHandler({ getDb, getCompanyId, sendEmail, emailConfigured, timingSafeEqualStr, to, from }) {
   return async (req, res) => {
     const expected = (process.env.CRM_TICK_SECRET || '').trim();
     const given = (req.get('X-Tick-Secret') || '').trim();
@@ -135,9 +148,12 @@ function makeDigestHandler({ getDb, sendEmail, emailConfigured, timingSafeEqualS
       return;
     }
     try {
-      const d = await collectDigest(getDb());
+      const db = getDb();
+      let companyId = null;
+      try { companyId = getCompanyId ? await getCompanyId(db) : null; } catch (e) { companyId = null; }
+      const d = await collectDigest(db, Date.now(), { companyId });
       const text = renderText(d);
-      const subject = `1P weekly digest: ${d.newSignups.length} signups, ${d.capstones.length} capstones, ${d.followUp.length} to follow up`;
+      const subject = digestSubject(d);
       if (req.query.dryRun === '1') { res.json({ ok: true, dryRun: true, subject, text }); return; }
       if (!emailConfigured()) { res.status(503).json({ ok: false, error: 'email is not configured' }); return; }
       await sendEmail({ to, from, subject, text, html: renderHtml(text), customArgs: { type: 'owner_digest' } });
@@ -199,4 +215,4 @@ function makeCapstoneNotifier({ getDb, sendEmail, emailConfigured, to, from }) {
   };
 }
 
-module.exports = { collectDigest, renderText, makeDigestHandler, makeProgressNotifier, makeCapstoneNotifier };
+module.exports = { collectDigest, renderText, digestSubject, makeDigestHandler, makeProgressNotifier, makeCapstoneNotifier };

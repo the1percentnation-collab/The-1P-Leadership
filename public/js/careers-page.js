@@ -11,6 +11,7 @@
 
 import { TEAMS, NOT_SURE, openRoles, roleByKey } from './careers-data.js';
 import { friendlyError } from './friendly-error.js';
+import './attribution.js';
 
 // Firebase is loaded on submit, not up front, so the postings render even
 // when the SDK is slow or blocked. Started early in the background so the
@@ -124,7 +125,8 @@ async function submit(e) {
   try {
     const { functions, firebaseReady, httpsCallable } = await loadFirebase();
     if (!firebaseReady) throw new Error('The form is unavailable right now. Email anthonybrown@the1pnation.com and we will pick it up there.');
-    await httpsCallable(functions, 'submitLeadForm')({
+    const { sendLead } = await import('./lead-submit.js');
+    await sendLead(functions)({
       formType: 'careers',
       name,
       email,

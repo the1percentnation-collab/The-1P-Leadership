@@ -16,7 +16,7 @@
 
 import { functions, firebaseReady } from './firebase.js';
 import { signupEmail, loginEmail, onAuthReady } from './auth.js';
-import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { sendLead } from './lead-submit.js';
 
 const $ = (id) => document.getElementById(id);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -172,7 +172,7 @@ if (form) {
     Object.keys(fields).forEach((k) => { if (!fields[k]) delete fields[k]; });
 
     try {
-      await httpsCallable(functions, 'submitLeadForm')({
+      await sendLead(functions)({
         formType: 'beta-tester',
         name,
         email,

@@ -1350,6 +1350,48 @@ export async function updateEmailSettings(companyId, patch = {}) {
   await updateDoc(doc(db, 'companies', companyId), clean);
 }
 
+// ── Owner alerts ─────────────────────────────────────────────────
+// A hot lead (Alignment Audit, speaking request, contact form, a team's
+// Focus Tax report, a Priority Lead) always rings the bell and sends a push.
+// The text to the owner's phone is an extra, off until it is switched on here
+// with a number. Stored on the company as alerts.{hotLeadText, hotLeadPhone}.
+export const DEFAULT_ALERT_SETTINGS = { hotLeadText: false, hotLeadPhone: '' };
+
+/** "+14055551234" from however a US or international number was typed, or ''. */
+export function normalizeAlertPhone(raw) {
+  const t = String(raw || '').trim();
+  if (!t) return '';
+  const digits = t.replace(/\D/g, '');
+  let out = '';
+  if (t.startsWith('+')) out = '+' + digits;
+  else if (digits.length === 10) out = '+1' + digits;
+  else if (digits.length === 11 && digits.startsWith('1')) out = '+' + digits;
+  return /^\+[1-9]\d{9,14}$/.test(out) ? out : '';
+}
+
+export async function getAlertSettings(companyId) {
+  if (!firebaseReady || !companyId) return { ...DEFAULT_ALERT_SETTINGS };
+  try {
+    const snap = await getDoc(doc(db, 'companies', companyId));
+    const d = snap.exists() ? (snap.data().alerts || {}) : {};
+    return { hotLeadText: d.hotLeadText === true, hotLeadPhone: String(d.hotLeadPhone || '') };
+  } catch (e) { return { ...DEFAULT_ALERT_SETTINGS }; }
+}
+
+export async function updateAlertSettings(companyId, { hotLeadText, hotLeadPhone } = {}) {
+  await updateDoc(doc(db, 'companies', companyId), {
+    'alerts.hotLeadText': hotLeadText === true,
+    'alerts.hotLeadPhone': String(hotLeadPhone || '')
+  });
+}
+
+/** Sends the test text to the saved number. Resolves to the masked number. */
+export async function sendHotLeadTestText(companyId) {
+  if (!firebaseReady) throw new Error('Offline');
+  const res = await httpsCallable(functions, 'testHotLeadText')({ companyId });
+  return (res.data && res.data.to) || '';
+}
+
 // ════════════════════════════════════════════════════════════════
 // CALLS — dialer call logs. A call doc is created client-side the moment
 // dialing starts (the softphone knows the state before any webhook fires)

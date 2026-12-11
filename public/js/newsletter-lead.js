@@ -4,7 +4,7 @@
 // never depends on this call.
 
 import { functions, firebaseReady } from './firebase.js';
-import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { sendLead } from './lead-submit.js';
 
 window.__1pNewsletterLead = async ({ email }) => {
   if (!firebaseReady) {
@@ -16,7 +16,7 @@ window.__1pNewsletterLead = async ({ email }) => {
   const name = email.split('@')[0].trim() || email;
   // Awaited, not fire-and-forget: the caller shows a confirmation, and it
   // should not claim success for a lead that was never stored.
-  await httpsCallable(functions, 'submitLeadForm')({
+  await sendLead(functions)({
     formType: 'newsletter',
     name,
     email,

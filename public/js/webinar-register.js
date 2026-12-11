@@ -12,6 +12,7 @@
 import { db, functions, firebaseReady } from './firebase.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { sendLead } from './lead-submit.js';
 
 function escapeHtml(str) {
   return String(str)
@@ -48,7 +49,7 @@ window.__1pSubmitWebinarLead = async ({ name, email, phone, fields, consent, con
   if (!firebaseReady) {
     throw new Error('The form is unavailable right now. Please refresh and try again.');
   }
-  await httpsCallable(functions, 'submitLeadForm')({
+  await sendLead(functions)({
     formType: 'webinar', name, email, phone, fields, consent, consents, consentText
   });
   // Lead is safe; the join link is a bonus on top.

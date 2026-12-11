@@ -9,7 +9,7 @@ import {
 } from './focus-tax-core.js';
 import { suggestEmail } from './assessment-core.js';
 import { functions, firebaseReady } from './firebase.js';
-import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { sendLead } from './lead-submit.js';
 import { onAuthReady } from './auth.js';
 import { loadCatalog, hrefFor, ctaFor, isExternal } from './catalog.js';
 
@@ -180,7 +180,7 @@ async function submitReport(e) {
   btn.disabled = true;
   setStatus('Sending…');
   try {
-    await httpsCallable(functions, 'submitLeadForm')({ formType: 'focus-tax', name, email, fields, consent: false });
+    await sendLead(functions)({ formType: 'focus-tax', name, email, fields, consent: false });
     setStatus(`Sent. Your report is on its way to ${email}.`, 'ok');
     track('focus_tax_report_request', { mode: i.mode });
     $('ft-report-form').reset();

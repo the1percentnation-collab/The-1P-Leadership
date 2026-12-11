@@ -7,7 +7,7 @@
 // form — they need to be findable in the CRM as a distinct pipeline.
 
 import { functions, firebaseReady } from './firebase.js';
-import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { sendLead } from './lead-submit.js';
 import { friendlyError } from './friendly-error.js';
 import { mountScheduler } from './booking-embed.js';
 
@@ -61,7 +61,7 @@ function init() {
     Object.keys(fields).forEach((k) => { if (!fields[k]) delete fields[k]; });
 
     try {
-      await httpsCallable(functions, 'submitLeadForm')({
+      await sendLead(functions)({
         formType: 'alignment-audit',
         name,
         email,

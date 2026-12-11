@@ -11,13 +11,13 @@
 // message was really stored.
 
 import { functions, firebaseReady } from './firebase.js';
-import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { sendLead } from './lead-submit.js';
 
 window.__1pContactLead = async ({ name, email, phone, topic, message }) => {
   if (!firebaseReady) {
     throw new Error('The form is unavailable right now. Please refresh and try again, or email the1percentnation@gmail.com.');
   }
-  await httpsCallable(functions, 'submitLeadForm')({
+  await sendLead(functions)({
     formType: 'contact',
     name,
     email,

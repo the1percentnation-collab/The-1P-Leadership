@@ -43,6 +43,7 @@ import { dialer, onDialerEvent } from './dialer-core.js';
 import { mountTemplatePicker } from './merge-fields.js';
 import { resolveCrmCompany } from './company-resolver.js';
 import { PAGE, mayHaveMore, nextCap } from './paging-core.js';
+import { describeFirstTouch } from './lead-report-core.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -167,6 +168,10 @@ function renderContactHeader() {
   $('ct-phone').value = c.phone || '';
   $('ct-company').value = c.companyName || '';
   $('ct-source-detail').value = c.sourceDetail || '';
+  // Recorded once by the site when they first arrived; read-only here.
+  const cameFrom = describeFirstTouch(c.attribution);
+  $('ct-came-from').hidden = !cameFrom;
+  $('ct-came-from-text').textContent = cameFrom;
   $('ct-company').title = c.companyName || '';
 
   const dnc = $('ct-dnc');

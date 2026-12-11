@@ -17,7 +17,8 @@ import {
   DEFAULT_EMAIL_SETTINGS, getEmailSettings, updateEmailSettings,
   listTemplates, createTemplate, updateTemplate, deleteTemplate,
   listVoicemailDrops, registerVoicemailDrop, setDefaultVoicemailDrop, deleteVoicemailDrop,
-  fmtDateTime, SOURCES, SOURCE_MAX, listCustomSources, addSource, removeSource
+  fmtDateTime, SOURCES, SOURCE_MAX, listCustomSources, addSource, removeSource,
+  DEFAULT_ALERT_SETTINGS, normalizeAlertPhone, getAlertSettings, updateAlertSettings, sendHotLeadTestText
 } from './crm.js';
 import { MERGE_FIELDS, renderTemplate } from './merge-fields.js';
 import { signatureBlockHtml, DEFAULT_SIGNATURE } from './email-layout-core.js';
@@ -31,6 +32,7 @@ const state = {
   prefs: { callMode: 'softphone', mobilePhone: null },
   google: { connected: false },
   email: { ...DEFAULT_EMAIL_SETTINGS },
+  alerts: { ...DEFAULT_ALERT_SETTINGS },
   templates: [],
   editingTemplate: null,  // null = new, else a template id
   drops: [],
@@ -75,6 +77,7 @@ function render() {
     </div>
 
     ${sourcesCardHtml()}
+    ${alertsCardHtml()}
     ${callingCardHtml()}
     ${emailCardHtml()}
     ${googleCardHtml()}
@@ -635,6 +638,86 @@ async function saveEmail() {
   }
 }
 
+function alertsCardHtml() {
+  const a = state.alerts;
+  return `
+    <div class="card" style="max-width:760px;">
+      <label class="crm-field-label" style="display:block;margin-bottom:8px;">Hot lead alerts</label>
+      <div class="crm-import-note" style="margin-top:0;">
+        A hot lead is an Alignment Audit request, a speaking request, a contact form message,
+        a team's Focus Tax report, or a Priority Lead from an assessment. Each one already
+        emails you, rings the bell and sends a push to your phone if the app is installed.
+        Switch this on to get a text as well. Texts hold during your quiet hours; the email
+        and the bell still arrive.
+      </div>
+      <div class="crm-field" style="margin-top:16px;">
+        <label>Mobile number for the text</label>
+        <input class="c-input" id="al-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+14055551234" value="${escapeHtml(a.hotLeadPhone || '')}" />
+        <div class="crm-mini-sub" style="margin-top:4px;">One number. A US number can be typed without the +1.</div>
+      </div>
+      <label class="crm-check" style="display:flex;gap:10px;align-items:center;margin-top:14px;cursor:pointer;">
+        <input type="checkbox" id="al-on" ${a.hotLeadText ? 'checked' : ''} />
+        <span>Text me when a hot lead comes in</span>
+      </label>
+      <div class="crm-save-row" style="margin-top:20px;">
+        <span id="set-alerts-status" class="crm-save-status"></span>
+        <button class="btn btn-ghost" id="test-alerts" type="button" style="white-space:nowrap;">Send a test text</button>
+        <button class="btn btn-primary" id="save-alerts" style="white-space:nowrap;">Save alerts</button>
+      </div>
+    </div>`;
+}
+
+/** Saves the card. Resolves to true when it saved. */
+async function saveAlerts() {
+  const st = $('set-alerts-status');
+  const typed = $('al-phone').value.trim();
+  const phone = normalizeAlertPhone(typed);
+  const on = $('al-on').checked;
+  if (typed && !phone) {
+    st.textContent = 'That number does not look right. Use the full number with the country code, such as +14055551234.';
+    st.className = 'crm-save-status err';
+    return false;
+  }
+  if (on && !phone) {
+    st.textContent = 'Add a mobile number before switching the text on.';
+    st.className = 'crm-save-status err';
+    return false;
+  }
+  try {
+    await updateAlertSettings(state.companyId, { hotLeadText: on, hotLeadPhone: phone });
+    state.alerts = { hotLeadText: on, hotLeadPhone: phone };
+    $('al-phone').value = phone;
+    st.textContent = on ? 'Saved. Texts are on.' : 'Saved. Texts are off.';
+    st.className = 'crm-save-status ok';
+    return true;
+  } catch (e) {
+    st.textContent = 'Error: ' + (e.message || e); st.className = 'crm-save-status err';
+    return false;
+  }
+}
+
+/** Saves what is typed first, so the test goes to the number on screen. */
+async function testAlerts() {
+  const st = $('set-alerts-status');
+  const btn = $('test-alerts');
+  if (!normalizeAlertPhone($('al-phone').value)) {
+    st.textContent = 'Add a mobile number first.'; st.className = 'crm-save-status err';
+    return;
+  }
+  btn.disabled = true;
+  try {
+    if (!(await saveAlerts())) return;
+    st.textContent = 'Sending…'; st.className = 'crm-save-status';
+    const to = await sendHotLeadTestText(state.companyId);
+    st.textContent = `Test text sent to ${to}. It can take a minute to arrive.`;
+    st.className = 'crm-save-status ok';
+  } catch (e) {
+    st.textContent = (e && e.message) || String(e); st.className = 'crm-save-status err';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function googleCardHtml() {
   const g = state.google;
   const flash = new URLSearchParams(location.search).get('google');
@@ -744,6 +827,8 @@ function wire() {
 
   $('save-calling').addEventListener('click', saveCalling);
   $('save-email').addEventListener('click', saveEmail);
+  $('save-alerts').addEventListener('click', saveAlerts);
+  $('test-alerts').addEventListener('click', testAlerts);
   // The photo signature exactly as a 1-on-1 email ends, redrawn as it is typed.
   const paintSig = () => {
     const sig = $('em-signature').value.trim() || DEFAULT_SIGNATURE;
@@ -880,6 +965,7 @@ async function main() {
     listVoicemailDrops(companyId),
     getEmailSettings(companyId)
   ]);
+  state.alerts = await getAlertSettings(companyId);
   state.customSources = await listCustomSources(companyId);
   state.email = email;
   state.templates = templates;

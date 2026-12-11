@@ -26,11 +26,11 @@ const mcpEditKey = defineSecret('MCP_EDIT_API_KEY');
 
 module.exports = function mcpFunctions({
   admin, sendEmail, emailConfigured, timingSafeEqualStr, sendgridKey, notifyEmail, fromEmail,
-  editHelpers
+  editHelpers, getCompanyId
 }) {
   const getDb = () => admin.firestore();
   const mail = {
-    getDb, sendEmail, emailConfigured, timingSafeEqualStr,
+    getDb, getCompanyId, sendEmail, emailConfigured, timingSafeEqualStr,
     to: notifyEmail,
     from: { email: fromEmail, name: '1P Portal' }
   };

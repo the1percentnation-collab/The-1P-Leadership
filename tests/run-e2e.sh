@@ -24,8 +24,8 @@ FUNCTIONS_BASE_URL=http://127.0.0.1:5001/demo-1p/us-central1
 STRIPE_API_BASE=http://127.0.0.1:8766
 GOOGLE_CALENDAR_API_BASE=http://127.0.0.1:8766/calendar/v3
 ENV
-# The sequence e2e sends texts, which need a from number (a 555 test number).
-[ "$WHICH" = sequence ] && printf "TELNYX_FROM_NUMBER=+14055550100\n" >> functions/.env.local
+# The sequence and attribution e2es send texts, which need a from number (a 555 test number).
+{ [ "$WHICH" = sequence ] || [ "$WHICH" = attribution ]; } && printf "TELNYX_FROM_NUMBER=+14055550100\n" >> functions/.env.local
 # The inbound e2e signs Telnyx webhooks with a test-only keypair.
 [ "$WHICH" = inbound ] && printf "TELNYX_PUBLIC_KEY=Ak5i84uXNu9rb7YpeaPIhhopLtZ5G66V5ATM4+vxh0s=\nINBOUND_EMAIL_TOKEN=e2e-inbound-token\n" >> functions/.env.local
 cat > functions/.secret.local <<SEC
