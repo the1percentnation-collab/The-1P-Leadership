@@ -34,8 +34,9 @@ import {
   listCalls, setDoNotCall, recordSmsConsent, smsConsentSummary, dispositionMeta, callBlockReason,
   getGoogleCalendarStatus, getEmailSettings, listSequences, listEnrollments, enrollContact, stopEnrollment,
   escapeHtml, fmtDateTime, fmtDate, fmtMoney, toDate, listContacts,
-  listSources, sourceOptionsHtml, wireSourcePicker
+  listSources, sourceOptionsHtml, wireSourcePicker, setRecruitStage
 } from './crm.js';
+import { RECRUIT_TRACKS, RECRUIT_TRACK_IDS, recruitStages } from './recruiting-data.js';
 import { storedContactOrder, neighbours } from './crm-nav.js';
 import { signatureBlockHtml, DEFAULT_SIGNATURE } from './email-layout-core.js';
 import { dialer, onDialerEvent } from './dialer-core.js';
@@ -142,6 +143,12 @@ function renderContactHeader() {
 
   $('ct-stage').innerHTML = STAGES.map((s) =>
     `<option value="${s.id}" ${s.id === c.stage ? 'selected' : ''}>${escapeHtml(s.label)}</option>`).join('');
+  // Where they are in the recruiting pipeline, if they are in it. Picking a
+  // stage is the same move as dragging their card on /recruiting.
+  const here = recruitStages(c.recruitTrack).some((st) => st.id === c.recruitStage) ? `${c.recruitTrack}:${c.recruitStage}` : '';
+  $('ct-recruit').innerHTML = (here ? '' : '<option value="" selected>Not a recruit</option>')
+    + RECRUIT_TRACK_IDS.map((t) => `<optgroup label="${escapeHtml(RECRUIT_TRACKS[t].label)}">${RECRUIT_TRACKS[t].stages.map((st) =>
+      `<option value="${t}:${st.id}" ${here === `${t}:${st.id}` ? 'selected' : ''}>${escapeHtml(st.label)}</option>`).join('')}</optgroup>`).join('');
   const opts = state.admins.length ? state.admins.map((a) =>
     `<option value="${a.uid}" ${a.uid === c.ownerUid ? 'selected' : ''}>${escapeHtml(a.displayName || a.email || 'Unnamed admin')}</option>`)
     : [`<option value="${c.ownerUid || state.uid}">Me</option>`];
@@ -1386,6 +1393,17 @@ function wire() {
       await Promise.all([refreshContact(), refreshTimeline()]);
       setStatus('Stage updated', 'ok');
     } catch (err) { e.target.value = from; setStatus('Error: ' + (err.message || err), 'err'); }
+  });
+  $('ct-recruit').addEventListener('change', async (e) => {
+    const [track, stage] = String(e.target.value || '').split(':');
+    if (!track || !stage) return;
+    try {
+      await setRecruitStage(state.companyId, state.contactId, track, stage);
+      // The server writes the timeline line a moment later.
+      await refreshContact();
+      setTimeout(() => { refreshTimeline().catch(() => {}); }, 1500);
+      setStatus('Recruiting stage updated', 'ok');
+    } catch (err) { setStatus('Error: ' + (err.message || err), 'err'); await refreshContact(); }
   });
   // Source saves on pick, like stage and owner, including a brand-new one.
   wireSourcePicker($('ct-source'), state.companyId, {

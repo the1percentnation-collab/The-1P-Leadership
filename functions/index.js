@@ -39,7 +39,11 @@ const sgMail = require('@sendgrid/mail');
 // The Focus Tax calculator's math, shared with the page (generated from
 // public/js/focus-tax-core.js by scripts/build-focus-tax-server.cjs).
 const { computeFocusTax, WORK_WEEKS: FOCUS_TAX_WEEKS } = require('./focus-tax.js');
-const { careerTags, RECRUITING_TAG, ALIGNED_WEALTH_RECRUIT_TAG, ALIGNED_WEALTH_ROLES, isAlignedWealthRole } = require('./careers.js');
+const {
+  careerTags, RECRUITING_TAG, ALIGNED_WEALTH_RECRUIT_TAG, ALIGNED_WEALTH_ROLES, isAlignedWealthRole,
+  RECRUIT_CLOSED, recruitPlacement, recruitAdvance, recruitStageKey, recruitStageLabel, isRecruitingSequence,
+  COACH_BENCH_COURSE
+} = require('./careers.js');
 const indeedIntake = require('./indeed-intake.js');
 const handSales = require('./hand-sales-core.js');
 const messenger = require('./messenger.js');
@@ -10158,6 +10162,7 @@ exports.stripeWebhook = onRequest(
             email: (session.customer_details && session.customer_details.email) || session.customer_email || null,
             name: session.customer_details && session.customer_details.name,
             label: crmSale.label, kind: crmSale.kind,
+            courseSlug: crmSale.kind === 'course' ? courseSlug : null,
             amount: (session.amount_total || 0) / 100,
             ref: 'stripe_' + session.id, via: 'Stripe'
           });
@@ -12500,8 +12505,12 @@ function renderMergeServer(text, ctx) {
  * A sequence that has it set to false keeps running: an onboarding series
  * for a course should not end because the student booked a session. Any
  * sequence saved before the switch existed has no value and stops.
+ *
+ * `onlyIf` narrows it the other way: only enrollments whose sequence passes
+ * the test are stopped (a recruiting stage move ends the recruiting
+ * follow-up and nothing else). A sequence that cannot be read is left alone.
  */
-async function stopEnrollmentsForContact(db, companyId, contactId, reason, { unlessFlag } = {}) {
+async function stopEnrollmentsForContact(db, companyId, contactId, reason, { unlessFlag, onlyIf } = {}) {
   if (!companyId || !contactId) return 0;
   const FV = admin.firestore.FieldValue;
   let snap;
@@ -12515,18 +12524,24 @@ async function stopEnrollmentsForContact(db, companyId, contactId, reason, { unl
     snap = { docs: all.docs.filter((d) => d.data().status === 'active') };
   }
   const keep = new Set();
-  if (unlessFlag) {
+  if (unlessFlag || onlyIf) {
     const ids = [...new Set(snap.docs.map((d) => d.data().sequenceId).filter(Boolean))];
     for (const id of ids) {
       try {
         const s = await db.collection('companies').doc(companyId).collection('sequences').doc(String(id)).get();
-        if (s.exists && s.data()[unlessFlag] === false) keep.add(id);
-      } catch (e) { /* unreadable: stop it, the safe side */ }
+        if (unlessFlag && s.exists && s.data()[unlessFlag] === false) keep.add(id);
+        if (onlyIf && !(s.exists && onlyIf(s.data()))) keep.add(id);
+      } catch (e) {
+        // Unreadable. With unlessFlag alone: stop it, the safe side. With
+        // onlyIf: nothing says it is ours to stop.
+        if (onlyIf) keep.add(id);
+      }
     }
   }
   let n = 0;
   for (const d of snap.docs) {
-    if (keep.has(d.data().sequenceId)) continue;
+    const sid = d.data().sequenceId;
+    if (keep.has(sid) || (onlyIf && !sid)) continue;
     await d.ref.set({ status: 'stopped', stoppedAt: FV.serverTimestamp(), stoppedReason: reason, updatedAt: FV.serverTimestamp() }, { merge: true });
     n++;
   }
@@ -13514,7 +13529,7 @@ async function runTick(db, { dryRun = false } = {}) {
   // are one list written three times. They are matched by position, so a step
   // added to the calls alone shifts every later result onto the wrong name
   // and drops the last one. tests/tick-steps.test.cjs fails when they differ.
-  const [sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, lessonCounts, campaigns] = await Promise.all([
+  const [sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns] = await Promise.all([
     step('sequences', processDueEnrollments(db, { dryRun })),
     // These only ever renew or send; there is nothing to preview, so a dry
     // run skips them rather than pretending to measure something.
@@ -13529,13 +13544,15 @@ async function runTick(db, { dryRun = false } = {}) {
     step('storeDigest', sendStoreDigest(db, { dryRun })),
     step('planReminders', dryRun ? { skipped: 'dryRun' } : sendPlanReminders(db)),
     step('licenses', lapseExpiredLicenses(db, { dryRun })),
+    // Renewal reminders. Off until switched on; a dry run lists who is due.
+    step('licenseReminders', sendLicenseReminders(db, { dryRun })),
     // Keeps each course's published-lesson count honest, whoever edited it.
     step('lessonCounts', syncLessonCounts(db, { dryRun })),
     // Approved campaigns whose send time has arrived.
     step('campaigns', sendDueCampaigns(db, { dryRun }))
   ]);
 
-  const steps = { sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, lessonCounts, campaigns };
+  const steps = { sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns };
   const failedSteps = Object.keys(steps).filter((k) => steps[k] && steps[k].error);
   const summary = { ok: failedSteps.length === 0, dryRun, ms: Date.now() - startedAt, ...steps };
   if (failedSteps.length) summary.failedSteps = failedSteps;
@@ -13764,6 +13781,95 @@ async function autoEnroll(db, companyId, contact, triggerType, value, source) {
   return n;
 }
 
+// ── The recruiting pipeline ──────────────────────────────────────────────
+// A recruit moves through their own stages (functions/careers.js), kept on
+// the contact as recruitTrack and recruitStage. Three things write them: a
+// recruiting tag arriving (placed here), the owner moving a card on
+// /recruiting, and an automatic move (advanceRecruit). Whichever it was, the
+// contact trigger lands here and this is the one place a move takes effect:
+// the date is stamped, the timeline says so, the follow-up for the stage they
+// left ends, and a sequence waiting for the new stage starts.
+
+/** true when this write is one that can move a recruit. */
+function recruitWriteMatters(before, after) {
+  if (!before) return true;
+  if (before.recruitTrack !== after.recruitTrack || before.recruitStage !== after.recruitStage) return true;
+  const a = Array.isArray(before.tags) ? before.tags : [];
+  const b = Array.isArray(after.tags) ? after.tags : [];
+  return a.length !== b.length || b.some((t) => !a.includes(t));
+}
+
+async function followRecruitStage(db, companyId, ref, before, after) {
+  // Judged by the write that caused it, so the write that only clears the
+  // bulk-change flag afterwards can never be the one that starts a sequence.
+  if (!recruitWriteMatters(before, after)) return null;
+  const want = recruitPlacement(after);
+  const nowKey = recruitStageKey(want ? want.recruitTrack : after.recruitTrack, want ? want.recruitStage : after.recruitStage);
+  if (!nowKey || (!want && after.recruitStageSeen === nowKey)) return null;
+
+  const FV = admin.firestore.FieldValue;
+  // Claimed in a transaction: a trigger can be delivered twice, and a second
+  // run would end the very sequence the first one started.
+  const move = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) return null;
+    const cur = s.data() || {};
+    const placed = recruitPlacement(cur);
+    const track = placed ? placed.recruitTrack : cur.recruitTrack;
+    const stage = placed ? placed.recruitStage : cur.recruitStage;
+    const key = recruitStageKey(track, stage);
+    if (!key) return null;
+    if (cur.recruitStageSeen === key) {
+      if (placed) tx.set(ref, placed, { merge: true });
+      return null;
+    }
+    tx.set(ref, { ...(placed || {}), recruitStageSeen: key, recruitStageAt: FV.serverTimestamp() }, { merge: true });
+    return { track, stage, key, entered: !cur.recruitStageSeen, contact: { ...cur, recruitTrack: track, recruitStage: stage } };
+  });
+  if (!move) return null;
+
+  const label = recruitStageLabel(move.track, move.stage);
+  await ref.collection('activities').add({
+    type: 'recruit_stage',
+    description: move.entered ? `Entered recruiting: ${label}` : `Recruiting: moved to ${label}`,
+    actorUid: 'system', actorName: 'Recruiting', createdAt: FV.serverTimestamp(),
+    meta: { track: move.track, stage: move.stage }
+  }).catch(() => {});
+
+  // The follow-up for the stage they left is over. Only recruiting sequences:
+  // a recruit who is also a customer keeps their customer emails. Someone just
+  // entering has nothing to end, and their intake sequence is about to start.
+  if (!move.entered) {
+    await stopEnrollmentsForContact(db, companyId, ref.id, `recruiting: ${label}`, { onlyIf: isRecruitingSequence });
+  }
+  if (move.stage === RECRUIT_CLOSED || after._automationSuppressed === true) return move;
+  await autoEnroll(db, companyId, { id: ref.id, ...move.contact }, 'recruit_stage', move.key, `recruiting: ${label}`);
+  return move;
+}
+
+/**
+ * An automatic move: bought the certification, was certified. Writes only
+ * the two fields; followRecruitStage does the rest when the contact trigger
+ * fires. Never throws: the sale or the credential is already done.
+ */
+async function advanceRecruit(db, companyId, contactId, track, stage) {
+  try {
+    if (!companyId || !contactId) return false;
+    const ref = db.collection('companies').doc(companyId).collection('contacts').doc(String(contactId));
+    return await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return false;
+      const patch = recruitAdvance(s.data(), track, stage);
+      if (!patch) return false;
+      tx.set(ref, { ...patch, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+      return true;
+    });
+  } catch (e) {
+    console.warn('[recruiting] automatic move skipped:', e && e.message);
+    return false;
+  }
+}
+
 exports.onContactWrittenForSequences = onDocumentWritten(
   'companies/{companyId}/contacts/{contactId}',
   async (event) => {
@@ -13773,6 +13879,12 @@ exports.onContactWrittenForSequences = onDocumentWritten(
     const db = admin.firestore();
     const { companyId, contactId } = event.params;
     const contact = { id: contactId, ...after };
+
+    // The recruiting pipeline. Before the bulk-change check on purpose: where
+    // a recruit sits is a fact about the contact, and only the sequence start
+    // inside is a message to them.
+    await followRecruitStage(db, companyId, event.data.after.ref, before, after)
+      .catch((e) => console.warn('[recruiting] stage step failed:', e && e.message));
 
     // Bulk-change escape hatch. The CRM assistant's apply path sets this flag
     // in the same write when the admin unticks "also run matching automations"
@@ -13940,7 +14052,7 @@ function purchaseContactPatch(contact, amount) {
  * id, or null when nothing was recorded. Never throws: the sale is already
  * fulfilled by the time this runs, and a CRM hiccup must not undo that.
  */
-async function recordCrmPurchase(db, { companyId, contactId, email, name, uid, label, amount, ref, kind, via, logActivity = true }) {
+async function recordCrmPurchase(db, { companyId, contactId, email, name, uid, label, amount, ref, kind, via, courseSlug, logActivity = true }) {
   try {
     const dollars = Math.round((Number(amount) || 0) * 100) / 100;
     if (!(dollars > 0) || !ref) return null;
@@ -14017,6 +14129,11 @@ async function recordCrmPurchase(db, { companyId, contactId, email, name, uid, l
     }
     const value = PURCHASE_KINDS.includes(kind) ? kind : null;
     await autoEnroll(db, cid, { id: contactRef.id, ...contact }, 'purchase', value, `bought ${what}`);
+    // Paying for the certification is joining the coaching bench: the
+    // recruiting board shows them "In certification" from here.
+    if (courseSlug && String(courseSlug) === COACH_BENCH_COURSE) {
+      await advanceRecruit(db, cid, contactRef.id, 'coach', 'certifying');
+    }
     return contactRef.id;
   } catch (e) {
     console.warn('[recordCrmPurchase] skipped:', e && e.message);
@@ -17186,6 +17303,15 @@ exports.issueCertification = onCall(async (request) => {
     console.warn('[issueCertification] directory create failed:', e && e.message);
   }
 
+  // The coaching bench: the recruiting board shows them as Certified.
+  try {
+    const us = slug === COACH_BENCH_COURSE ? await db.collection('users').doc(uid).get() : { exists: false };
+    const crm = us.exists ? await syncMemberToCrm(db, uid, us.data(), { source: 'Certification' }) : null;
+    if (crm) await advanceRecruit(db, crm.companyId, crm.contactId, 'coach', 'certified');
+  } catch (e) {
+    console.warn('[issueCertification] recruiting move failed:', e && e.message);
+  }
+
   return { ok: true, certNumber: certNumberFor(uid, slug) };
 });
 
@@ -17228,6 +17354,218 @@ async function lapseExpiredLicenses(db, { dryRun = false } = {}) {
   if (dryRun) { out.dryRun = true; out.wouldLapse = lapsed; }
   return out;
 }
+
+// ── Renewal reminders ────────────────────────────────────────────────────
+// A license used to expire in silence. The rule and the wording are in
+// cert-core.js (licenseReminderDue, licenseReminderMessage); this is the
+// tick step that sends them.
+const LICENSE_RENEWAL_CENTS = 59700;
+
+/** Approved coaching minutes and CE credits since the license year began. */
+async function licenseYearProgress(db, uid, cert) {
+  const ms = (t) => (t && t.toMillis ? t.toMillis() : 0);
+  const sinceMs = ms(cert.lastRenewedAt) || ms(cert.issuedAt);
+  const [hoursSnap, ceSnap] = await Promise.all([
+    db.collection('users').doc(uid).collection('coachingHours').where('status', '==', 'approved').get(),
+    db.collection('users').doc(uid).collection('ceCredits').where('status', '==', 'approved').get()
+  ]);
+  const since = (snap, field) => snap.docs.reduce((sum, d) => (
+    ms(d.data().reviewedAt) >= sinceMs ? sum + (Number(d.data()[field]) || 0) : sum
+  ), 0);
+  return { sinceMs, minutes: since(hoursSnap, 'minutes'), ce: since(ceSnap, 'credits') };
+}
+
+function licenseReminderHtml(msg) {
+  const paras = msg.lines.slice(0, -1).map((l) => `<p style="font-size:15px;line-height:1.6;color:#222;margin:0 0 16px;">${textToHtml(l)}</p>`).join('');
+  return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;padding:8px;">
+    ${paras}
+    <p style="margin:6px 0 24px;"><a href="${msg.url}" style="display:inline-block;background:#E60306;color:#fff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px;">${textToHtml(msg.cta)}</a></p>
+    <p style="font-size:14px;color:#222;margin:0;">${textToHtml(msg.lines[msg.lines.length - 1])}</p>
+  </div>`;
+}
+
+/**
+ * Tick step: renewal reminders at 60, 30 and 7 days before a license expires,
+ * a notice when it expires and another when the grace window closes.
+ *
+ * OFF until config/certification.licenseReminders is true (the switch on the
+ * certification admin page), so the day this deploys it writes to nobody. A
+ * dry run reports who would be written to whether the switch is on or not.
+ *
+ * Each mark is claimed on the certification before anything is sent, keyed
+ * to the expiry date, so a renewal starts a fresh set and two ticks cannot
+ * send the same one. Sent between 9am and 6pm Central only.
+ */
+async function sendLicenseReminders(db, { dryRun = false, now = new Date() } = {}) {
+  const FV = admin.firestore.FieldValue;
+  const cfg = await loadCertConfig(db);
+  const out = { on: cfg.licenseReminders === true, due: 0, email: 0, emailFailed: 0, emailNotConfigured: 0, noAddress: 0, tasks: 0 };
+  if (!out.on && !dryRun) return out;
+  // Central unless config/certification.licenseReminderTimeZone says otherwise.
+  const zone = String(cfg.licenseReminderTimeZone || SEQUENCE_TIME_ZONE_DEFAULT);
+  const clock = commitmentLocalClock(now, zone) || commitmentLocalClock(now, SEQUENCE_TIME_ZONE_DEFAULT);
+  if (!dryRun && !(clock && clock.minutes >= 9 * 60 && clock.minutes < 18 * 60)) {
+    out.waiting = 'outside 9am to 6pm';
+    return out;
+  }
+  const nowMs = now.getTime();
+  const ms = (t) => (t && t.toMillis ? t.toMillis() : null);
+  const sentFor = (c, exp) => (c.licenseReminders && c.licenseReminders.forExpiry === exp && Array.isArray(c.licenseReminders.sent)
+    ? c.licenseReminders.sent : []);
+  const snap = await db.collection('certifications').where('status', '==', 'active').get();
+  const would = [];
+
+  for (const d of snap.docs) {
+    const c = d.data() || {};
+    if (!c.uid) continue;
+    const uid = String(c.uid);
+    const exp = ms(c.licenseExpiresAt);
+    const due = certCore.licenseReminderDue({
+      expiresAtMs: exp, nowMs, graceDays: cfg.licenseGraceDays, sent: sentFor(c, exp), status: c.status
+    });
+    if (!due) continue;
+    out.due++;
+    if (dryRun) { would.push({ id: d.id, mark: due.mark, daysLeft: due.daysLeft }); continue; }
+
+    let claimed = false;
+    try {
+      claimed = await db.runTransaction(async (tx) => {
+        const s = await tx.get(d.ref);
+        const cur = s.exists ? (s.data() || {}) : null;
+        // Renewed a moment ago: the date moved, and this reminder is void.
+        if (!cur || ms(cur.licenseExpiresAt) !== exp) return false;
+        const prior = sentFor(cur, exp);
+        if (prior.includes(due.mark)) return false;
+        tx.set(d.ref, {
+          licenseReminders: { forExpiry: exp, sent: [...prior, due.mark], lastMark: due.mark, lastAt: FV.serverTimestamp() }
+        }, { merge: true });
+        return true;
+      });
+    } catch (e) { claimed = false; }
+    if (!claimed) { out.due--; continue; }
+
+    try {
+      const userSnap = await db.collection('users').doc(uid).get();
+      const user = userSnap.exists ? (userSnap.data() || {}) : {};
+      let to = user.email || '';
+      if (!to) { try { to = (await admin.auth().getUser(uid)).email || ''; } catch (e) { /* no auth record */ } }
+      const progress = await licenseYearProgress(db, uid, c);
+      const msg = certCore.licenseReminderMessage({
+        mark: due.mark, daysLeft: due.daysLeft,
+        firstName: String(user.displayName || '').trim().split(/\s+/)[0] || '',
+        expiresAtMs: exp, graceDays: cfg.licenseGraceDays,
+        hours: progress.minutes / 60, hoursNeeded: cfg.renewalHours,
+        ce: progress.ce, ceNeeded: cfg.renewalCeCredits,
+        feeDollars: LICENSE_RENEWAL_CENTS / 100,
+        renewUrl: `${APP_BASE_URL}/affiliate.html`,
+        hoursUrl: `${APP_BASE_URL}/courses.html?course=${encodeURIComponent(c.slug || '1p-clc')}`,
+        timeZone: SEQUENCE_TIME_ZONE_DEFAULT
+      });
+
+      let emailed = false;
+      if (!to) out.noAddress++;
+      else if (!emailConfigured()) out.emailNotConfigured++;
+      else {
+        try {
+          await sendEmail({
+            to, from: { email: FROM_EMAIL, name: FROM_NAME_DEFAULT }, replyTo: REPLY_TO,
+            subject: msg.subject, html: licenseReminderHtml(msg),
+            text: [...msg.lines.slice(0, -1), `${msg.cta}: ${msg.url}`, msg.lines[msg.lines.length - 1]].join('\n\n'),
+            customArgs: { type: 'license-reminder', uid }
+          });
+          out.email++;
+          emailed = true;
+        } catch (e) { out.emailFailed++; console.warn('[tick] license reminder email failed', e && e.message); }
+      }
+      await notifyUser(db, uid, {
+        id: `license_${d.id}_${exp}_${due.mark}`,
+        type: 'license_renewal',
+        title: msg.subject,
+        fromName: 'The One Percent',
+        preview: msg.lines[1],
+        link: '/affiliate.html'
+      }).catch(() => {});
+
+      // The owner sees it too: every reminder on the coach's timeline, and a
+      // task once it is close enough that a personal note beats another email.
+      const crm = await syncMemberToCrm(db, uid, { ...user, email: user.email || to }, {
+        source: 'Certification',
+        activity: {
+          type: 'license', actorName: 'Licensing',
+          description: `${msg.summary} ${emailed ? 'Reminder emailed.' : 'The reminder email did not go out.'}`,
+          meta: { mark: due.mark, certificationId: d.id }
+        }
+      });
+      if (crm && ['7', 'expired', 'lapsed'].includes(due.mark)) {
+        const contact = (await crm.ref.get()).data() || {};
+        const who = contact.name || user.displayName || 'A coach';
+        const ready = progress.minutes >= cfg.renewalHours * 60 && progress.ce >= cfg.renewalCeCredits;
+        await db.collection('companies').doc(crm.companyId).collection('tasks').add({
+          title: `${who}: ${msg.summary.split('.')[0]}`.slice(0, 160),
+          description: `${msg.summary} ${ready
+            ? 'Hours and credits are approved, so only the payment is left.'
+            : 'Hours or credits are still short, so the renewal cannot be paid yet. Check for entries waiting on review.'} A personal note now does more than another reminder.`,
+          contactId: crm.contactId, contactName: contact.name || user.displayName || null,
+          assigneeUid: contact.ownerUid || null,
+          status: 'open', priority: 'high',
+          dueAt: admin.firestore.Timestamp.fromMillis(Date.now() + 24 * 3600 * 1000),
+          remindedAt: null,
+          createdBy: 'licensing',
+          createdAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
+        });
+        out.tasks++;
+      }
+    } catch (e) {
+      console.warn('[tick] license reminder failed', d.id, e && e.message);
+    }
+  }
+  if (dryRun) { out.dryRun = true; out.wouldRemind = would; }
+  return out;
+}
+
+// licenseReminderSettings — the switch for the step above, and a look at who
+// it would write to right now. Admin only. Pass { on: true | false } to change
+// it; pass nothing to read.
+exports.licenseReminderSettings = onCall(async (request) => {
+  const db = admin.firestore();
+  if (!(await isAdminCaller(db, request))) {
+    throw new HttpsError('permission-denied', 'Admin or owner role required.');
+  }
+  const want = request.data && request.data.on;
+  if (typeof want === 'boolean') {
+    await db.collection('config').doc('certification').set({
+      licenseReminders: want,
+      licenseRemindersSetBy: request.auth.uid,
+      licenseRemindersSetAt: admin.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+  }
+  const preview = await sendLicenseReminders(db, { dryRun: true });
+  const cfg = await loadCertConfig(db);
+  const snap = await db.collection('certifications').where('status', '==', 'active').get();
+  const ms = (t) => (t && t.toMillis ? t.toMillis() : null);
+  const licenses = snap.docs
+    .map((d) => ({ id: d.id, uid: d.data().uid || null, expiresAtMs: ms(d.data().licenseExpiresAt) }))
+    .filter((l) => l.expiresAtMs)
+    .sort((a, b) => a.expiresAtMs - b.expiresAtMs)
+    .slice(0, 50);
+  const due = new Map((preview.wouldRemind || []).map((w) => [w.id, w.mark]));
+  await Promise.all(licenses.map(async (l) => {
+    l.dueNow = due.get(l.id) || null;
+    l.standing = certCore.licenseStanding(l.expiresAtMs, Date.now(), cfg.licenseGraceDays);
+    try {
+      const u = l.uid ? await db.collection('users').doc(String(l.uid)).get() : null;
+      l.name = (u && u.exists && (u.data().displayName || u.data().email)) || 'A coach';
+    } catch (e) { l.name = 'A coach'; }
+  }));
+  return {
+    ok: true,
+    on: cfg.licenseReminders === true,
+    graceDays: cfg.licenseGraceDays,
+    marks: certCore.LICENSE_REMINDER_DAYS,
+    dueNow: preview.wouldRemind || [],
+    licenses
+  };
+});
 
 // Coach revenue-share tiers, by license level.
 const COACH_PRODUCT_RATES ={ 'practitioner': 50, 'practice-build': 70 };
@@ -17312,23 +17650,9 @@ exports.createRenewalCheckout = onCall({ secrets: STRIPE_SECRETS }, async (reque
     throw new HttpsError('failed-precondition', 'This license has been revoked. Contact the program.');
   }
 
-  // Hours + CE since the last issuance or renewal.
-  const sinceMs = cert.lastRenewedAt && cert.lastRenewedAt.toMillis
-    ? cert.lastRenewedAt.toMillis()
-    : (cert.issuedAt && cert.issuedAt.toMillis ? cert.issuedAt.toMillis() : 0);
-
-  const [hoursSnap, ceSnap] = await Promise.all([
-    db.collection('users').doc(uid).collection('coachingHours').where('status', '==', 'approved').get(),
-    db.collection('users').doc(uid).collection('ceCredits').where('status', '==', 'approved').get()
-  ]);
-  const minutesSince = hoursSnap.docs.reduce((sum, d) => {
-    const t = d.data().reviewedAt && d.data().reviewedAt.toMillis ? d.data().reviewedAt.toMillis() : 0;
-    return t >= sinceMs ? sum + (Number(d.data().minutes) || 0) : sum;
-  }, 0);
-  const ceSince = ceSnap.docs.reduce((sum, d) => {
-    const t = d.data().reviewedAt && d.data().reviewedAt.toMillis ? d.data().reviewedAt.toMillis() : 0;
-    return t >= sinceMs ? sum + (Number(d.data().credits) || 0) : sum;
-  }, 0);
+  // Hours + CE since the last issuance or renewal. The renewal reminders
+  // quote the same two numbers, so they are counted in one place.
+  const { minutes: minutesSince, ce: ceSince } = await licenseYearProgress(db, uid, cert);
 
   if (minutesSince < cfg.renewalHours * 60) {
     throw new HttpsError('failed-precondition',
@@ -17349,7 +17673,7 @@ exports.createRenewalCheckout = onCall({ secrets: STRIPE_SECRETS }, async (reque
       quantity: 1,
       price_data: {
         currency: 'usd',
-        unit_amount: 59700,
+        unit_amount: LICENSE_RENEWAL_CENTS,
         product_data: { name: 'A.L.I.G.N. Practitioner License — annual renewal' }
       }
     }],

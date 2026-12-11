@@ -621,11 +621,13 @@ async function resolveCompany(db) {
 /**
  * Write the sequences into one company. Returns a line per sequence saying
  * what happened. `serverTimestamp` is passed in so the tests can call this
- * with any Firestore handle.
+ * with any Firestore handle. `sequences` and `seededBy` let another seed
+ * (scripts/seed-recruit-stage-sequences.js) write its own set by the same
+ * rules: paused when created, the switch and the owner's edits left alone.
  */
-async function seedInto(db, { companyId, ownerUid, serverTimestamp }) {
+async function seedInto(db, { companyId, ownerUid, serverTimestamp, sequences = SEQUENCES, seededBy = 'seed-lead-sequences' }) {
   const report = [];
-  for (const s of SEQUENCES) {
+  for (const s of sequences) {
     const ref = db.collection('companies').doc(companyId).collection('sequences').doc(s.id);
     const existing = await ref.get();
     const live = existing.exists ? existing.data() : {};
@@ -648,7 +650,7 @@ async function seedInto(db, { companyId, ownerUid, serverTimestamp }) {
       // owner, and a new lead has none. So this is the owner's account, not
       // the script's name: a task assigned to nobody is a task nobody sees.
       createdBy: live.createdBy && live.createdBy !== 'seed-lead-sequences' ? live.createdBy : (ownerUid || 'seed-lead-sequences'),
-      seededBy: 'seed-lead-sequences',
+      seededBy,
       createdAt: live.createdAt || serverTimestamp(),
       updatedAt: serverTimestamp()
     }, { merge: true });
@@ -696,5 +698,5 @@ if (require.main === module) {
 module.exports = {
   SEQUENCES, TAGS, RECRUIT_DISCLOSURE,
   AUDIT_BOOK_URL, AUDIT_FORM_URL, CALL_URL, CLC_URL, JOIN_URL,
-  storedSteps, copyFingerprint, ownerEdited, schedule, renderCopy, seedInto
+  storedSteps, copyFingerprint, ownerEdited, schedule, renderCopy, seedInto, resolveCompany
 };

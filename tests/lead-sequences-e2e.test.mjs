@@ -254,7 +254,9 @@ await t('an Indeed applicant is answered, and a role tag moves them onto that ro
   await write(`companies/${CO}/contacts/indy`, { tags: ['Indeed applicant', 'Recruiting', 'Recruit: 1P Coach'] });
   assert(await until(async () => { rows = await enrollmentsOf('indy'); return one(rows, 'recruit-coach') && one(rows, 'recruit-indeed').status === 'stopped'; }),
     'the role tag did not move them: ' + JSON.stringify(rows.map((e) => [e.sequenceId, e.status])));
-  assert(/superseded by Recruit: 1P Certified Coach/.test(one(rows, 'recruit-indeed').stoppedReason), one(rows, 'recruit-indeed').stoppedReason);
+  // The tag sorts them onto the coaching team, and that move is what ends the
+  // general notes (it runs before the role's sequence starts).
+  assert(one(rows, 'recruit-indeed').stoppedReason === 'recruiting: Coaching Team: Applied', one(rows, 'recruit-indeed').stoppedReason);
   assert(one(rows, 'recruit-coach').status === 'active');
 });
 

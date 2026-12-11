@@ -15,6 +15,7 @@ import {
   listTemplates, listContacts, listSmartLists, ensureDefaultSmartLists, applySmartList, listCalls, listAppointments,
   escapeHtml, fmtDateTime
 } from './crm.js';
+import { recruitStageOptions } from './recruiting-data.js';
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -67,6 +68,7 @@ function triggerLabel(seq) {
   if (t.id === 'tag_added') return `Tag #${v || 'any'}`;
   if (t.id === 'appointment_booked') return v ? `Books an appointment, tagged #${v}` : 'Books an appointment';
   if (t.id === 'purchase') { const k = PURCHASE_KINDS.find((x) => x.id === v); return `Buys: ${k ? k.label.toLowerCase() : 'anything'}`; }
+  if (t.id === 'recruit_stage') { const o = recruitStageOptions().find((x) => x.value === v); return `Recruiting: ${o ? o.label : 'any stage'}`; }
   return 'Manual';
 }
 
@@ -128,6 +130,7 @@ function triggerValueHtml(d) {
   if (t === 'tag_added') return `<input class="c-input" id="seq-trigger-value" placeholder="tag name (without #)" value="${escapeHtml(d.trigger.value || '')}" />`;
   if (t === 'appointment_booked') return `<input class="c-input" id="seq-trigger-value" placeholder="any contact, or a tag name (without #)" value="${escapeHtml(d.trigger.value || '')}" />`;
   if (t === 'purchase') return `<select class="c-input crm-select" id="seq-trigger-value"><option value="">Any purchase</option>${PURCHASE_KINDS.map((x) => `<option value="${x.id}" ${d.trigger.value === x.id ? 'selected' : ''}>${escapeHtml(x.label)}</option>`).join('')}</select>`;
+  if (t === 'recruit_stage') return `<select class="c-input crm-select" id="seq-trigger-value"><option value="">Any recruiting stage</option>${recruitStageOptions().map((x) => `<option value="${x.value}" ${d.trigger.value === x.value ? 'selected' : ''}>${escapeHtml(x.label)}</option>`).join('')}</select>`;
   return '';
 }
 

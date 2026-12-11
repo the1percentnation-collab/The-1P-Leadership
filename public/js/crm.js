@@ -12,6 +12,9 @@ import {
   serverTimestamp, arrayUnion, arrayRemove
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import {
+  RECRUIT_TRACKS, RECRUIT_TRACK_IDS, RECRUIT_SORT_ROLES, RECRUIT_TAGS, recruitStages, recruitTrackForTags
+} from './recruiting-data.js';
 
 export const STAGES = [
   { id: 'new',         label: 'New',         color: '#A0A0A0' },
@@ -314,6 +317,105 @@ export async function addTag(companyId, contactId, tag) {
       meta: { tag: t }
     });
   } catch (e) {}
+}
+
+// ── Recruiting pipeline ──────────────────────────────────────────────────
+// A recruit's track and stage live on the contact (recruiting-data.js). The
+// page only writes the two fields. The server sees the write and does the
+// rest in one place: stamps the date, adds the timeline line, ends the
+// follow-up for the stage they left and starts any sequence waiting for the
+// new one (followRecruitStage in functions/index.js).
+
+/** Every contact in the recruiting pipeline, newest stage move first. */
+export async function listRecruits(companyId) {
+  if (!firebaseReady || !companyId) return [];
+  const snap = await getDocs(query(contactsCol(companyId), where('recruitTrack', 'in', RECRUIT_TRACK_IDS)));
+  const at = (c) => (c.recruitStageAt && c.recruitStageAt.toMillis ? c.recruitStageAt.toMillis() : 0);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => at(b) - at(a));
+}
+
+/**
+ * Contacts tagged as recruits that are not on the board: the ones who were
+ * in the CRM before the pipeline existed. Each comes back with the team its
+ * tags point to. New recruits never show here, the server places them.
+ */
+export async function listUnplacedRecruits(companyId) {
+  if (!firebaseReady || !companyId) return [];
+  const snap = await getDocs(query(contactsCol(companyId), where('tags', 'array-contains-any', RECRUIT_TAGS)));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+    .filter((c) => !RECRUIT_TRACK_IDS.includes(c.recruitTrack))
+    .map((c) => ({ id: c.id, track: recruitTrackForTags(c.tags), createdAt: c.createdAt || null }))
+    .filter((c) => c.track);
+}
+
+/**
+ * File those recruits at Applied. This is filing, not a move: recruitStageSeen
+ * is written with the stage, so the server takes it as already handled. No
+ * timeline line, no sequence, no email. The date is the day they entered the
+ * CRM, so someone who has waited a month shows as waiting a month.
+ */
+export async function placeExistingRecruits(companyId, recruits) {
+  let failed = 0;
+  for (const r of recruits || []) {
+    if (!r || !RECRUIT_TRACK_IDS.includes(r.track)) continue;
+    try {
+      await updateDoc(contactRef(companyId, r.id), {
+        recruitTrack: r.track,
+        recruitStage: 'applied',
+        recruitStageSeen: `${r.track}:applied`,
+        recruitStageAt: r.createdAt || serverTimestamp()
+      });
+    } catch (e) { failed++; }
+  }
+  if (failed) throw new Error(`${failed} could not be saved. Reload and try again.`);
+}
+
+/** Move a recruit to a stage of a track. Both must be real. */
+export async function setRecruitStage(companyId, contactId, track, stage) {
+  if (!recruitStages(track).some((s) => s.id === stage)) throw new Error('That is not a recruiting stage.');
+  await updateDoc(contactRef(companyId, contactId), {
+    recruitTrack: track,
+    recruitStage: stage,
+    updatedAt: serverTimestamp(),
+    lastActivityAt: serverTimestamp()
+  });
+}
+
+/**
+ * Sort a recruit whose role was not known onto a team. The role's tags go on
+ * in the same write, so the role's own follow-up sequence starts the way it
+ * would have from the Join the Team form. A stage the new team does not have
+ * falls back to Applied.
+ */
+export async function sortRecruit(companyId, contactId, roleKey, currentStage) {
+  const role = RECRUIT_SORT_ROLES.find((r) => r.key === roleKey);
+  if (!role) throw new Error('That role is not on the list.');
+  const stage = recruitStages(role.track).some((s) => s.id === currentStage) ? currentStage : 'applied';
+  await updateDoc(contactRef(companyId, contactId), {
+    tags: arrayUnion('Recruiting', ...role.tags),
+    recruitTrack: role.track,
+    recruitStage: stage,
+    updatedAt: serverTimestamp(),
+    lastActivityAt: serverTimestamp()
+  });
+  try {
+    await logActivity(companyId, contactId, {
+      type: 'tag_added',
+      description: `Sorted into ${RECRUIT_TRACKS[role.track].label} as ${role.label}`,
+      meta: { tags: role.tags }
+    });
+  } catch (e) { /* best-effort */ }
+}
+
+/** Put a contact into the recruiting pipeline by hand, at Applied. */
+export async function addToRecruiting(companyId, contactId, track) {
+  if (!RECRUIT_TRACK_IDS.includes(track)) throw new Error('That team is not on the list.');
+  await updateDoc(contactRef(companyId, contactId), {
+    recruitTrack: track,
+    recruitStage: 'applied',
+    updatedAt: serverTimestamp(),
+    lastActivityAt: serverTimestamp()
+  });
 }
 
 export async function removeTag(companyId, contactId, tag) {
@@ -1772,7 +1874,8 @@ export const SEQUENCE_TRIGGERS = [
   { id: 'disposition',  label: 'Call logged with an outcome' },
   { id: 'tag_added',    label: 'Tag added' },
   { id: 'appointment_booked', label: 'Books an appointment' },
-  { id: 'purchase',     label: 'Makes a purchase' }
+  { id: 'purchase',     label: 'Makes a purchase' },
+  { id: 'recruit_stage', label: 'Recruit reaches a recruiting stage' }
 ];
 
 // What a "Makes a purchase" sequence can be narrowed to. The ids are the

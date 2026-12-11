@@ -190,7 +190,7 @@ ok('a purchase is recorded once, and sequences stop before the contact changes',
 ok('a per-sequence switch set to false keeps that sequence running', () => {
   const b = grab('stopEnrollmentsForContact');
   assert.ok(/s\.exists && s\.data\(\)\[unlessFlag\] === false\) keep\.add\(id\)/.test(b), 'only an explicit false keeps a sequence');
-  assert.ok(/if \(keep\.has\(d\.data\(\)\.sequenceId\)\) continue;/.test(b));
+  assert.ok(/const sid = d\.data\(\)\.sequenceId;\n\s+if \(keep\.has\(sid\)[^\n]*\) continue;/.test(b), 'a kept sequence must be skipped');
 });
 
 ok('every paid path reports the purchase', () => {
