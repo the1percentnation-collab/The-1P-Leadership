@@ -127,12 +127,12 @@
       .aw { max-width: 1040px; padding: 0 32px 56px; }
       .aw-top { padding-top: 30px; }
       .aw-logo { width: 260px; margin: 0; }
-      .aw-main { display: grid; grid-template-columns: 1fr 440px; gap: 56px; align-items: start; padding-top: 18px; }
+      .aw-main { display: grid; grid-template-columns: 1fr 440px; grid-template-rows: auto 1fr; column-gap: 56px; align-items: start; padding-top: 18px; }
+      .aw-card { grid-column: 2; grid-row: 1 / span 2; }
       .aw-hero { text-align: left; padding: 26px 0 0; }
       .aw-hero h1 { font-size: 54px; }
       .aw-hero p { margin: 0; font-size: 19px; }
       .aw-card { padding: 28px 26px 24px; }
-      .aw-side .aw-section:first-child { padding-top: 40px; }
     }
   </style>
   <script type="module" src="/js/attribution.js"></script>
