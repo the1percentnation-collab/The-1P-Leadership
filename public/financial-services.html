@@ -12,19 +12,19 @@
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Financial Services | The One Percent</title>
-  <meta name="description" content="Insurance with a Licensed Financial Services Professional through Aligned Wealth, and bookkeeping through our partner Royal Balance Bookkeeping. Investment planning coming soon.">
+  <meta name="description" content="Life insurance through Aligned Wealth: term, whole life, indexed universal life and final expense. Bookkeeping with Royal Balance Bookkeeping. Investment planning coming soon.">
   <link rel="canonical" href="https://the1pnation.com/financial-services">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="The One Percent Nation">
   <meta property="og:title" content="Financial Services | The One Percent">
-  <meta property="og:description" content="Insurance with a Licensed Financial Services Professional through Aligned Wealth, and bookkeeping through our partner Royal Balance Bookkeeping. Investment planning coming soon.">
+  <meta property="og:description" content="Life insurance through Aligned Wealth: term, whole life, indexed universal life and final expense. Bookkeeping with Royal Balance Bookkeeping. Investment planning coming soon.">
   <meta property="og:url" content="https://the1pnation.com/financial-services">
   <meta property="og:image" content="https://the1pnation.com/assets/og-default.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Financial Services | The One Percent">
-  <meta name="twitter:description" content="Insurance with a Licensed Financial Services Professional through Aligned Wealth, and bookkeeping through our partner Royal Balance Bookkeeping. Investment planning coming soon.">
+  <meta name="twitter:description" content="Life insurance through Aligned Wealth: term, whole life, indexed universal life and final expense. Bookkeeping with Royal Balance Bookkeeping. Investment planning coming soon.">
   <meta name="twitter:image" content="https://the1pnation.com/assets/og-default.jpg">
   <meta name="theme-color" content="#080808">
   <link rel="icon" type="image/jpeg" href="/assets/favicon.jpg">
@@ -112,7 +112,7 @@
       .fs-formcol.is-sticky { position: sticky; top: calc(var(--nav-h) + 20px); }
     }
     .fs-head .lede + .lede { margin-top: 14px; }
-    .fs-sub { margin: 0 0 16px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gray-400); }
+    .fs-sub { margin: 0 0 16px; font-family: var(--font-mono); font-weight: 400; font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gray-400); }
 
     /* Numbered steps */
     .fs-steps { list-style: none; margin: 0; padding: 0; counter-reset: fs-step; border-top: 1px solid var(--line-strong); }
@@ -120,6 +120,14 @@
     .fs-steps li::before { content: counter(fs-step, decimal-leading-zero); font-family: var(--font-display); font-size: 34px; line-height: 1; color: var(--red); }
     .fs-steps h3 { margin: 0 0 4px; font-size: 18px; font-weight: 600; line-height: 1.3; }
     .fs-steps p { margin: 0; color: var(--gray-300); font-size: 16px; }
+
+    /* What the insurance line covers: one tile per service, two across on a
+       wide screen. Names and one plain line each; no prices, no promises. */
+    .fs-services { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .fs-services li { padding: 16px 18px; border-radius: 8px; background: var(--charcoal); border: 1px solid var(--line); }
+    .fs-services li.wide { grid-column: 1 / -1; }
+    .fs-services strong { display: block; font-size: 17px; font-weight: 600; line-height: 1.3; color: var(--white); margin-bottom: 4px; }
+    .fs-services span { display: block; font-size: 15px; line-height: 1.5; color: var(--gray-300); }
 
     /* Questions to think about first */
     .fs-qs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; counter-reset: fs-q; }
@@ -258,7 +266,7 @@
       .fs-start-t { font-size: 18px; }
       .fs-card { padding: 22px 18px; }
       .fs-form { grid-template-columns: minmax(0, 1fr); }
-      .fs-list { grid-template-columns: 1fr; }
+      .fs-list, .fs-services { grid-template-columns: 1fr; }
       .fs-steps li { grid-template-columns: 44px 1fr; }
       .fs-partner { flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; }
       .fs-who { padding: 14px; }
@@ -416,6 +424,24 @@
     </div>
 
     <div class="fs-body">
+      <!-- What a life insurance license covers. Each line is a kind of
+           coverage, never a carrier, a price or a promise. Annuities,
+           variable products and anything securities-licensed stay off
+           this list (tests/financial-services.test.cjs). -->
+      <div class="fade-up">
+        <h3 class="fs-sub">What we can help with</h3>
+        <ul class="fs-services" id="ins-services">
+          <li><strong>Term life</strong><span>Coverage for a set number of years, often used to replace income or cover a mortgage.</span></li>
+          <li><strong>Whole life</strong><span>Coverage that lasts your whole life and builds cash value over time.</span></li>
+          <li><strong>Indexed universal life (IUL)</strong><span>Flexible lifelong coverage. Its cash value can grow based on a market index, within limits the policy sets.</span></li>
+          <li><strong>Final expense</strong><span>A smaller whole life policy meant to cover funeral and end-of-life costs.</span></li>
+          <li><strong>Living benefits</strong><span>Options on some policies that let you use part of the death benefit early after a qualifying critical, chronic or terminal illness.</span></li>
+          <li><strong>Business coverage</strong><span>Key person insurance and funding for buy-sell agreements, so the business can carry on.</span></li>
+          <li class="wide"><strong>Financial needs analysis</strong><span>A review of your income, debts and goals to see how much coverage your family needs, before any product is discussed.</span></li>
+        </ul>
+        <p class="fs-aside">Not sure which one fits? That is what the conversation is for.</p>
+      </div>
+
       <div class="fade-up">
         <p class="fs-sub">How it works</p>
         <ol class="fs-steps">
@@ -447,9 +473,11 @@
       <p class="fs-note">
         Insurance is offered by a Licensed Financial Services Professional
         through Aligned Wealth, a separate company from The One Percent
-        Nation. Products and availability vary by state. Sending this form
-        is a request for a conversation, not an application for coverage,
-        and nothing on this page is tax, legal or investment advice.
+        Nation. Products and availability vary by state. Living benefits
+        and other riders are not part of every policy and may add cost.
+        Sending this form is a request for a conversation, not an
+        application for coverage, and nothing on this page is tax, legal
+        or investment advice.
       </p>
     </div>
   </div>

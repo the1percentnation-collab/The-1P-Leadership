@@ -53,6 +53,30 @@ ok('insurance is live: no "coming soon", no waitlist, no "licensing in progress"
   assert(/Request a conversation/.test(ins));
 });
 
+ok('the insurance section names the kinds of coverage a life license covers', () => {
+  const ins = sectionHtml('insurance');
+  const at = ins.indexOf('id="ins-services"');
+  assert(at >= 0, 'the list is not in the insurance section');
+  const names = [...ins.slice(at, ins.indexOf('</ul>', at)).matchAll(/<strong>([^<]+)<\/strong>/g)].map((m) => m[1]);
+  ['Term life', 'Whole life', 'Indexed universal life (IUL)', 'Final expense', 'Living benefits', 'Business coverage', 'Financial needs analysis']
+    .forEach((n) => assert(names.includes(n), `missing ${n}`));
+  // It is the first thing in the detail column, which sits beside the form on
+  // a wide screen and straight after it on a phone.
+  assert(at < ins.indexOf('>How it works<'), 'the list is not the first detail');
+});
+
+ok('that list offers nothing outside the license and makes no promise', () => {
+  const start = page.indexOf('id="ins-services"');
+  const list = strip(page.slice(start, page.indexOf('</ul>', start)));
+  // Variable products and investment or retirement-plan help need the
+  // securities license; health and disability need their own license.
+  // Annuities stay off until the Oklahoma annuity training is confirmed done.
+  [/variable/i, /annuit/i, /401\s*\(?k\)?/i, /\bIRA\b/, /invest/i, /securit/i, /health insurance/i, /disability/i, /medicare/i,
+    /guarantee/i, /tax.?free|tax.?advantaged/i, /risk.?free/i, /lowest|cheapest|best rate/i, /\$\s?\d/, /returns?\b/i]
+    .forEach((re) => assert(!re.test(list), `services list uses ${re}`));
+  assert(/riders are not part of every policy and may add cost/.test(section('insurance')));
+});
+
 ok('the meta descriptions no longer call insurance coming soon', () => {
   const metas = [...page.matchAll(/(?:name|property)="(?:description|og:description|twitter:description)" content="([^"]*)"/g)].map((m) => m[1]);
   assert.strictEqual(metas.length, 3);
