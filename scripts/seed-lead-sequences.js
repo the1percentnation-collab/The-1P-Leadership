@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Seeds the seven follow-up sequences that turn a new lead or a new recruit
+// Seeds the eight follow-up sequences that turn a new lead or a new recruit
 // into a booked conversation. They are ordinary CRM sequences, visible and
 // editable at /sequences.html.
 //
@@ -8,6 +8,7 @@
 //   lead-audit-booked    books an appointment, tagged
 //                        "Alignment Audit"                     prep email, prep task
 //   lead-priority        tag "Priority Lead"                   task, 3 emails
+//   lead-team-focus-tax  tag "Focus Tax: Team"                 task, 3 emails
 //
 // Licensed side
 //   recruit-coach        tag "Recruit: 1P Coach"               email, task, 2 emails
@@ -15,8 +16,8 @@
 //   recruit-not-sure     tag "Recruit: Not Sure"               email, task, 1 email
 //   recruit-indeed       tag "Indeed applicant"                email, task, 2 emails
 //
-// The tags are written by the site itself (functions/index.js LEAD_FORMS and
-// recordAssessment, functions/careers.js, functions/indeed-intake.js), so the
+// The tags are written by the site itself (functions/index.js LEAD_FORMS,
+// submitLeadForm and recordAssessment, functions/careers.js, functions/indeed-intake.js), so the
 // sequences need no enrollment code of their own. tests/lead-sequences.test.cjs
 // fails if a tag here stops matching the one the site writes.
 //
@@ -30,9 +31,9 @@
 // leaves that sequence's steps alone and says so.
 //
 // How they hand off (functions/index.js autoEnroll):
-//   - Asking for an Audit supersedes the Priority Lead emails
-//     (stopOthersOnEnroll on lead-audit-request), and a leader who has
-//     already asked for one is never sent them (skipIfTagged).
+//   - Asking for an Audit supersedes the Priority Lead and Team Focus Tax
+//     emails (stopOthersOnEnroll on lead-audit-request), and a leader who
+//     has already asked for one is never sent them (skipIfTagged).
 //   - Booking any appointment ends every sequence here except the prep
 //     sequence, which a booking starts (step 2 of the CRM work).
 //   - A reply ends them too, so nobody is chased after they answer.
@@ -66,6 +67,9 @@ const JOIN_URL = `${SITE}/join`;
 const TAGS = {
   audit: 'Alignment Audit',
   priority: 'Priority Lead',
+  // A leader who ran the Focus Tax calculator in team mode and asked for the
+  // report (submitLeadForm, formType 'focus-tax' with mode 'team').
+  teamFocusTax: 'Focus Tax: Team',
   coach: 'Recruit: 1P Coach',
   financial: 'Aligned Wealth: Recruit',
   notSure: 'Recruit: Not Sure',
@@ -245,6 +249,74 @@ If the timing is right, the session is 45 minutes, it costs nothing, and you lea
 ${AUDIT_FORM_URL}
 
 And if you tried the one-sentence exercise with your team, reply and tell me what came back. I would like to hear it.
+
+Anthony
+`)
+    ]
+  },
+  {
+    id: 'lead-team-focus-tax',
+    side: 'client',
+    name: 'Team Focus Tax: Report to Audit',
+    purpose: 'A leader priced what lost focus costs their team and asked for the report. Gives them a way to check the number with the team, and invites them to the Alignment Audit.',
+    trigger: { type: 'tag_added', value: TAGS.teamFocusTax },
+    stopOthersOnEnroll: false,
+    // Running the calculator again does not restart the emails.
+    oncePerContact: true,
+    // Someone who has already asked for an Audit is not invited to one.
+    skipIfTagged: [TAGS.audit],
+    stopOnReply: true, stopOnBooking: true, stopOnPurchase: true,
+    steps: [
+      task(0, 'Team Focus Tax report: {{firstName}} priced what lost focus costs their team. Read the inputs on the card and reach out today.'),
+      // A day later, so it never lands on top of the report itself.
+      email(24, 'The number behind your team\'s Focus Tax', `
+{{firstName}},
+
+Yesterday you ran the Focus Tax for your team and asked for the report.
+
+One thing about that number. It is an estimate, built from your own inputs: how often you believe your people are interrupted, how many hours they sit in meetings, how they plan their week. It is the view from your seat.
+
+Your team may answer those questions differently. The distance between your answers and theirs is usually where the real cost sits.
+
+That is what the Alignment Audit is for. It is a free 45-minute session on Zoom, with your whole team or with you one-on-one. Within 48 hours of the session you receive a one-page written scorecard you can act on, whether or not we ever work together.
+
+If that would help, you can ask for one here:
+${AUDIT_FORM_URL}
+
+If not, the report is yours to work from either way.
+
+Anthony Brown Sr.
+The One Percent
+`),
+      email(72, 'Check your number against one real day', `
+{{firstName}},
+
+Something to run this week, with or without me.
+
+Pick one ordinary day. Ask each person on your team to keep a tally: one mark every time they are pulled off what they were doing. No names and no explanations. Only the count.
+
+At the end of the day, compare the team's average to the number you entered in the calculator.
+
+If the two are close, your estimate holds, and the first fix in your report is the right place to start. If the team's count is higher, the cost is larger than the report shows, and you now have their number in place of your estimate.
+
+Either result is useful, and it costs each person a minute.
+
+If you want a structured read on what you find, the Alignment Audit is here:
+${AUDIT_FORM_URL}
+
+Anthony
+`),
+      email(72, 'Last note about your team\'s number', `
+{{firstName}},
+
+This is my last note about your team's Focus Tax.
+
+If the timing is wrong, no reply is needed. The report and the weekly plan in it are yours to keep and to run.
+
+If the timing is right, the Alignment Audit is 45 minutes, it costs nothing, and you leave with a written scorecard:
+${AUDIT_FORM_URL}
+
+And if you ran the one-day tally with your team, reply and tell me what came back. I would like to hear it.
 
 Anthony
 `)
@@ -561,7 +633,7 @@ function renderCopy() {
     '',
     'Generated from `scripts/seed-lead-sequences.js` by `node scripts/seed-lead-sequences.js --print`. Edit the script, not this page; a test fails if the two differ.',
     '',
-    'All seven are created paused. Nothing here sends until you switch a sequence on at `/sequences.html`. How they work and the order to turn them on: `docs/crm-lead-sequences.md`.',
+    'All eight are created paused. Nothing here sends until you switch a sequence on at `/sequences.html`. How they work and the order to turn them on: `docs/crm-lead-sequences.md`.',
     '',
     '`{{firstName}}` is replaced with the contact\'s first name when a step runs.',
     ''

@@ -2121,3 +2121,27 @@ export async function getAutomationClock(companyId) {
     return res.data;
   } catch (e) { return null; }
 }
+
+/**
+ * What has to be in place before a sequence is switched on: the clock, email
+ * sending, where replies go, the calendar and texts. Facts only; the page
+ * turns them into a list (sequence-results-core.js). null when unreachable.
+ */
+export async function getSequenceReadiness(companyId) {
+  if (!firebaseReady || !companyId) return null;
+  try {
+    const call = httpsCallable(functions, 'getSequenceReadiness');
+    const res = await call({ companyId });
+    return res.data;
+  } catch (e) { return null; }
+}
+
+/**
+ * Send every message of a saved sequence to the signed-in admin's own inbox.
+ * Nobody is enrolled and nothing is recorded. Throws with the server's reason.
+ */
+export async function sendSequenceTest(companyId, sequenceId) {
+  const call = httpsCallable(functions, 'sendSequenceTest');
+  const res = await call({ companyId, sequenceId });
+  return res.data;
+}

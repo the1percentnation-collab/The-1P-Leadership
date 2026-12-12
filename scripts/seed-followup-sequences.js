@@ -25,9 +25,9 @@
 //       a coach buying the certification has the recruiting sequences.
 //   - 30 days with no contact in either direction -> the "Lead goes quiet"
 //       trigger (functions/quiet-leads.js). Only leads tagged Alignment
-//       Audit, Priority Lead or Speaking Request, only inside a 14-day window
-//       after the mark, never customers, closed leads or recruits, and at
-//       most 20 a day.
+//       Audit, Priority Lead, Focus Tax: Team or Speaking Request, only
+//       inside a 14-day window after the mark, never customers, closed leads
+//       or recruits, and at most 20 a day.
 //
 // Every sequence is created PAUSED, by the same rules as the lead sequences
 // (seedInto in scripts/seed-lead-sequences.js): it sends nothing until the
@@ -68,7 +68,7 @@ const TAGS = {
   optIn: 'Opt-In: Calls/SMS/Email'
 };
 // Who the quiet-lead note is written for.
-const QUIET_AUDIENCE = [LEAD_TAGS.audit, LEAD_TAGS.priority, TAGS.speaking];
+const QUIET_AUDIENCE = [LEAD_TAGS.audit, LEAD_TAGS.priority, LEAD_TAGS.teamFocusTax, TAGS.speaking];
 const QUIET_DAYS = 30;
 // A recruit who buys is not a new customer to welcome (functions/careers.js
 // RECRUIT_SEQUENCE_TAGS; the test compares the two lists).

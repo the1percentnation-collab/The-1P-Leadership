@@ -123,11 +123,11 @@ ok('the customer tag is the one a purchase writes, and recruits are skipped', ()
   assert.deepStrictEqual(s.skipIfTagged, careers.RECRUIT_SEQUENCE_TAGS);
   assert.deepStrictEqual(RECRUIT_TAGS, careers.RECRUIT_SEQUENCE_TAGS);
 });
-ok('the quiet-lead sequence waits 30 days and takes the three kinds of lead worth a note', () => {
+ok('the quiet-lead sequence waits 30 days and takes the four kinds of lead worth a note', () => {
   const s = byId('lead-went-quiet');
   assert.deepStrictEqual(s.trigger, { type: 'went_quiet', value: '30' });
   assert.strictEqual(quiet.quietDays(s.trigger.value), QUIET_DAYS);
-  assert.deepStrictEqual(s.onlyIfTagged, [lead.TAGS.audit, lead.TAGS.priority, TAGS.speaking]);
+  assert.deepStrictEqual(s.onlyIfTagged, [lead.TAGS.audit, lead.TAGS.priority, lead.TAGS.teamFocusTax, TAGS.speaking]);
   assert.deepStrictEqual(QUIET_AUDIENCE, s.onlyIfTagged);
   assert.strictEqual(s.oncePerContact, true);
 });

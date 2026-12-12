@@ -1,6 +1,6 @@
 // The lead and recruit sequences, end to end on the real emulators.
 //
-// The shipped seed script writes the seven sequences into Firestore, the
+// The shipped seed script writes the eight sequences into Firestore, the
 // shipped lead form and triggers run in the Functions emulator, and email
 // goes to a local capture server. Nothing here is a copy of the sequences:
 // what is sent is what scripts/seed-lead-sequences.js holds.
@@ -133,11 +133,11 @@ const appointment = (contactId, extra = {}) => ({
 });
 
 // ── Seeded paused ─────────────────────────────────────────────────────────
-await t('the seed writes all seven, paused, with the owner as creator', async () => {
+await t('the seed writes all eight, paused, with the owner as creator', async () => {
   const report = await runSeed();
-  assert(report.length === 7 && report.every((r) => r.action === 'created'), JSON.stringify(report));
+  assert(report.length === 8 && report.every((r) => r.action === 'created'), JSON.stringify(report));
   const live = await list(`companies/${CO}/sequences`);
-  assert(live.length === 7, 'found ' + live.length);
+  assert(live.length === 8, 'found ' + live.length);
   assert(live.every((s) => s.active === false), 'a sequence was created switched on');
   assert(live.every((s) => s.createdBy === owner.uid), 'tasks would have no assignee');
 });
@@ -308,7 +308,7 @@ await t('running the seed again keeps every switch on and keeps the owner\'s edi
   assert(report.find((r) => r.id === 'recruit-indeed').action === 'kept your edits', JSON.stringify(report));
   assert(report.filter((r) => r.id !== 'recruit-indeed').every((r) => r.action === 'updated'), JSON.stringify(report));
   const live = await list(`companies/${CO}/sequences`);
-  assert(live.length === 7 && live.every((s) => s.active === true), 'a switch was flipped');
+  assert(live.length === 8 && live.every((s) => s.active === true), 'a switch was flipped');
   assert(live.every((s) => s.createdBy === owner.uid));
 });
 

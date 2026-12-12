@@ -33,7 +33,7 @@ Every other trigger is something happening. This one is nothing happening: no em
 Because it reads a date, it has rules the other triggers do not need:
 
 - **A window, not a cutoff.** A lead qualifies between 30 and 44 days after the last contact. Anyone quiet for longer is left alone. Switching it on never sweeps your old list.
-- **An audience.** Only leads carrying one of the tags you name. The seeded sequence takes `Alignment Audit`, `Priority Lead` and `Speaking Request`.
+- **An audience.** Only leads carrying one of the tags you name. The seeded sequence takes `Alignment Audit`, `Priority Lead`, `Focus Tax: Team` and `Speaking Request`.
 - **Never** a customer, a lead in the Lost stage, a deal in the Negotiating stage, a recruit, an unsubscribed contact, or anyone already in a sequence. A deal you are working by hand gets your call, not an automated note.
 - **Once a day**, on a weekday, between 9am and 5pm on the company's clock. Up to 20 leads a day; the rest start on the following days.
 - **Once per lead, ever.**
@@ -55,6 +55,8 @@ To reach leads who have been quiet for longer than the window, send a campaign. 
 - **Email and tasks only.** No texts are in these sequences.
 
 ## Turn them on in this order
+
+Read each one in your own inbox first with "Send a test to me". The order across every sequence in the CRM is in `docs/crm-go-live.md`.
 
 1. **Speaking Request.** It depends on nothing else. Read the copy, tick Active, save.
 2. **Alignment Audit: After the Scorecard.** Also depends on nothing else. Deliver one test scorecard for a contact with your own address first, and confirm the tag and the task appear.

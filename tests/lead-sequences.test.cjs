@@ -76,9 +76,9 @@ const NOW = () => 'now';
 
 console.log('they start on the tags the site writes');
 
-ok('seven sequences with fixed, unique ids', () => {
+ok('eight sequences with fixed, unique ids', () => {
   assert.deepStrictEqual(SEQUENCES.map((s) => s.id), [
-    'lead-audit-request', 'lead-audit-booked', 'lead-priority',
+    'lead-audit-request', 'lead-audit-booked', 'lead-priority', 'lead-team-focus-tax',
     'recruit-coach', 'recruit-financial', 'recruit-not-sure', 'recruit-indeed'
   ]);
 });
@@ -90,6 +90,30 @@ ok('the Priority Lead tag is the one an assessment writes', () => {
   assert.ok(new RegExp(`isPriorityAssessmentLead\\([^)]*\\)[\\s\\S]{0,400}'${TAGS.priority}'`).test(src)
     || src.includes(`tags.push('${TAGS.priority}')`) || src.includes(`'${TAGS.priority}'`), 'Priority Lead tag not found in the backend');
   assert.deepStrictEqual(byId('lead-priority').trigger, { type: 'tag_added', value: TAGS.priority });
+});
+ok('the Team Focus Tax tag is the one the calculator writes in team mode', () => {
+  assert.ok(src.includes(`if (formType === 'focus-tax' && fields.mode === 'team') tags.push('Corporate', '${TAGS.teamFocusTax}');`));
+  const s = byId('lead-team-focus-tax');
+  assert.deepStrictEqual(s.trigger, { type: 'tag_added', value: TAGS.teamFocusTax });
+  // Someone who already asked for an Audit is not invited to one, running the
+  // calculator twice does not restart it, and asking for an Audit ends it.
+  assert.deepStrictEqual(s.skipIfTagged, [TAGS.audit]);
+  assert.strictEqual(s.oncePerContact, true);
+  assert.strictEqual(byId('lead-audit-request').stopOthersOnEnroll, true);
+  assert.strictEqual(s.stopOnReply && s.stopOnBooking && s.stopOnPurchase, true);
+});
+ok('the Team Focus Tax emails call the number an estimate and promise nothing', () => {
+  const s = byId('lead-team-focus-tax');
+  const mail = emails(s);
+  assert.strictEqual(mail.length, 3);
+  assert.ok(/It is an estimate, built from your own inputs/.test(mail[0].body));
+  mail.forEach((m) => {
+    assert.ok(!/\$\s?\d|guarantee|studies show|on average|percent of|\d+%/i.test(m.body), 'a figure or a promise in: ' + m.subject);
+    assert.ok(m.body.includes('https://the1pnation.com/corporate#audit'), 'no Audit link in: ' + m.subject);
+  });
+  // The report itself goes out at once, so the first email waits a day.
+  assert.deepStrictEqual(s.steps.map((x) => x.channel), ['task', 'email', 'email', 'email']);
+  assert.deepStrictEqual(s.steps.map((x) => x.delayHours), [0, 24, 72, 72]);
 });
 ok('the recruit tags are the ones /join and Indeed write', () => {
   assert.strictEqual(TAGS.coach, careers.CAREER_ROLE_TAGS.coach);
@@ -108,7 +132,7 @@ ok('a financial recruit gets one track, whichever financial role they chose', ()
   assert.ok(!starts.includes(careers.RECRUITING_TAG));
   assert.ok(!starts.includes(careers.CAREER_ROLE_TAGS['life-insurance']));
   assert.ok(!starts.includes(careers.CAREER_ROLE_TAGS.securities));
-  assert.strictEqual(new Set(starts.filter((v, i) => SEQUENCES[i].trigger.type === 'tag_added')).size, 6);
+  assert.strictEqual(new Set(starts.filter((v, i) => SEQUENCES[i].trigger.type === 'tag_added')).size, 7);
 });
 ok('the one-time Audit note stands down for anyone the Priority Lead sequence enrolled', () => {
   const m = /const PRIORITY_LEAD_SEQUENCE_ID = '([^']+)';/.exec(src);
@@ -179,7 +203,7 @@ console.log('seeding');
 ok('created paused, with the owner as creator so tasks reach them', async () => {
   const db = fakeDb();
   const report = await seedInto(db, { companyId: 'co', ownerUid: 'owner-1', serverTimestamp: NOW });
-  assert.strictEqual(report.length, 7);
+  assert.strictEqual(report.length, 8);
   SEQUENCES.forEach((s) => {
     const d = db.docs.get(s.id);
     assert.strictEqual(d.active, false, s.id + ' must be created paused');

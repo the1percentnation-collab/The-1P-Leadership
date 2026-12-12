@@ -46,6 +46,9 @@ const {
 } = require('./careers.js');
 // Who a "went quiet" sequence may write to, and when (the tick asks it).
 const quietRules = require('./quiet-leads.js');
+// What a test of a sequence contains and how it is labelled, and what the
+// server knows about being ready to go live. Pure; see the file's header.
+const goLive = require('./sequence-golive.js');
 // Where a lead came from: the campaign, referring site and landing page.
 const { cleanAttribution, channelOf, describeAttribution, storedAttribution, campaignTag } = require('./attribution.js');
 const indeedIntake = require('./indeed-intake.js');
@@ -13690,6 +13693,128 @@ exports.getAutomationClock = onCall(async (request) => {
     minutesAgo: at ? Math.max(0, Math.round((Date.now() - at) / 60000)) : null,
     lastOk: at ? d.lastOk !== false : null
   };
+});
+
+/**
+ * getSequenceReadiness({ companyId }) — what has to be in place before a
+ * sequence is switched on, as facts only the server can see: the clock, email
+ * sending, where replies go, the calendar a booking is read from, and texts.
+ * Admin only, reads only. A key or a token is reported as present or absent
+ * and never returned.
+ */
+exports.getSequenceReadiness = onCall({ secrets: [sendgridKey] }, async (request) => {
+  const db = admin.firestore();
+  const { companyId } = request.data || {};
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  await assertCompanyAdmin(db, companyId, request);
+  const [tickSnap, coSnap, gSnap] = await Promise.all([
+    db.collection('automationState').doc('tick').get(),
+    db.collection('companies').doc(companyId).get(),
+    privateGoogleRef(db, companyId).get().catch(() => null)
+  ]);
+  return goLive.readinessFacts({
+    nowMs: Date.now(),
+    tick: tickSnap.exists ? tickSnap.data() : {},
+    company: coSnap.exists ? coSnap.data() : {},
+    emailReady: emailConfigured(),
+    smsReady: telnyxSmsConfig().ok,
+    google: gSnap && gSnap.exists ? gSnap.data() : {}
+  });
+});
+
+/**
+ * sendSequenceTest({ companyId, sequenceId }) — every message of a saved
+ * sequence, sent to the admin who asks and to nobody else, so the copy can be
+ * read in a real inbox before the sequence is switched on.
+ *
+ * Each email and each text step arrives as its own email, in order, rendered
+ * by the same merge the real send uses, with the caller standing in for the
+ * lead. The subject starts with [TEST n of N · when] and a line above the
+ * copy says what a real recipient gets. Task steps are returned, not created.
+ *
+ * It works on a paused sequence, which is the point. It enrolls nobody, writes
+ * no activity, creates no task, sends no text, and never touches the
+ * sequence, its enrollments or any contact.
+ */
+exports.sendSequenceTest = onCall({ secrets: [sendgridKey], timeoutSeconds: 120 }, async (request) => {
+  const db = admin.firestore();
+  const data = request.data || {};
+  const companyId = (data.companyId || '').toString().trim();
+  const sequenceId = (data.sequenceId || '').toString().trim();
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  if (!sequenceId) throw new HttpsError('invalid-argument', 'Save the sequence first, then send a test.');
+  await assertCompanyAdmin(db, companyId, request);
+  await rateLimitCaller(db, request, { action: 'sendSequenceTest', max: 10, windowSec: 3600 });
+
+  const to = normalizeEmail(request.auth.token && request.auth.token.email);
+  if (!to) throw new HttpsError('failed-precondition', 'Your account has no email address to send a test to.');
+  if (!emailConfigured()) throw new HttpsError('failed-precondition', 'Email sending is not set up yet, so a test cannot be sent.');
+
+  const companyRef = db.collection('companies').doc(companyId);
+  const [seqSnap, coSnap, meSnap] = await Promise.all([
+    companyRef.collection('sequences').doc(sequenceId).get(),
+    companyRef.get(),
+    db.collection('users').doc(request.auth.uid).get()
+  ]);
+  if (!seqSnap.exists) throw new HttpsError('not-found', 'Sequence not found.');
+  const seq = seqSnap.data() || {};
+  const me = meSnap.exists ? meSnap.data() : {};
+
+  // The caller stands in for the lead, so {{firstName}} reads as their own.
+  const myName = String((request.auth.token && request.auth.token.name) || me.displayName || me.name || '').trim() || 'Sample Lead';
+  const ctx = {
+    contact: { name: myName, email: to, phone: me.phone || '', companyName: 'Sample Company' },
+    owner: me,
+    companyName: coSnap.exists ? coSnap.data().name : ''
+  };
+
+  // Resolve the copy the way a real step does: a template wins over inline.
+  const resolved = [];
+  for (const step of (Array.isArray(seq.steps) ? seq.steps : []).slice(0, 60)) {
+    let body = (step && step.body) || '';
+    let subject = (step && step.subject) || '';
+    if (step && step.templateId) {
+      const t = await companyRef.collection('messageTemplates').doc(String(step.templateId)).get();
+      if (t.exists) { body = t.data().body || body; subject = t.data().subject || subject; }
+    }
+    resolved.push({
+      channel: step && step.channel, delayHours: step && step.delayHours,
+      subject: renderMergeServer(subject, ctx), body: renderMergeServer(body, ctx)
+    });
+  }
+
+  const plan = goLive.testPlan(resolved);
+  if (!plan.messages.length) {
+    throw new HttpsError('failed-precondition', plan.tasks.length
+      ? 'This sequence has only task steps, so there is no message to test.'
+      : 'This sequence has no message to test yet.');
+  }
+
+  const fromName = me.displayName || me.name || FROM_NAME_DEFAULT;
+  let sent = 0;
+  for (const m of plan.messages) {
+    const note = goLive.testNote(m, seq.name);
+    try {
+      await sendEmail({
+        to,
+        from: { email: FROM_EMAIL, name: fromName },
+        replyTo: REPLY_TO,
+        subject: goLive.testSubject(m, fromName),
+        text: `${note}\n\n--\n\n${m.body}`,
+        html: `<p style="font-size:12px;color:#777;line-height:1.6;border:1px solid #ddd;border-radius:6px;padding:8px 12px;margin:0 0 22px;">${textToHtml(note)}</p>${textToHtml(m.body)}`,
+        // Not 'sequence': the email event webhook must not count a test's
+        // opens and clicks against the sequence or any contact.
+        customArgs: { type: 'sequence-test', companyId }
+      });
+      sent += 1;
+    } catch (err) {
+      console.error('[sendSequenceTest] send failed:', err && err.message);
+      throw new HttpsError('internal', sent
+        ? `${sent} of ${plan.messages.length} test emails went out, then one failed: ${(err && err.message) || 'unknown error'}`
+        : 'The test could not be sent: ' + ((err && err.message) || 'unknown error'));
+    }
+  }
+  return { ok: true, to, sent, of: plan.of, tasks: plan.tasks, skipped: plan.skipped };
 });
 
 /** The same sequence work for one company, from the CRM UI. */

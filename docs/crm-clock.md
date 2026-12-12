@@ -10,6 +10,7 @@ Everything timed in the CRM waits on one call: `runAutomationTick`. It sends the
 - **Texts wait for daytime.** A sequence text that comes due inside the quiet hours in CRM > Settings > Dialer (9pm to 8am unless changed) is held and sent when they end. Times are Central. Email is not held.
 - **Steps that do not send say so.** A text with no consent on record, or an email to someone who unsubscribed, used to be skipped without a trace and the sequence still finished as "completed". The contact's timeline now shows "Sequence text not sent" with the reason, and the enrollment shows how many steps were not sent.
 - **Replies to sequence email follow your Reply-to.** They go to the Reply-to saved in CRM > Settings > Email, the same as an email sent from a contact card. If that is the CRM inbox (`docs/email-setup.md`), the reply lands on the contact card and stops the sequence. If no Reply-to is saved, replies keep going to the sender's own login address, as before.
+- **The Go-live check on the Sequences page lists what else a sequence depends on** (email sending, where replies go, the calendar). See `docs/crm-go-live.md`.
 - **The Sequences page shows the clock.** It reads "Automation clock: last ran 3 min ago", and turns red when 30 minutes pass without a run.
 
 ## Setup (once, about 5 minutes)

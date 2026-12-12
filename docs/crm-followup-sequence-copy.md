@@ -205,7 +205,7 @@ A first purchase. Helps the buyer use what they bought, then on day 30 asks what
 
 A lead nobody has reached, and who has not reached you, for 30 days. One honest question, a closing note 30 days later, then a decision for you.
 
-- **Starts when:** a lead tagged `Alignment Audit`, `Priority Lead`, `Speaking Request` has had no email, text, call or meeting in either direction for 30 days
+- **Starts when:** a lead tagged `Alignment Audit`, `Priority Lead`, `Focus Tax: Team`, `Speaking Request` has had no email, text, call or meeting in either direction for 30 days
 - **Ends early on a reply, a booking or a purchase**
 - Runs once per contact, ever.
 

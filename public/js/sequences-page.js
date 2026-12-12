@@ -12,10 +12,12 @@ import {
   STAGES, CALL_DISPOSITIONS, SEQUENCE_TRIGGERS, PURCHASE_KINDS, QUIET_DAYS_DEFAULT, QUIET_WINDOW_DAYS,
   listSequences, createSequence, updateSequence, deleteSequence, previewQuietLeads,
   listEnrollments, stopEnrollment, enrollContact, runAutomationNow, getAutomationClock,
+  getSequenceReadiness, sendSequenceTest,
   listTemplates, listContacts, listSmartLists, ensureDefaultSmartLists, applySmartList, listCalls, listAppointments,
   escapeHtml, fmtDateTime
 } from './crm.js';
 import { recruitStageOptions } from './recruiting-data.js';
+import { sequenceResults, resultsLine, resultsDetail, readinessChecks, readinessHeadline } from './sequence-results-core.js';
 
 const $ = (id) => document.getElementById(id);
 const state = {
@@ -44,6 +46,7 @@ function layoutHtml() {
       A step set to 0 hours goes out the moment someone is enrolled. Texts wait for your quiet hours to end.
     </div>
     <div class="crm-section-sub" id="seq-clock" style="margin-top:6px;"></div>
+    <div id="seq-golive"></div>
     <div class="seq-wrap">
       <div>
         <div class="crm-toolbar" style="margin-bottom:12px;">
@@ -76,8 +79,8 @@ function triggerLabel(seq) {
 
 function renderList() {
   const host = $('seq-list');
-  const counts = {};
-  state.enrollments.forEach((e) => { if (e.status === 'active') counts[e.sequenceId] = (counts[e.sequenceId] || 0) + 1; });
+  // What each sequence did, from how its enrollments ended.
+  const results = sequenceResults(state.enrollments);
   if (!state.sequences.length) {
     host.innerHTML = `<div class="card"><div class="crm-subpanel-empty">No sequences yet. Start with a 3-step "no answer" cadence: text now, text in 2 days, task in 5 days.</div></div>`;
     return;
@@ -87,7 +90,8 @@ function renderList() {
       <div class="seq-item-head">
         <div>
           <div class="crm-mini-title">${escapeHtml(s.name)} ${s.active === false ? '<span class="tpl-chip">paused</span>' : ''}</div>
-          <div class="crm-mini-sub">${escapeHtml(triggerLabel(s))} · ${(s.steps || []).length} step${(s.steps || []).length === 1 ? '' : 's'} · ${counts[s.id] || 0} active</div>
+          <div class="crm-mini-sub">${escapeHtml(triggerLabel(s))} · ${(s.steps || []).length} step${(s.steps || []).length === 1 ? '' : 's'}</div>
+          <div class="crm-mini-sub" data-seq-results="${escapeHtml(s.id)}">${escapeHtml(resultsLine(results[s.id]))}</div>
         </div>
         <div style="display:flex;gap:6px;">
           <button class="crm-chip" data-seq-enroll="${escapeHtml(s.id)}">Enroll…</button>
@@ -221,6 +225,16 @@ function renderEditor() {
       <div id="seq-steps">${d.steps.map((st, i) => stepHtml(st, i, d.steps.length)).join('')}</div>
       <button class="btn btn-ghost" id="seq-add-step" style="margin-top:10px;">+ Add step</button>
 
+      ${isNew ? '' : `
+      <label class="crm-field-label" style="display:block;margin:18px 0 6px;">Results</label>
+      <div class="crm-mini-sub" id="seq-results">${escapeHtml(resultsDetail(sequenceResults(state.enrollments)[state.editing]))}</div>`}
+
+      <label class="crm-field-label" style="display:block;margin:18px 0 6px;">Read it in your inbox first</label>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+        <button class="btn btn-ghost" id="seq-test" type="button" ${isNew ? 'disabled title="Save the sequence first"' : ''} style="white-space:nowrap;">Send a test to me</button>
+        <span class="crm-mini-sub" id="seq-test-msg" style="flex:1;min-width:220px;">${isNew ? 'Save first, then send a test.' : 'Sends every email and text in the saved version to your own address, each marked [TEST]. Nobody is enrolled and no task is created. It works while the sequence is paused.'}</span>
+      </div>
+
       <div class="crm-save-row" style="margin-top:18px;">
         <span id="seq-status" class="crm-save-status"></span>
         ${isNew ? '' : '<button class="btn btn-ghost" id="seq-delete" style="margin-right:auto;">Delete</button>'}
@@ -297,6 +311,21 @@ function wireEditor() {
     }
     count.disabled = false;
   });
+  const test = $('seq-test');
+  if (test) test.addEventListener('click', async () => {
+    const line = $('seq-test-msg');
+    test.disabled = true;
+    line.style.color = '';
+    line.textContent = 'Sending…';
+    try {
+      const r = await sendSequenceTest(state.companyId, state.editing);
+      line.textContent = testResultText(r);
+    } catch (e) {
+      line.textContent = 'Test not sent: ' + (e.message || e);
+      line.style.color = '#e60306';
+    }
+    test.disabled = false;
+  });
   $('seq-cancel').addEventListener('click', () => { state.editing = null; state.draft = null; renderList(); renderEditor(); });
   const del = $('seq-delete');
   if (del) del.addEventListener('click', async () => {
@@ -328,6 +357,45 @@ function wireEditor() {
       st.textContent = 'Error: ' + (e.message || e); st.className = 'crm-save-status err';
     }
   });
+}
+
+// What the test did, in a sentence the owner can act on.
+function testResultText(r) {
+  if (!r || !r.ok) return 'Test not sent.';
+  const parts = [`${r.sent} test email${r.sent === 1 ? '' : 's'} sent to ${r.to}. Check your inbox, and Promotions.`];
+  const tasks = Array.isArray(r.tasks) ? r.tasks : [];
+  if (tasks.length) parts.push(`${tasks.length} task step${tasks.length === 1 ? ' is' : 's are'} not sent: ${tasks.length === 1 ? 'it lands' : 'they land'} on your task list when the sequence runs.`);
+  const skipped = Array.isArray(r.skipped) ? r.skipped : [];
+  if (skipped.length) parts.push(`Left out: ${skipped.map((x) => `step ${x.n} (${x.reason})`).join(', ')}.`);
+  return parts.join(' ');
+}
+
+// ── Go-live check ────────────────────────────────────────────────────────
+// A sequence switched on while the clock is down, or while replies go where
+// the CRM cannot see them, looks fine and does the wrong thing. This says so
+// before the switch is touched. Open when something needs fixing.
+const GOLIVE_MARK = { ok: '✓', fix: '!', note: '·' };
+const GOLIVE_COLOR = { ok: '#1a7f4b', fix: '#e60306', note: '#888' };
+
+async function renderGoLive() {
+  const host = $('seq-golive');
+  if (!host) return;
+  const result = readinessChecks(await getSequenceReadiness(state.companyId), state.sequences);
+  host.innerHTML = `
+    <details class="card" id="seq-golive-card" style="margin:12px 0 16px;" ${result.fixes ? 'open' : ''}>
+      <summary style="cursor:pointer;font-weight:600;${result.fixes ? 'color:#e60306;' : ''}">${escapeHtml(readinessHeadline(result))}</summary>
+      <div style="margin-top:10px;">
+        ${result.items.map((i) => `
+          <div class="crm-mini-row" data-golive="${escapeHtml(i.id)}" data-state="${escapeHtml(i.state)}" style="align-items:flex-start;">
+            <span aria-hidden="true" style="width:18px;flex:none;font-weight:700;color:${GOLIVE_COLOR[i.state] || '#888'};">${GOLIVE_MARK[i.state] || '·'}</span>
+            <div class="crm-mini-main">
+              <div class="crm-mini-title">${escapeHtml(i.title)}${i.state === 'fix' ? ' <span class="tpl-chip">fix first</span>' : ''}</div>
+              <div class="crm-mini-sub">${escapeHtml(i.detail)}</div>
+            </div>
+          </div>`).join('')}
+        <div class="crm-mini-sub" style="margin-top:10px;">To read a sequence before it goes on, open it and press "Send a test to me".</div>
+      </div>
+    </details>`;
 }
 
 function renderEnrollments() {
@@ -427,6 +495,7 @@ async function reload() {
   renderList();
   renderEnrollments();
   renderClock();
+  renderGoLive();
 }
 
 // The clock runs every five minutes. Half an hour of silence means it has

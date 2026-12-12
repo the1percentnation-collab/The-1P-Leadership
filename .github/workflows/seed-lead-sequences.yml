@@ -1,5 +1,5 @@
 name: Seed lead and recruit sequences
-# Writes the seven follow-up sequences for new leads and new recruits
+# Writes the eight follow-up sequences for new leads and new recruits
 # (companies/{id}/sequences/lead-* and recruit-*) by running
 # scripts/seed-lead-sequences.js with the deploy service account.
 #
