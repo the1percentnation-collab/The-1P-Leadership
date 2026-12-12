@@ -18,7 +18,8 @@ import {
   listTemplates, createTemplate, updateTemplate, deleteTemplate,
   listVoicemailDrops, registerVoicemailDrop, setDefaultVoicemailDrop, deleteVoicemailDrop,
   fmtDateTime, SOURCES, SOURCE_MAX, listCustomSources, addSource, removeSource,
-  DEFAULT_ALERT_SETTINGS, normalizeAlertPhone, getAlertSettings, updateAlertSettings, sendHotLeadTestText
+  DEFAULT_ALERT_SETTINGS, normalizeAlertPhone, getAlertSettings, updateAlertSettings, sendHotLeadTestText,
+  syncClassSignups
 } from './crm.js';
 import { MERGE_FIELDS, renderTemplate } from './merge-fields.js';
 import { signatureBlockHtml, DEFAULT_SIGNATURE } from './email-layout-core.js';
@@ -78,6 +79,7 @@ function render() {
 
     ${sourcesCardHtml()}
     ${alertsCardHtml()}
+    ${classSignupsCardHtml()}
     ${callingCardHtml()}
     ${emailCardHtml()}
     ${googleCardHtml()}
@@ -645,7 +647,7 @@ function alertsCardHtml() {
       <label class="crm-field-label" style="display:block;margin-bottom:8px;">Hot lead alerts</label>
       <div class="crm-import-note" style="margin-top:0;">
         A hot lead is an Alignment Audit request, a speaking request, a contact form message,
-        a team's Focus Tax report, or a Priority Lead from an assessment. Each one already
+        an insurance inquiry, a team's Focus Tax report, or a Priority Lead from an assessment. Each one already
         emails you, rings the bell and sends a push to your phone if the app is installed.
         Switch this on to get a text as well. Texts hold during your quiet hours; the email
         and the bell still arrive.
@@ -715,6 +717,57 @@ async function testAlerts() {
     st.textContent = (e && e.message) || String(e); st.className = 'crm-save-status err';
   } finally {
     btn.disabled = false;
+  }
+}
+
+// ── Class sign-ups ───────────────────────────────────────────────────────
+// New sign-ups on /matrix and /class reach the CRM on their own. This card is
+// for the ones that arrived before that: count them, then bring them in.
+function classSignupsCardHtml() {
+  return `
+    <div class="card" style="max-width:760px;" id="class-signups">
+      <label class="crm-field-label" style="display:block;margin-bottom:8px;">Class sign-ups</label>
+      <div class="crm-import-note" style="margin-top:0;">
+        Everyone who signs up for a class or mastermind is kept here as a contact, tagged with
+        the class and whether they are interested, on the waitlist or a student. Sign-ups from
+        before this was switched on can be brought in below. Nobody is emailed or texted: it
+        adds tags, the source and a line on each timeline, and never replaces a name or a
+        phone number you already have.
+      </div>
+      <div class="crm-save-row" style="margin-top:16px;">
+        <span id="class-sync-status" class="crm-save-status"></span>
+        <button class="btn btn-ghost" id="class-sync-count" type="button" style="white-space:nowrap;">Count them</button>
+        <button class="btn btn-primary" id="class-sync-run" type="button" style="white-space:nowrap;">Bring them in</button>
+      </div>
+    </div>`;
+}
+
+/** What a count or a run found, in a sentence. */
+function classSyncText(r) {
+  const n = Number(r && r.signups) || 0;
+  if (!n) return 'No class sign-ups yet.';
+  const people = `${n} sign-up${n === 1 ? '' : 's'} across ${r.classes} class${r.classes === 1 ? '' : 'es'}`;
+  if (r.dryRun) {
+    return `${people}. ${r.synced} would be added or updated${r.skipped ? `, ${r.skipped} skipped (no usable email, or your own address)` : ''}.`;
+  }
+  const failed = r.failed ? ` ${r.failed} could not be saved; run it again.` : '';
+  return `${people}. ${r.synced} now in the CRM${r.skipped ? `, ${r.skipped} skipped (no usable email, or your own address)` : ''}.${failed}`;
+}
+
+async function runClassSync(dryRun) {
+  const st = $('class-sync-status');
+  const buttons = [$('class-sync-count'), $('class-sync-run')];
+  if (!dryRun && !confirm('Bring every class sign-up into the CRM? Nobody is emailed or texted.')) return;
+  buttons.forEach((b) => { b.disabled = true; });
+  st.textContent = dryRun ? 'Counting…' : 'Working…'; st.className = 'crm-save-status';
+  try {
+    const r = await syncClassSignups(state.companyId, { dryRun });
+    st.textContent = classSyncText(r);
+    st.className = 'crm-save-status ' + (r.failed ? 'err' : 'ok');
+  } catch (e) {
+    st.textContent = (e && e.message) || String(e); st.className = 'crm-save-status err';
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
   }
 }
 
@@ -800,6 +853,8 @@ function syncFromInputs() {
 
 function wire() {
   wireSources();
+  $('class-sync-count').addEventListener('click', () => runClassSync(true));
+  $('class-sync-run').addEventListener('click', () => runClassSync(false));
   $('add-stage').addEventListener('click', () => {
     syncFromInputs();
     const maxOrder = state.stages.reduce((m, s) => Math.max(m, s.order || 0), 0);

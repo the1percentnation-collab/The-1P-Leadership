@@ -51,6 +51,7 @@ const quietRules = require('./quiet-leads.js');
 const goLive = require('./sequence-golive.js');
 // Where a lead came from: the campaign, referring site and landing page.
 const { cleanAttribution, channelOf, describeAttribution, storedAttribution, campaignTag } = require('./attribution.js');
+const captureRules = require('./capture-core.js');
 const indeedIntake = require('./indeed-intake.js');
 const handSales = require('./hand-sales-core.js');
 const messenger = require('./messenger.js');
@@ -3069,7 +3070,8 @@ async function upsertEventContact(db, companyId, event, name, email, ownerUid, e
     };
     if (phone) patch.phone = phone;
     if (address) patch.address = address;
-    if (tag) patch.tags = admin.firestore.FieldValue.arrayUnion(tag);
+    const add = [tag, extra && extra.campaignTag].filter(Boolean);
+    if (add.length) patch.tags = admin.firestore.FieldValue.arrayUnion(...add);
     await contactRef.set(patch, { merge: true });
   } else {
     contactRef = await colRef.add({
@@ -3080,7 +3082,7 @@ async function upsertEventContact(db, companyId, event, name, email, ownerUid, e
       companyName: null,
       source: 'Event',
       stage: 'new',
-      tags: tag ? [tag] : [],
+      tags: [tag, extra && extra.campaignTag].filter(Boolean),
       ownerUid: ownerUid || null,
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -3097,9 +3099,13 @@ async function upsertEventContact(db, companyId, event, name, email, ownerUid, e
       actorUid: 'system',
       actorName: 'Event registration',
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      meta: { eventId: event.id || null, eventTitle: event.title || null, phone: phone || null, address: address || null, notes: notes || null }
+      meta: {
+        eventId: event.id || null, eventTitle: event.title || null, phone: phone || null, address: address || null, notes: notes || null,
+        ...((extra && extra.attribution) ? { attribution: storedAttribution(extra.attribution) } : {})
+      }
     });
   } catch (e) {}
+  return contactRef;
 }
 
 exports.registerForEvent = onCall(async (request) => {
@@ -3149,7 +3155,12 @@ exports.registerForEvent = onCall(async (request) => {
   try {
     const companyId = await resolveEventCompanyId(db, event);
     if (companyId) {
-      await upsertEventContact(db, companyId, event, name, email, event.createdByUid || event.hostUid || null, { phone, address, notes });
+      // How they arrived, kept as the first touch on a contact this made.
+      const attribution = cleanAttribution(data.attribution);
+      const contactRef = await upsertEventContact(db, companyId, event, name, email, event.createdByUid || event.hostUid || null, {
+        phone, address, notes, attribution, campaignTag: campaignTag(attribution)
+      });
+      await recordFirstTouch(contactRef, attribution);
     }
   } catch (e) {
     console.warn('[registerForEvent] CRM upsert failed:', e && e.message);
@@ -3644,6 +3655,9 @@ exports.submitOnboarding = onCall({ secrets: [sendgridKey] }, async (request) =>
         memberUid: uid
       });
       crm = { companyId, contactId: ref.id, ref };
+      // A new account is a lead too. Where the visit that ended in a signup
+      // began is kept as the first touch, unless a form already recorded one.
+      await recordFirstTouch(ref, cleanAttribution(data.attribution));
       await userRef.set({
         crmCompanyId: companyId,
         crmContactId: ref.id,
@@ -9421,6 +9435,9 @@ exports.requestArcLink = onCall({ secrets: [sendgridKey] }, async (request) => {
       email, firstName, lastName,
       agreesToReview: true,
       consent: pending ? pending.consent === true : data.consent === true,
+      // How they arrived, held until they open the link. By then they are
+      // coming from their inbox, and the visit that mattered is this one.
+      attribution: pending ? (pending.attribution || null) : cleanAttribution(data.attribution),
       requestedAt: admin.firestore.FieldValue.serverTimestamp()
     });
   }
@@ -9530,11 +9547,28 @@ exports.claimArcCopy = onCall({ secrets: [sendgridKey] }, async (request) => {
   try {
     const companyId = await resolveAcademyCompanyId(db);
     if (companyId) {
+      // A first-time reader's account was made seconds ago and is reaching
+      // the CRM through onUserCreated right now. Wait for that contact, so
+      // the reader is one contact and not two.
+      const member = await memberContact(db, companyId, uid, email, { tries: 5, gapMs: 1000 });
       const ref = await upsertCrmContact(db, companyId, {
-        name, email, source: 'ARC Reader', memberUid: uid,
+        name, email, source: 'ARC Reader', memberUid: uid, contactId: member.contactId,
         tags: ['ARC Reader', 'Book Reader', `ARC: ${String(result.bookTitle).slice(0, 60)}`]
           .concat(consent ? ['Opt-In: Calls/SMS/Email'] : [])
       });
+      // An account made a moment ago for this claim reached the CRM as a
+      // "Member Signup". The advance copy is how this reader really arrived.
+      try {
+        const cur = await ref.get();
+        const have = cur.exists ? cur.data() : {};
+        const made = have.createdAt && typeof have.createdAt.toMillis === 'function' ? have.createdAt.toMillis() : 0;
+        if (have.source === 'Member Signup' && made && Date.now() - made < FIRST_TOUCH_FRESH_MS) {
+          await ref.set({ source: 'ARC Reader' }, { merge: true });
+        }
+      } catch (e) { /* the source label is not worth failing a claim */ }
+      // The visit that filled in the form, not the tap on the emailed link.
+      const attribution = cleanAttribution(pending && pending.attribution) || cleanAttribution(data.attribution);
+      await recordFirstTouch(ref, attribution);
       await recordFormConsent(db, ref, {
         parsed: parseFormConsent({ consent }),
         source: 'ARC Reader', channel: 'arc',
@@ -9545,7 +9579,7 @@ exports.claimArcCopy = onCall({ secrets: [sendgridKey] }, async (request) => {
         description: `ARC Reader: claimed ${result.bookTitle}.`,
         actorUid: 'system', actorName: 'ARC sign-up',
         createdAt: FV.serverTimestamp(),
-        meta: { formType: 'arc', bookId: result.bookId, reviewPlatform: platform }
+        meta: { formType: 'arc', bookId: result.bookId, reviewPlatform: platform, attribution: storedAttribution(attribution) }
       });
       await readerRef.set({ crmContactId: ref.id }, { merge: true });
     }
@@ -14599,11 +14633,14 @@ exports.registerProductInterest = onCall(async (request) => {
   try {
     const companyId = await resolveAcademyCompanyId(db);
     if (companyId) {
+      const attribution = cleanAttribution(data.attribution);
       const tags = [`Interest: ${product.name}`.slice(0, 40)];
       if (consent) tags.push('Opt-In: Calls/SMS/Email');
+      if (campaignTag(attribution)) tags.push(campaignTag(attribution));
       const ref = await upsertCrmContact(db, companyId, {
-        name: name || null, email, phone, source: 'Product Interest', tags
+        name: name || null, email, phone, source: 'Product Interest', tags, publicForm: true
       });
+      await recordFirstTouch(ref, attribution);
       if (consent) {
         await ref.set({
           marketingConsent: true, marketingConsentAt: FV.serverTimestamp(),
@@ -14613,7 +14650,8 @@ exports.registerProductInterest = onCall(async (request) => {
       await ref.collection('activities').add({
         type: 'product_interest', description: `Interested in "${product.name}"`,
         actorUid: 'system', actorName: 'Product interest',
-        createdAt: FV.serverTimestamp(), meta: { productId, productName: product.name }
+        createdAt: FV.serverTimestamp(),
+        meta: { productId, productName: product.name, attribution: storedAttribution(attribution) }
       });
     }
   } catch (e) { console.warn('[registerProductInterest] CRM upsert failed:', e && e.message); }
@@ -14634,9 +14672,12 @@ exports.joinEarlyAccess = onCall(async (request) => {
     const companyId = await resolveAcademyCompanyId(db);
     if (companyId) {
       const FV = admin.firestore.FieldValue;
+      const attribution = cleanAttribution(data.attribution);
       const tags = ['Early Access'];
       if (consent) tags.push('Opt-In: Calls/SMS/Email');
-      const ref = await upsertCrmContact(db, companyId, { name: name || null, email, source: 'Early Access', tags });
+      if (campaignTag(attribution)) tags.push(campaignTag(attribution));
+      const ref = await upsertCrmContact(db, companyId, { name: name || null, email, source: 'Early Access', tags, publicForm: true });
+      await recordFirstTouch(ref, attribution);
       if (consent) {
         await ref.set({
           marketingConsent: true, marketingConsentAt: FV.serverTimestamp(),
@@ -14645,7 +14686,8 @@ exports.joinEarlyAccess = onCall(async (request) => {
       }
       await ref.collection('activities').add({
         type: 'early_access', description: 'Joined the early-access list',
-        actorUid: 'system', actorName: 'Early access', createdAt: FV.serverTimestamp()
+        actorUid: 'system', actorName: 'Early access', createdAt: FV.serverTimestamp(),
+        meta: { attribution: storedAttribution(attribution) }
       });
     }
   } catch (e) { console.warn('[joinEarlyAccess]', e && e.message); }
@@ -18051,7 +18093,7 @@ exports.createRenewalCheckout = onCall({ secrets: STRIPE_SECRETS }, async (reque
 const ALIGNED_WEALTH_CLIENT_TAG = 'Aligned Wealth: Client';
 const FIN_SERVICES = {
   'bookkeeping': { label: 'Bookkeeping', tags: ['Financial Services', 'Bookkeeping'], routeKey: 'financial-services' },
-  'insurance': { label: 'Insurance', tags: ['Financial Services', 'Insurance', ALIGNED_WEALTH_CLIENT_TAG], routeKey: 'insurance', notify: true, alertAs: 'Aligned Wealth CLIENT (insurance)' },
+  'insurance': { label: 'Insurance', tags: ['Financial Services', 'Insurance', ALIGNED_WEALTH_CLIENT_TAG], routeKey: 'insurance', notify: true, alertAs: 'Aligned Wealth CLIENT (insurance)', hot: 'Insurance inquiry' },
   'investments-waitlist': { label: 'Investment planning waitlist', tags: ['Financial Services', 'Investments Waitlist', ALIGNED_WEALTH_CLIENT_TAG], routeKey: null }
 };
 // A page cached from before insurance went live still posts the old key.
@@ -18081,13 +18123,19 @@ exports.registerServiceInterest = onCall({ secrets: [sendgridKey] }, async (requ
   const companyId = await resolveCompanyForSource(db, service.routeKey);
   if (!companyId) throw new HttpsError('internal', 'Lead routing is not configured yet.');
 
+  // How they arrived, as their browser remembered it. Cleaned here: a public
+  // form can send anything.
+  const attribution = cleanAttribution(data.attribution);
+
   const tags = service.tags.slice();
   if (consent) tags.push('Opt-In: Calls/SMS/Email');
+  if (campaignTag(attribution)) tags.push(campaignTag(attribution));
   const ref = await upsertCrmContact(db, companyId, {
     name: name || null, email, phone,
     companyName: businessName,
     source: 'Financial Services', tags, publicForm: true
   });
+  await recordFirstTouch(ref, attribution);
   // The bookkeeping form is a declared SMS opt-in point and sends per-channel
   // consent; the waitlist form shows no SMS box and sends only the boolean.
   await recordFormConsent(db, ref, {
@@ -18100,7 +18148,7 @@ exports.registerServiceInterest = onCall({ secrets: [sendgridKey] }, async (requ
     description: `${service.label} inquiry${notes ? ': ' + notes.slice(0, 120) : ''}`,
     actorUid: 'system', actorName: 'Financial services form',
     createdAt: FV.serverTimestamp(),
-    meta: { service: serviceKey, notes }
+    meta: { service: serviceKey, notes, attribution: storedAttribution(attribution) }
   });
 
   // A live service is someone asking to be contacted, so tell the owner now.
@@ -18111,13 +18159,200 @@ exports.registerServiceInterest = onCall({ secrets: [sendgridKey] }, async (requ
       name: name || null, email, phone,
       fields: Object.assign(
         service.alertAs ? { 'Lead type': 'Client (wants coverage)' } : {},
-        notes ? { 'What they asked about': notes } : {}
+        notes ? { 'What they asked about': notes } : {},
+        { 'Came from': describeAttribution(attribution) }
       ),
       contactUrl: `${APP_BASE_URL}/contact.html?id=${encodeURIComponent(ref.id)}&companyId=${encodeURIComponent(companyId)}`
     });
+    // Someone asking to be called back is worth interrupting for: the bell,
+    // a push, and a text when the owner has switched that on.
+    if (service.hot) {
+      await alertOwnerOfHotLead(db, companyId, {
+        kind: service.hot, name: name || email, detail: businessName || '', contactId: ref.id, linkCompanyId: companyId
+      });
+    }
   }
 
   return { ok: true, service: serviceKey };
+});
+
+// ════════════════════════════════════════════════════════════════
+// Class sign-ups → CRM
+//
+// /matrix and /class are served by a separate Cloud Functions codebase
+// ("classes", in the the1pnation-site repository). It stores each sign-up at
+// classes/{slug}/signups/{id}, mirrors it to GoHighLevel and creates a member
+// account. The member account reaches this CRM through onUserCreated, so a
+// class sign-up used to appear here as a plain "Member": no class, no stage,
+// no source. This puts all three on the contact (functions/capture-core.js
+// holds the rules) without touching the class codebase or its records.
+//
+// It only reads the sign-up. Nothing here emails, texts or calls anyone; a
+// sequence fires only if the owner has set one to start on these tags.
+// ════════════════════════════════════════════════════════════════
+
+/**
+ * The contact a member account already has, so a second writer does not make
+ * another one.
+ *
+ * A new account reaches the CRM through onUserCreated, a moment after the
+ * account is made. Anything else that writes a contact for that person in
+ * the same moment (an advance copy claim, a class sign-up) would look the
+ * address up, find nothing yet, and create a second contact. With more than
+ * one try this gives the account that moment: it returns as soon as the
+ * account is linked or a contact with the address exists.
+ *
+ * Returns { contactId, user }. contactId is null when there is none yet.
+ */
+async function memberContact(db, companyId, uid, email, { tries = 1, gapMs = 1000 } = {}) {
+  const out = { contactId: null, user: {} };
+  if (!uid) return out;
+  const col = db.collection('companies').doc(String(companyId)).collection('contacts');
+  for (let i = 0; i < tries; i++) {
+    try {
+      const u = await db.collection('users').doc(String(uid)).get();
+      out.user = u.exists ? (u.data() || {}) : {};
+      if (out.user.crmCompanyId === companyId && out.user.crmContactId) {
+        out.contactId = out.user.crmContactId;
+        return out;
+      }
+      if (email) {
+        const found = await col.where('email', '==', email).limit(1).get();
+        if (!found.empty) { out.contactId = found.docs[0].id; return out; }
+      }
+    } catch (e) { /* the caller falls back to its own lookup */ }
+    if (i < tries - 1) await new Promise((r) => setTimeout(r, gapMs));
+  }
+  return out;
+}
+
+/**
+ * Put one class sign-up on its CRM contact. Safe to run again: tags are a
+ * union and each timeline entry has a fixed id.
+ *
+ * `waitForMember`: the class backend creates the member account in the same
+ * request, and onUserCreated links that account to a contact a moment later.
+ * Waiting for that link means one contact, not two.
+ */
+async function mirrorClassSignup(db, slug, data, { waitForMember = false, dryRun = false } = {}) {
+  const d = data || {};
+  const email = normalizeEmail(d.email);
+  if (!EMAIL_RE.test(email)) return { skipped: 'no email address' };
+  if (email === OWNER_EMAIL) return { skipped: 'the owner' };
+  const companyId = await resolveAcademyCompanyId(db);
+  if (!companyId) return { skipped: 'no CRM company yet' };
+  if (dryRun) return { ok: true, dryRun: true, email };
+
+  const FV = admin.firestore.FieldValue;
+  const uid = d.portalUid ? String(d.portalUid) : null;
+  const member = await memberContact(db, companyId, uid, email, waitForMember ? { tries: 6, gapMs: 1500 } : { tries: 1 });
+  const contactId = member.contactId;
+  // The class backend marks the accounts it created itself.
+  const accountFromClass = member.user.source === 'class-signup';
+
+  let className = '';
+  try {
+    const cls = await db.collection('classes').doc(String(slug)).get();
+    className = cls.exists ? String((cls.data() || {}).name || '') : '';
+  } catch (e) { /* the slug stands in */ }
+
+  const attribution = cleanAttribution(captureRules.classAttribution(d));
+  const tags = captureRules.classSignupTags(className, slug, d.stage);
+  if (campaignTag(attribution)) tags.push(campaignTag(attribution));
+  const ref = await upsertCrmContact(db, companyId, {
+    name: captureRules.classSignupName(d) || null,
+    email,
+    phone: d.phone ? String(d.phone).slice(0, 40) : null,
+    source: captureRules.CLASS_SOURCE,
+    tags,
+    contactId,
+    memberUid: uid || undefined,
+    // The class form is public: on a contact that already exists it may only
+    // fill blanks, never replace a name or a phone number.
+    publicForm: true
+  });
+  await recordFirstTouch(ref, attribution);
+  const cur = await ref.get();
+  const have = cur.exists ? cur.data() : {};
+  // The member account the class form created reached the CRM first, as a
+  // "Member Signup". The class is how this person really arrived.
+  if (accountFromClass && have.source === 'Member Signup') {
+    await ref.set({ source: captureRules.CLASS_SOURCE }, { merge: true });
+  }
+  // They told the class emails to stop. The CRM must not start again.
+  if (d.unsubscribed === true && have.emailOptOut !== true) {
+    await ref.set({ emailOptOut: true, emailOptOutAt: FV.serverTimestamp(), emailOptOutSource: 'class-unsubscribe' }, { merge: true });
+  }
+
+  let noted = 0;
+  for (const a of captureRules.classActivities(slug, className, d.stage)) {
+    try {
+      await ref.collection('activities').doc(a.id).create({
+        type: a.type, description: a.description,
+        actorUid: 'system', actorName: 'Class sign-up',
+        createdAt: FV.serverTimestamp(),
+        meta: { classSlug: String(slug), className: className || null, stage: d.stage || null, attribution: storedAttribution(attribution) }
+      });
+      noted++;
+    } catch (e) {
+      if (!(e && (e.code === 6 || /already exists/i.test(e.message || '')))) throw e;
+    }
+  }
+  return { ok: true, companyId, contactId: ref.id, noted };
+}
+
+exports.onClassSignupWritten = onDocumentWritten('classes/{slug}/signups/{signupId}', async (event) => {
+  const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  if (!after) return;
+  // The first of the class backend's two writes: the member account is not
+  // there yet. The second write follows within the same request.
+  if (!captureRules.classSignupReady(after)) return;
+  const before = event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  // The record is rewritten for every email it logs. Only a first sighting
+  // or a change of stage, account or unsubscribe is news.
+  const same = before && captureRules.classSignupReady(before)
+    && before.stage === after.stage
+    && (before.portalUid || null) === (after.portalUid || null)
+    && (before.unsubscribed === true) === (after.unsubscribed === true);
+  if (same) return;
+  try {
+    const out = await mirrorClassSignup(admin.firestore(), event.params.slug, after, { waitForMember: !before || !captureRules.classSignupReady(before) });
+    if (out.skipped) console.log(`[class signup] ${event.params.slug}: skipped (${out.skipped})`);
+  } catch (e) {
+    console.error('[class signup] CRM mirror failed:', e && e.message);
+  }
+});
+
+/**
+ * syncClassSignupsToCrm({ companyId, dryRun }): bring the class sign-ups that
+ * arrived before the mirror existed into the CRM. Admin of the academy CRM
+ * only. dryRun counts them and changes nothing.
+ */
+exports.syncClassSignupsToCrm = onCall({ timeoutSeconds: 300 }, async (request) => {
+  const db = admin.firestore();
+  const { companyId, dryRun } = request.data || {};
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  await assertCompanyAdmin(db, String(companyId), request);
+  const academy = await resolveAcademyCompanyId(db);
+  if (!academy || academy !== String(companyId)) {
+    throw new HttpsError('permission-denied', 'Class sign-ups belong to the academy CRM.');
+  }
+  const classes = await db.collection('classes').get();
+  const out = { classes: classes.size, signups: 0, synced: 0, skipped: 0, failed: 0, dryRun: dryRun === true };
+  for (const cls of classes.docs) {
+    const snap = await cls.ref.collection('signups').limit(2000).get();
+    for (const s of snap.docs) {
+      out.signups++;
+      try {
+        const r = await mirrorClassSignup(db, cls.id, s.data(), { dryRun: dryRun === true });
+        if (r.skipped) out.skipped++; else out.synced++;
+      } catch (e) {
+        out.failed++;
+        console.error('[syncClassSignupsToCrm]', cls.id, s.id, e && e.message);
+      }
+    }
+  }
+  return out;
 });
 
 // ════════════════════════════════════════════════════════════════
@@ -18277,10 +18512,16 @@ function hotLeadTextSettings(company) {
 }
 
 /** The text itself. Short: who, what, and the link to their CRM page. */
-function hotLeadTextBody({ kind, name, detail, contactId }) {
+function hotLeadTextBody({ kind, name, detail, contactId, linkCompanyId }) {
   const who = String(name || 'Someone').slice(0, 60);
   const extra = detail ? ` (${String(detail).slice(0, 60)})` : '';
-  return `1P hot lead: ${kind}. ${who}${extra}. ${APP_BASE_URL}/contact.html?id=${encodeURIComponent(contactId)}`;
+  return `1P hot lead: ${kind}. ${who}${extra}. ${APP_BASE_URL}${hotLeadLink(contactId, linkCompanyId)}`;
+}
+
+/** The contact's page. A lead routed to another company's CRM names it. */
+function hotLeadLink(contactId, linkCompanyId) {
+  return `/contact.html?id=${encodeURIComponent(contactId)}`
+    + (linkCompanyId ? `&companyId=${encodeURIComponent(linkCompanyId)}` : '');
 }
 
 /**
@@ -18288,14 +18529,14 @@ function hotLeadTextBody({ kind, name, detail, contactId }) {
  * is switched on and it is not the middle of the night. Returns what
  * happened, for the log and the tests. Never throws.
  */
-async function alertOwnerOfHotLead(db, companyId, { kind, name, detail, contactId }, nowMs = Date.now()) {
+async function alertOwnerOfHotLead(db, companyId, { kind, name, detail, contactId, linkCompanyId }, nowMs = Date.now()) {
   const out = { bell: 0, push: 0, text: 'off' };
   try {
     if (!companyId || !contactId || !kind) return out;
     const coSnap = await db.collection('companies').doc(String(companyId)).get();
     const company = coSnap.exists ? coSnap.data() : {};
     const who = String(name || 'Someone').slice(0, 80);
-    const link = `/contact.html?id=${encodeURIComponent(contactId)}`;
+    const link = hotLeadLink(contactId, linkCompanyId);
     const key = String(kind).toLowerCase().replace(/[^a-z0-9]+/g, '-');
     const uids = (Array.isArray(company.adminUids) ? company.adminUids : []).filter(Boolean).slice(0, 5);
     for (const uid of uids) {
@@ -18326,7 +18567,7 @@ async function alertOwnerOfHotLead(db, companyId, { kind, name, detail, contactI
     // The owner's night is quiet too. The email and the bell still arrive.
     if (smsQuietUntil(nowMs, sequenceQuietHours(company)) !== null) { out.text = 'held: quiet hours'; return out; }
     try {
-      await sendTelnyxSms({ to: text.to, body: hotLeadTextBody({ kind, name, detail, contactId }) });
+      await sendTelnyxSms({ to: text.to, body: hotLeadTextBody({ kind, name, detail, contactId, linkCompanyId }) });
       out.text = 'sent';
     } catch (e) {
       out.text = 'failed';

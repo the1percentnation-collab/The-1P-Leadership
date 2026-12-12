@@ -322,7 +322,8 @@ console.log('hot leads: who counts, and when a text goes');
 const HOT_LEAD_FORMS = new Function(src.slice(src.indexOf('const HOT_LEAD_FORMS = {'), src.indexOf('};', src.indexOf('const HOT_LEAD_FORMS = {')) + 2) + ' return HOT_LEAD_FORMS;')();
 const hotLeadKind = grab('hotLeadKind', { HOT_LEAD_FORMS });
 const hotLeadTextSettings = grab('hotLeadTextSettings');
-const hotLeadTextBody = grab('hotLeadTextBody', { APP_BASE_URL: 'https://the1pnation.com' });
+const hotLeadLink = grab('hotLeadLink');
+const hotLeadTextBody = grab('hotLeadTextBody', { APP_BASE_URL: 'https://the1pnation.com', hotLeadLink });
 
 ok('a request for a conversation is hot; a download or a signup is not', () => {
   assert.strictEqual(hotLeadKind('alignment-audit', {}), 'Alignment Audit request');
@@ -347,6 +348,10 @@ ok('the text names the lead, links to their page, and fits one message', () => {
   const body = hotLeadTextBody({ kind: 'Alignment Audit request', name: 'Lead One', detail: 'Northwind Sales', contactId: 'abc 123' });
   assert.strictEqual(body, '1P hot lead: Alignment Audit request. Lead One (Northwind Sales). https://the1pnation.com/contact.html?id=abc%20123');
   assert(hotLeadTextBody({ kind: 'Speaking request', name: 'n'.repeat(400), detail: 'd'.repeat(400), contactId: 'x' }).length <= 240);
+  // A lead routed to another company's CRM names it, so the link opens there.
+  assert.strictEqual(hotLeadLink('abc 123'), '/contact.html?id=abc%20123');
+  assert.strictEqual(hotLeadLink('abc', 'co 2'), '/contact.html?id=abc&companyId=co%202');
+  assert(hotLeadTextBody({ kind: 'Insurance inquiry', name: 'Lead Two', contactId: 'abc', linkCompanyId: 'co2' }).endsWith('/contact.html?id=abc&companyId=co2'));
 });
 
 ok('the alert holds a text for quiet hours, and the test text goes only to the saved number', () => {

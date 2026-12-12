@@ -67,6 +67,7 @@ Do these once, top to bottom. Each step names the page with the detail.
    7. Indeed Applicant, never before a backfill (`docs/crm-lead-sequences.md`).
    8. Quiet Lead last. Press "Count who qualifies today" first.
 6. **Then the switches that are not sequences.** License renewal reminders (`docs/crm-recruiting.md`), the hot lead text and the Meta Pixel (`docs/crm-attribution.md`).
+7. **Bring in the class sign-ups you already have.** CRM > Settings > Class sign-ups: press Count them, then Bring them in. Nobody is contacted. `docs/crm-capture-map.md` lists every way a lead reaches the CRM and what follows each one.
 
 ## What to watch once sequences are on
 

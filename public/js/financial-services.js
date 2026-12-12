@@ -11,6 +11,7 @@ import { onAuthReady, currentUser } from './auth.js';
 import { renderTopbarEarly } from './topbar.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
 import { friendlyError } from './friendly-error.js';
+import { withArrival, leadSent } from './lead-submit.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -33,7 +34,9 @@ function bindForm({ formId, msgId, payload }) {
     btn.disabled = true;
     msg.textContent = 'Sending…';
     try {
-      await httpsCallable(functions, 'registerServiceInterest')(payload());
+      const sent = payload();
+      await httpsCallable(functions, 'registerServiceInterest')(withArrival(sent));
+      leadSent(`financial-${sent.service}`);
       form.reset();
       msg.textContent = '✓ Received. We will be in touch.';
     } catch (e) {

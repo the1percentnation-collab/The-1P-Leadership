@@ -1392,6 +1392,17 @@ export async function sendHotLeadTestText(companyId) {
   return (res.data && res.data.to) || '';
 }
 
+/**
+ * Class and mastermind sign-ups (/matrix, /class) that arrived before the CRM
+ * kept them. dryRun counts them and changes nothing. Returns
+ * { classes, signups, synced, skipped, failed, dryRun }.
+ */
+export async function syncClassSignups(companyId, { dryRun = false } = {}) {
+  if (!firebaseReady) throw new Error('Offline');
+  const res = await httpsCallable(functions, 'syncClassSignupsToCrm', { timeout: 300000 })({ companyId, dryRun });
+  return res.data || {};
+}
+
 // ════════════════════════════════════════════════════════════════
 // CALLS — dialer call logs. A call doc is created client-side the moment
 // dialing starts (the softphone knows the state before any webhook fires)

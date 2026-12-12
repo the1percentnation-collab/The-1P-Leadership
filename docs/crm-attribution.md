@@ -37,6 +37,8 @@ Nothing about the person is recorded until they send a form. When they do, the f
 
 The first touch is written once and never replaced. If someone clicks an ad in March and sends a second form from an email in June, the ad keeps the credit. Later campaigns still add a `Campaign: name` tag to the contact, so you can see every campaign that touched them.
 
+**Which forms record it.** Every public form and sign-up on the site. The full list, with what each one tags and what follows, is in `docs/crm-capture-map.md`.
+
 **Where you see it:**
 
 - On the contact's page, under Source details: "First arrived from".
@@ -89,6 +91,7 @@ A hot lead is a request for a conversation:
 - an Alignment Audit request
 - a speaking request
 - a contact form message
+- an insurance inquiry
 - a Focus Tax report run for a team
 - a Priority Lead from an assessment
 

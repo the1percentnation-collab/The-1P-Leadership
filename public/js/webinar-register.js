@@ -12,7 +12,7 @@
 import { db, functions, firebaseReady } from './firebase.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
-import { sendLead } from './lead-submit.js';
+import { sendLead, withArrival } from './lead-submit.js';
 
 function escapeHtml(str) {
   return String(str)
@@ -27,9 +27,9 @@ async function registerForWebinarEvent({ name, email, phone }) {
     const cfg = await getDoc(doc(db, 'config', 'booking'));
     const eventId = cfg.exists() ? cfg.data().webinarEventId : null;
     if (!eventId) return;
-    const res = await httpsCallable(functions, 'registerForEvent')({
+    const res = await httpsCallable(functions, 'registerForEvent')(withArrival({
       eventId, name, email, phone
-    });
+    }));
     const joinUrl = res && res.data && res.data.joinUrl;
     const slot = document.getElementById('success-join');
     if (joinUrl && slot) {

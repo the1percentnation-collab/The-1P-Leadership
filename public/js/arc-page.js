@@ -20,6 +20,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { withArrival, leadSent } from './lead-submit.js';
 
 const $ = (id) => document.getElementById(id);
 const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
@@ -184,7 +185,9 @@ function openBook(readUrl, msg) {
 async function requestLink(payload) {
   busy(true, 'Sending…');
   try {
-    await httpsCallable(functions, 'requestArcLink')(payload);
+    const sent = await httpsCallable(functions, 'requestArcLink')(withArrival(payload));
+    // A lead is someone new, not a reader asking for a fresh link.
+    if (!payload.resend && !(sent.data && sent.data.returning)) leadSent('arc');
     lsSet(LS_EMAIL, payload.email);
     lastRequest = payload;
     $('sent-msg').textContent = payload.resend
@@ -303,7 +306,7 @@ async function onConfirm(ev) {
 async function claimAndOpen(data) {
   loading('Opening your advance copy…');
   try {
-    const res = await httpsCallable(functions, 'claimArcCopy')(data);
+    const res = await httpsCallable(functions, 'claimArcCopy')(withArrival(data));
     const already = !!(res.data && res.data.already);
     const readUrl = (res.data && res.data.readUrl) || '/library';
     lsSet(LS_READER, (user && user.email) || '1');

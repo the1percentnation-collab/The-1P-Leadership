@@ -78,7 +78,7 @@ ok('the insurance form posts as a live service, the investment form as a waitlis
 
 ok('the server treats insurance as live, alerts the owner, and keeps investments a waitlist', () => {
   const block = fn.slice(fn.indexOf('const FIN_SERVICES = {'), fn.indexOf('exports.registerServiceInterest'));
-  assert(/'insurance': \{ label: 'Insurance', tags: \['Financial Services', 'Insurance', ALIGNED_WEALTH_CLIENT_TAG\], routeKey: 'insurance', notify: true, alertAs: 'Aligned Wealth CLIENT \(insurance\)' \}/.test(block));
+  assert(/'insurance': \{ label: 'Insurance', tags: \['Financial Services', 'Insurance', ALIGNED_WEALTH_CLIENT_TAG\], routeKey: 'insurance', notify: true, alertAs: 'Aligned Wealth CLIENT \(insurance\)', hot: 'Insurance inquiry' \}/.test(block));
   assert(/'investments-waitlist': \{[^}]*routeKey: null \}/.test(block));
   assert(/'insurance-waitlist': 'insurance'/.test(block), 'a cached page must still be accepted');
   assert(!/'investments-waitlist': \{[^}]*notify/.test(block));
