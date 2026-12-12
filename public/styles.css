@@ -11022,7 +11022,43 @@ body.has-call-dock .crm-content { padding-bottom: 190px; }
 .rep-empty { padding: 18px 16px; font-size: 13px; color: var(--gray-light); }
 .rep-foot { padding: 10px 16px 14px; font-size: 12px; line-height: 1.5; color: var(--gray-mid); border-top: 1px solid var(--border); }
 
+/* Today: the ranked list above the numbers. Each row is one person and one
+   reason, with the action on the right, so the page opens on what to do
+   before it shows how things are going. */
+.today-card { padding: 0; overflow: hidden; margin-bottom: 22px; }
+.today-row {
+  display: grid; grid-template-columns: 132px minmax(0, 1fr) auto;
+  gap: 12px; align-items: center; padding: 11px 16px;
+  border-bottom: 1px solid var(--border); text-decoration: none; color: inherit;
+}
+.today-row:last-of-type { border-bottom: 0; }
+.today-row:hover { background: var(--surface2); }
+.today-kind {
+  font-family: var(--font-mono); font-size: 10px; letter-spacing: .08em; text-transform: uppercase;
+  color: var(--gray-light); white-space: nowrap;
+}
+.today-row.urgent .today-kind { color: var(--red); }
+.today-main { min-width: 0; }
+.today-name, .today-why, .today-also { display: block; }
+.today-name { font-size: 14px; font-weight: 600; color: var(--white); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.today-why { font-size: 13px; line-height: 1.45; color: var(--white-dim); margin-top: 2px; }
+.today-also { font-size: 12px; line-height: 1.45; color: var(--gray-light); margin-top: 2px; }
+.today-cta {
+  font-family: var(--font-mono); font-size: 11px; white-space: nowrap;
+  color: var(--white); border: 1px solid var(--border); border-radius: 999px; padding: 5px 11px;
+}
+.today-row:hover .today-cta { border-color: var(--white); }
+.today-more {
+  display: block; width: 100%; padding: 10px 16px; background: transparent; border: 0;
+  border-top: 1px solid var(--border); cursor: pointer; text-align: left;
+  font: inherit; font-size: 12px; color: var(--gray-light);
+}
+.today-more:hover { background: var(--surface2); color: var(--white); }
+.today-clear { padding: 18px 16px; font-size: 13px; line-height: 1.5; color: var(--gray-light); }
+
 @media (max-width: 720px) {
+  .today-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 4px; }
+  .today-kind { grid-column: 1 / -1; }
   /* The bar is the first thing to go: the label and the count carry the
      meaning, the bar only compares them. */
   .rep-row { grid-template-columns: minmax(0, 1fr) 44px 42px; }

@@ -91,9 +91,14 @@ ok('a lead nobody has written to is judged from the day they arrived', () => {
   assert.strictEqual(why(lead({ lastContactedAt: null, createdAt: stamp(ago(40)) })), null);
   assert.strictEqual(why(lead({ lastContactedAt: null, createdAt: stamp(ago(300)) })), 'quiet too long');
 });
-ok('a record edit is not contact: lastActivityAt is never read', () => {
-  assert.ok(!/lastActivityAt/.test(read('functions/quiet-leads.js').replace(/\/\/.*$/gm, '')));
-  assert.strictEqual(why(lead({ lastActivityAt: stamp(ago(1)) })), null);
+ok('a record edit is not contact: it never restarts the clock, it only holds the note for a week', () => {
+  // The silence is still measured from real outreach alone.
+  assert.strictEqual(q.lastTouchMs({ lastContactedAt: stamp(ago(35)), lastActivityAt: stamp(ago(1)) }), ago(35));
+  const touch = /function lastTouchMs\([\s\S]*?\n\}/.exec(read('functions/quiet-leads.js'))[0];
+  assert.ok(!/lastActivityAt/.test(touch), 'a record edit moves the date silence is counted from');
+  // Held this week, taken once the card has been still for seven days.
+  assert.strictEqual(why(lead({ lastActivityAt: stamp(ago(1)) })), 'active on the card this week');
+  assert.strictEqual(why(lead({ lastActivityAt: stamp(ago(8)) })), null);
 });
 ok('no date at all: not taken', () => {
   assert.strictEqual(why(lead({ lastContactedAt: null, createdAt: null })), 'no date to judge by');
@@ -276,11 +281,94 @@ ok('the editor says who is never taken, and can count before the switch', () => 
   assert.ok(/Customers, closed leads, deals in Negotiating, recruits, unsubscribed contacts and anyone already in a sequence are never taken/.test(page));
   assert.ok(/id="seq-quiet-preview"/.test(page) && /previewQuietLeads\(state\.companyId, state\.editing\)/.test(page));
 });
+ok('a lead with a session since the last message is in a conversation, not quiet', () => {
+  const sessions = (at) => new Map([['c1', at]]);
+  assert.strictEqual(why(lead()), null, 'the plain quiet lead still qualifies');
+  // Booked for next week, held last week, or held the day after the last email.
+  assert.strictEqual(why(lead(), SEQ, { sessions: sessions(NOW + 7 * DAY) }), 'has a session since the last contact');
+  assert.strictEqual(why(lead(), SEQ, { sessions: sessions(ago(6)) }), 'has a session since the last contact');
+  assert.strictEqual(why(lead(), SEQ, { sessions: sessions(ago(34)) }), 'has a session since the last contact');
+  // A session from before the last message does not excuse the silence after it.
+  assert.strictEqual(why(lead(), SEQ, { sessions: sessions(ago(40)) }), null);
+  // Somebody else's session is not theirs.
+  assert.strictEqual(why(lead(), SEQ, { sessions: new Map([['other', NOW]]) }), null);
+});
+ok('anything recorded on the card this week holds the note back', () => {
+  assert.strictEqual(q.QUIET_RECENT_ACTIVITY_DAYS, 7);
+  // A form sent, a booking or a purchase moves lastActivityAt and not lastContactedAt.
+  assert.strictEqual(why(lead({ lastActivityAt: stamp(ago(2)) })), 'active on the card this week');
+  assert.strictEqual(why(lead({ lastActivityAt: stamp(ago(6)) })), 'active on the card this week');
+  // Older than a week, or the same moment as the last message: still quiet.
+  assert.strictEqual(why(lead({ lastActivityAt: stamp(ago(9)) })), null);
+  assert.strictEqual(why(lead({ lastActivityAt: stamp(ago(35)) })), null);
+  assert.strictEqual(why(lead({ lastActivityAt: null })), null);
+});
+ok('the finder reads the calendar and hands each lead their latest live session', () => {
+  const body = grab('findQuietLeads');
+  assert.ok(/collection\('appointments'\)\.where\('startAt', '>=', from\)\.limit\(2000\)/.test(body), 'no bounded calendar read');
+  assert.ok(/a\.status === 'canceled' \|\| a\.status === 'cancelled'/.test(body), 'a canceled session would count');
+  assert.ok(/sessions\s*\n?\s*\}\);/.test(body) || /recruitTags: RECRUIT_SEQUENCE_TAGS,\s*sessions/.test(body), 'sessions never reach the rules');
+});
 ok('a typed tag list is tidied the same way every time', () => {
   const parseTagList = new Function(/export function parseTagList\(text\) \{[\s\S]*?\n\}/.exec(crm)[0].replace('export ', '') + '\nreturn parseTagList;')();
   assert.deepStrictEqual(parseTagList(' Alignment Audit, #Priority Lead ,, alignment audit '), ['Alignment Audit', 'Priority Lead']);
   assert.deepStrictEqual(parseTagList(['A', 'B']), ['A', 'B']);
   assert.deepStrictEqual(parseTagList(null), []);
+});
+
+console.log('the sequence editor and the engine around it');
+ok('the day count the editor shows is the day count the finder uses', () => {
+  const body = /export function clampQuietDays\(v\) \{[\s\S]*?\n\}/.exec(crm)[0].replace('export ', '');
+  const min = Number(/export const QUIET_DAYS_MIN = (\d+)/.exec(crm)[1]);
+  const max = Number(/export const QUIET_DAYS_MAX = (\d+)/.exec(crm)[1]);
+  const def = Number(/export const QUIET_DAYS_DEFAULT = (\d+)/.exec(crm)[1]);
+  const clamp = new Function('QUIET_DAYS_MIN', 'QUIET_DAYS_MAX', 'QUIET_DAYS_DEFAULT', body + '\nreturn clampQuietDays;')(min, max, def);
+  for (const v of [undefined, '', 'abc', 0, 3, 7, 30, 45.4, 365, 4000]) {
+    assert.strictEqual(clamp(v), q.quietDays(v), `editor and finder disagree on ${v}`);
+  }
+});
+ok('a new quiet-lead sequence cannot be saved switched on before it has been counted', () => {
+  const page = read('public/js/sequences-page.js');
+  assert.ok(/function newQuiet\(d\)/.test(page), 'no rule for a new quiet-lead sequence');
+  assert.ok(/d\.active = newQuiet\(d\) \? false : \$\('seq-active'\)\.checked;/.test(page), 'a new one can be saved active');
+  assert.ok(/Saved paused\. Count who qualifies/.test(page), 'the owner is not told it was saved paused');
+});
+ok('the duplicate check and the enrollment are one transaction', () => {
+  const body = grab('autoEnroll');
+  const tx = body.slice(body.indexOf('db.runTransaction'), body.indexOf('if (!claimed) continue;'));
+  assert.ok(tx.length > 0, 'no transaction');
+  assert.ok(/tx\.get\(enrollments\.where\('contactId', '==', contact\.id\)\.where\('sequenceId', '==', s\.id\)\)/.test(tx), 'the check is outside the transaction');
+  assert.ok(/tx\.create\(enrRef,/.test(tx), 'the enrollment is written outside the transaction');
+  assert.ok(!/enrollments'\)\.add\(/.test(body), 'an enrollment is still added without the check');
+});
+ok('a sequence that ends the others spares itself and a recruiting stage sequence', () => {
+  const body = grab('autoEnroll');
+  assert.ok(body.indexOf('if (!claimed) continue;') < body.indexOf('stopEnrollmentsForContact('), 'others are stopped before the enrollment is claimed');
+  assert.ok(/exceptIds: \[enrRef\.id\]/.test(body), 'it would stop itself');
+  assert.ok(/exceptIf: \(other\) => !!\(other\.trigger && other\.trigger\.type === 'recruit_stage'\)/.test(body), 'a stage sequence would be ended by a tag');
+  const stop = grab('stopEnrollmentsForContact');
+  assert.ok(/if \(exceptIf && s\.exists && exceptIf\(s\.data\(\)\)\) keep\.add\(id\);/.test(stop));
+  assert.ok(/spare\.has\(d\.id\)/.test(stop));
+});
+ok('a hot lead text is capped per lead and per hour', () => {
+  const body = grab('alertOwnerOfHotLead');
+  const quiet = body.indexOf('held: quiet hours');
+  const send = body.indexOf('await sendTelnyxSms(');
+  const caps = body.slice(quiet, send);
+  assert.ok(quiet > 0 && send > quiet, 'the order changed');
+  assert.ok(/action: 'hotLeadTextOne', key: `\$\{companyId\}:\$\{contactId\}:\$\{key\}`, max: HOT_LEAD_TEXT_PER_LEAD/.test(caps), 'no cap per lead');
+  assert.ok(/action: 'hotLeadText', key: `co:\$\{companyId\}`, max: HOT_LEAD_TEXTS_PER_HOUR, windowSec: 3600/.test(caps), 'no cap per hour');
+  assert.ok(/const HOT_LEAD_TEXTS_PER_HOUR = 6;/.test(src) && /const HOT_LEAD_TEXT_PER_LEAD = 1;/.test(src));
+});
+
+ok('"Run due steps now" has the index its one-company query needs', () => {
+  // The emulator answers any query. The live database refuses one with no
+  // index, and the button would report a failed run on a healthy system.
+  assert.ok(/db\.collection\('companies'\)\.doc\(companyId\)\.collection\('enrollments'\)\s*\n\s*: db\.collectionGroup\('enrollments'\);\s*\n\s*q = q\.where\('status', '==', 'active'\)\.where\('nextRunAt', '<=', now\)/.test(src), 'the due query changed: check its indexes');
+  const idx = JSON.parse(read('firestore.indexes.json')).indexes
+    .filter((i) => i.collectionGroup === 'enrollments' && i.fields.map((f) => f.fieldPath).join() === 'status,nextRunAt')
+    .map((i) => i.queryScope).sort();
+  assert.deepStrictEqual(idx, ['COLLECTION', 'COLLECTION_GROUP']);
 });
 
 console.log(`\n${passed} passed`);

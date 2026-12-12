@@ -67,7 +67,8 @@ async function collectPipeline(db, companyId, now = Date.now()) {
       .sort((a, b) => ms(a.startAt) - ms(b.startAt))
       .map((a) => ({ title: a.title || 'Appointment', with: a.contactName || null, at: when(ms(a.startAt)) }));
     const made = rows(await co.collection('appointments').where('createdAt', '>=', since).get());
-    out.bookedThisWeek = made.filter((a) => (a.status || 'scheduled') !== 'cancelled').length;
+    // The CRM writes 'canceled'; an older import may carry the other spelling.
+    out.bookedThisWeek = made.filter((a) => !['canceled', 'cancelled'].includes(a.status || 'scheduled')).length;
   });
 
   await part('purchases', async () => {

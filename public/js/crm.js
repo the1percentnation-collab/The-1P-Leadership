@@ -1939,6 +1939,15 @@ export const SEQUENCE_TRIGGERS = [
 // (functions/quiet-leads.js); a test compares them.
 export const QUIET_DAYS_DEFAULT = 30;
 export const QUIET_WINDOW_DAYS = 14;
+// The same floor and ceiling the server applies (functions/quiet-leads.js),
+// so the editor never shows a number the server will not use.
+export const QUIET_DAYS_MIN = 7;
+export const QUIET_DAYS_MAX = 365;
+export function clampQuietDays(v) {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n) || n <= 0) return QUIET_DAYS_DEFAULT;
+  return Math.min(QUIET_DAYS_MAX, Math.max(QUIET_DAYS_MIN, n));
+}
 
 /** "Alignment Audit, Priority Lead" -> ['Alignment Audit', 'Priority Lead']. */
 export function parseTagList(text) {

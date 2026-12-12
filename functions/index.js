@@ -3266,7 +3266,7 @@ async function resolveCompanyForSource(db, sourceKey) {
 // address into those forms, so on an existing contact they may only fill
 // blanks: overwriting the name or phone would let a stranger redirect a
 // customer's texts and calls to their own number.
-async function upsertCrmContact(db, companyId, { name, email, phone, address, companyName, source, tags, contactId, memberUid, publicForm }) {
+async function upsertCrmContact(db, companyId, { name, email, phone, address, companyName, source, tags, contactId, memberUid, publicForm, quiet }) {
   const colRef = db.collection('companies').doc(companyId).collection('contacts');
   const FV = admin.firestore.FieldValue;
   let ref = null;
@@ -3297,9 +3297,13 @@ async function upsertCrmContact(db, companyId, { name, email, phone, address, co
     if (companyName && may('companyName')) patch.companyName = companyName;
     if (memberUid) patch.memberUid = memberUid;
     if (tags && tags.length) patch.tags = FV.arrayUnion(...tags);
+    // quiet: a backfill is filing history, not announcing a new lead. The
+    // caller clears the flag once its own writes are done.
+    if (quiet) patch._automationSuppressed = true;
     await ref.set(patch, { merge: true });
   } else {
     ref = await colRef.add({
+      ...(quiet ? { _automationSuppressed: true } : {}),
       name: name || 'Member',
       email,
       phone: phone || null,
@@ -12551,7 +12555,7 @@ function renderMergeServer(text, ctx) {
  * the test are stopped (a recruiting stage move ends the recruiting
  * follow-up and nothing else). A sequence that cannot be read is left alone.
  */
-async function stopEnrollmentsForContact(db, companyId, contactId, reason, { unlessFlag, onlyIf } = {}) {
+async function stopEnrollmentsForContact(db, companyId, contactId, reason, { unlessFlag, onlyIf, exceptIf, exceptIds } = {}) {
   if (!companyId || !contactId) return 0;
   const FV = admin.firestore.FieldValue;
   let snap;
@@ -12565,13 +12569,18 @@ async function stopEnrollmentsForContact(db, companyId, contactId, reason, { unl
     snap = { docs: all.docs.filter((d) => d.data().status === 'active') };
   }
   const keep = new Set();
-  if (unlessFlag || onlyIf) {
+  // exceptIf is the mirror of onlyIf: a sequence that passes it is spared, and
+  // one that cannot be read is stopped as before. exceptIds spares named
+  // enrollments, which is how a sequence that ends the others keeps itself.
+  const spare = new Set(Array.isArray(exceptIds) ? exceptIds : []);
+  if (unlessFlag || onlyIf || exceptIf) {
     const ids = [...new Set(snap.docs.map((d) => d.data().sequenceId).filter(Boolean))];
     for (const id of ids) {
       try {
         const s = await db.collection('companies').doc(companyId).collection('sequences').doc(String(id)).get();
         if (unlessFlag && s.exists && s.data()[unlessFlag] === false) keep.add(id);
         if (onlyIf && !(s.exists && onlyIf(s.data()))) keep.add(id);
+        if (exceptIf && s.exists && exceptIf(s.data())) keep.add(id);
       } catch (e) {
         // Unreadable. With unlessFlag alone: stop it, the safe side. With
         // onlyIf: nothing says it is ours to stop.
@@ -12582,7 +12591,7 @@ async function stopEnrollmentsForContact(db, companyId, contactId, reason, { unl
   let n = 0;
   for (const d of snap.docs) {
     const sid = d.data().sequenceId;
-    if (keep.has(sid) || (onlyIf && !sid)) continue;
+    if (keep.has(sid) || (onlyIf && !sid) || spare.has(d.id)) continue;
     await d.ref.set({ status: 'stopped', stoppedAt: FV.serverTimestamp(), stoppedReason: reason, updatedAt: FV.serverTimestamp() }, { merge: true });
     n++;
   }
@@ -13919,34 +13928,48 @@ async function autoEnroll(db, companyId, contact, triggerType, value, source, { 
     // onlyIfTagged: the reverse. With tags named, a contact carrying none of
     // them is not this sequence's audience, whatever started it.
     if (Array.isArray(seq.onlyIfTagged) && seq.onlyIfTagged.length && !hasAnyTag(contact, seq.onlyIfTagged)) continue;
-    const dupe = await db.collection('companies').doc(companyId).collection('enrollments')
-      .where('contactId', '==', contact.id).where('sequenceId', '==', s.id).get();
-    if (dupe.docs.some((d) => d.data().status === 'active')) continue;
-    // A sequence marked oncePerContact never runs twice for the same person,
-    // even after it has finished. The Alignment Audit prep email is the case:
-    // a lead who later books a second meeting must not be told their Audit
-    // is on the calendar again.
-    if (seq.oncePerContact === true && !dupe.empty) continue;
+    const enrollments = db.collection('companies').doc(companyId).collection('enrollments');
+    const firstDelayMs = (Number(seq.steps[0].delayHours) || 0) * 3600 * 1000;
+    const enrRef = enrollments.doc();
+    // The check and the create are one transaction. A trigger can be
+    // delivered twice, and two runs that each looked before either wrote
+    // would both enroll: the lead would get every email of the sequence twice.
+    const claimed = await db.runTransaction(async (tx) => {
+      const dupe = await tx.get(enrollments.where('contactId', '==', contact.id).where('sequenceId', '==', s.id));
+      if (dupe.docs.some((d) => d.data().status === 'active')) return false;
+      // A sequence marked oncePerContact never runs twice for the same
+      // person, even after it has finished. The Alignment Audit prep email is
+      // the case: a lead who later books a second meeting must not be told
+      // their Audit is on the calendar again.
+      if (seq.oncePerContact === true && !dupe.empty) return false;
+      tx.create(enrRef, {
+        sequenceId: s.id, sequenceName: seq.name || null,
+        contactId: contact.id, contactName: contact.name || null,
+        status: 'active', currentStep: 0,
+        nextRunAt: admin.firestore.Timestamp.fromMillis(Date.now() + firstDelayMs),
+        source, startedAt: FV.serverTimestamp(), stoppedAt: null, stoppedReason: null,
+        enrolledBy: 'auto', createdAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
+      });
+      return true;
+    });
+    if (!claimed) continue;
     // A sequence marked stopOthersOnEnroll supersedes whatever the contact is
     // already in. Needed where one tag is a deeper version of another: a book
     // preview tags "Chapter Preview" on open and "Preview Finished" at the
     // end, and without this the finisher would receive both drips at once.
+    // It spares itself, and it spares a recruiting stage sequence: where a
+    // recruit sits is ended by the next stage move, not by a tag that arrived
+    // in the same write.
     if (seq.stopOthersOnEnroll === true) {
       try {
-        await stopEnrollmentsForContact(db, companyId, contact.id, `superseded by ${seq.name || 'a later sequence'}`);
+        await stopEnrollmentsForContact(db, companyId, contact.id, `superseded by ${seq.name || 'a later sequence'}`, {
+          exceptIds: [enrRef.id],
+          exceptIf: (other) => !!(other.trigger && other.trigger.type === 'recruit_stage')
+        });
       } catch (e) {
         console.warn('[autoEnroll] could not stop superseded sequences:', e && e.message);
       }
     }
-    const firstDelayMs = (Number(seq.steps[0].delayHours) || 0) * 3600 * 1000;
-    await db.collection('companies').doc(companyId).collection('enrollments').add({
-      sequenceId: s.id, sequenceName: seq.name || null,
-      contactId: contact.id, contactName: contact.name || null,
-      status: 'active', currentStep: 0,
-      nextRunAt: admin.firestore.Timestamp.fromMillis(Date.now() + firstDelayMs),
-      source, startedAt: FV.serverTimestamp(), stoppedAt: null, stoppedReason: null,
-      enrolledBy: 'auto', createdAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
-    });
     await db.collection('companies').doc(companyId).collection('contacts').doc(contact.id)
       .collection('activities').add({
         type: 'sequence_enrolled', description: `Enrolled in sequence: ${seq.name} (${source})`,
@@ -13976,13 +13999,23 @@ async function findQuietLeads(db, companyRef, seqId, seq, nowMs) {
   const from = admin.firestore.Timestamp.fromMillis(w.fromMs);
   const to = admin.firestore.Timestamp.fromMillis(w.toMs);
   const contactsCol = companyRef.collection('contacts');
-  const [touched, arrived, active, had] = await Promise.all([
+  const [touched, arrived, active, had, appts] = await Promise.all([
     contactsCol.where('lastContactedAt', '>=', from).where('lastContactedAt', '<=', to).limit(1000).get(),
     // Never written to at all: quiet since the day they arrived.
     contactsCol.where('createdAt', '>=', from).where('createdAt', '<=', to).limit(1000).get(),
     companyRef.collection('enrollments').where('status', '==', 'active').get(),
-    companyRef.collection('enrollments').where('sequenceId', '==', seqId).get()
+    companyRef.collection('enrollments').where('sequenceId', '==', seqId).get(),
+    // Every session since the oldest lead in the window went quiet, held or
+    // still ahead. A lead who has one is in a conversation, not silent.
+    companyRef.collection('appointments').where('startAt', '>=', from).limit(2000).get()
   ]);
+  const sessions = new Map();
+  appts.docs.forEach((d) => {
+    const a = d.data() || {};
+    if (!a.contactId || a.status === 'canceled' || a.status === 'cancelled') return;
+    const at = a.startAt && typeof a.startAt.toMillis === 'function' ? a.startAt.toMillis() : 0;
+    if (at > (sessions.get(a.contactId) || 0)) sessions.set(a.contactId, at);
+  });
   const rows = new Map();
   touched.docs.forEach((d) => rows.set(d.id, { id: d.id, ...d.data() }));
   arrived.docs.forEach((d) => {
@@ -13993,7 +14026,8 @@ async function findQuietLeads(db, companyRef, seqId, seq, nowMs) {
     nowMs,
     inSequence: new Set(active.docs.map((d) => d.data().contactId).filter(Boolean)),
     alreadyHad: new Set(had.docs.map((d) => d.data().contactId).filter(Boolean)),
-    recruitTags: RECRUIT_SEQUENCE_TAGS
+    recruitTags: RECRUIT_SEQUENCE_TAGS,
+    sessions
   });
 }
 
@@ -18234,7 +18268,7 @@ async function memberContact(db, companyId, uid, email, { tries = 1, gapMs = 100
  * request, and onUserCreated links that account to a contact a moment later.
  * Waiting for that link means one contact, not two.
  */
-async function mirrorClassSignup(db, slug, data, { waitForMember = false, dryRun = false } = {}) {
+async function mirrorClassSignup(db, slug, data, { waitForMember = false, dryRun = false, quiet = false } = {}) {
   const d = data || {};
   const email = normalizeEmail(d.email);
   if (!EMAIL_RE.test(email)) return { skipped: 'no email address' };
@@ -18269,7 +18303,8 @@ async function mirrorClassSignup(db, slug, data, { waitForMember = false, dryRun
     memberUid: uid || undefined,
     // The class form is public: on a contact that already exists it may only
     // fill blanks, never replace a name or a phone number.
-    publicForm: true
+    publicForm: true,
+    quiet
   });
   await recordFirstTouch(ref, attribution);
   const cur = await ref.get();
@@ -18298,6 +18333,9 @@ async function mirrorClassSignup(db, slug, data, { waitForMember = false, dryRun
       if (!(e && (e.code === 6 || /already exists/i.test(e.message || '')))) throw e;
     }
   }
+  // Bringing in old sign-ups starts no sequence: the tag was earned months
+  // ago, and a "thank you for signing up" now would be wrong for every one.
+  if (quiet) await ref.set({ _automationSuppressed: FV.delete() }, { merge: true }).catch(() => {});
   return { ok: true, companyId, contactId: ref.id, noted };
 }
 
@@ -18344,7 +18382,7 @@ exports.syncClassSignupsToCrm = onCall({ timeoutSeconds: 300 }, async (request) 
     for (const s of snap.docs) {
       out.signups++;
       try {
-        const r = await mirrorClassSignup(db, cls.id, s.data(), { dryRun: dryRun === true });
+        const r = await mirrorClassSignup(db, cls.id, s.data(), { dryRun: dryRun === true, quiet: true });
         if (r.skipped) out.skipped++; else out.synced++;
       } catch (e) {
         out.failed++;
@@ -18466,18 +18504,22 @@ const FIRST_TOUCH_FRESH_MS = 2 * 60 * 1000;
  */
 async function recordFirstTouch(ref, attribution, nowMs = Date.now()) {
   try {
-    const cur = await ref.get();
-    if (!cur.exists) return false;
-    const have = cur.data() || {};
-    if (have.attribution) return false;
-    const made = have.createdAt && typeof have.createdAt.toMillis === 'function' ? have.createdAt.toMillis() : 0;
-    // "Direct" covers both nothing sent and only a landing page sent.
-    const saysNothing = channelOf(attribution) === 'Direct';
-    if (saysNothing && !(made && nowMs - made < FIRST_TOUCH_FRESH_MS)) return false;
-    await ref.set({
-      attribution: { ...storedAttribution(attribution), at: admin.firestore.FieldValue.serverTimestamp() }
-    }, { merge: true });
-    return true;
+    // Read and written together: two forms sent a moment apart must not both
+    // find the contact with no first touch and the later one win.
+    return await ref.firestore.runTransaction(async (tx) => {
+      const cur = await tx.get(ref);
+      if (!cur.exists) return false;
+      const have = cur.data() || {};
+      if (have.attribution) return false;
+      const made = have.createdAt && typeof have.createdAt.toMillis === 'function' ? have.createdAt.toMillis() : 0;
+      // "Direct" covers both nothing sent and only a landing page sent.
+      const saysNothing = channelOf(attribution) === 'Direct';
+      if (saysNothing && !(made && nowMs - made < FIRST_TOUCH_FRESH_MS)) return false;
+      tx.set(ref, {
+        attribution: { ...storedAttribution(attribution), at: admin.firestore.FieldValue.serverTimestamp() }
+      }, { merge: true });
+      return true;
+    });
   } catch (e) {
     console.warn('[recordFirstTouch] skipped:', e && e.message);
     return false;
@@ -18529,6 +18571,8 @@ function hotLeadLink(contactId, linkCompanyId) {
  * is switched on and it is not the middle of the night. Returns what
  * happened, for the log and the tests. Never throws.
  */
+const HOT_LEAD_TEXT_PER_LEAD = 1;
+const HOT_LEAD_TEXTS_PER_HOUR = 6;
 async function alertOwnerOfHotLead(db, companyId, { kind, name, detail, contactId, linkCompanyId }, nowMs = Date.now()) {
   const out = { bell: 0, push: 0, text: 'off' };
   try {
@@ -18566,6 +18610,15 @@ async function alertOwnerOfHotLead(db, companyId, { kind, name, detail, contactI
     if (!telnyxSmsConfig().ok) { out.text = 'texting is not set up'; return out; }
     // The owner's night is quiet too. The email and the bell still arrive.
     if (smsQuietUntil(nowMs, sequenceQuietHours(company)) !== null) { out.text = 'held: quiet hours'; return out; }
+    // One text per lead and kind in six hours, and six an hour in all. A lead
+    // who presses Send three times, or a script filling the form, must not
+    // become a run of texts to the owner's phone. The bell still records each.
+    try {
+      await enforceRateLimit(db, { action: 'hotLeadTextOne', key: `${companyId}:${contactId}:${key}`, max: HOT_LEAD_TEXT_PER_LEAD, windowSec: 6 * 3600 });
+    } catch (e) { out.text = 'held: already texted about this lead'; return out; }
+    try {
+      await enforceRateLimit(db, { action: 'hotLeadText', key: `co:${companyId}`, max: HOT_LEAD_TEXTS_PER_HOUR, windowSec: 3600 });
+    } catch (e) { out.text = 'held: hourly limit'; return out; }
     try {
       await sendTelnyxSms({ to: text.to, body: hotLeadTextBody({ kind, name, detail, contactId, linkCompanyId }) });
       out.text = 'sent';
@@ -19207,7 +19260,10 @@ async function recordAssessment(db, uid, { meta, result, attribution }, { authEm
       ];
       if (role) tags.push(`Role: ${ASSESSMENT_ROLES[role]}`);
       if (priority) tags.push('Priority Lead');
-      if (utm.campaign) tags.push(`Campaign: ${utm.campaign}`);
+      // The same spelling a form writes, so "Spring" from an assessment and
+      // "spring" from a form are one campaign in the list and the report.
+      const camp = campaignTag(attribution) || campaignTag(cleanAttribution({ campaign: utm.campaign }));
+      if (camp) tags.push(camp);
       await crm.ref.set({ tags: FV.arrayUnion(...tags), lastActivityAt: FV.serverTimestamp() }, { merge: true });
       await recordFirstTouch(crm.ref, attribution || null);
       if (priority) {

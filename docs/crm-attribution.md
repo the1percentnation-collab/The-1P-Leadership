@@ -150,3 +150,6 @@ Turning the pixel on changes what you share with Meta. Check that the privacy pa
 - Leads added by hand, by import, by Indeed, by text or by an inbound call have no first touch. Use the Source field for those, as before.
 - Booked a call counts appointments in the CRM. A Zoom booking counts once it reaches the CRM calendar (see `docs/crm-bookings-purchases.md`).
 - The hot lead text is sent once, when the lead arrives. If texting is down or it is quiet hours, there is no retry: the email and the bell are the record.
+- One text per lead and request type in six hours, and six texts an hour in all. A lead who sends the form three times texts you once; a burst of form spam cannot fill your phone. Every one still rings the bell.
+- Coming back to the site from checkout, a Google or Apple sign-in, or the Zoom scheduler is not counted as a referral from that site.
+- A visitor who declined cookies is not reported to Google Analytics as a lead. The CRM still records the lead and its source.
