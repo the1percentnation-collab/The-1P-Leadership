@@ -241,8 +241,48 @@ function capstoneCourse(data) {
   return slug || '1p-clc';
 }
 
+const SUBMISSION_COURSE_LABELS = {
+  '1p-clc': { course: 'Life Coach', what: 'recorded session' },
+  '1p-clc-leader': { course: 'Leader Coach', what: 'practicum' }
+};
+
+/**
+ * The owner's alert for a new submission, or null when the document is not
+ * one waiting for review (a verdict written by the Admin SDK, say).
+ *
+ * The recording link is the member's own text. It is shown only when it is a
+ * plain http(s) address, and the alert links to the review queue, never to
+ * the recording, so nothing a member types becomes a button the owner clicks.
+ * The reflection is left out: it can run to thousands of words and belongs in
+ * the queue, where it is read next to the rubric.
+ */
+function submissionAlert({ data, member, reviewUrl }) {
+  const d = data || {};
+  if (String(d.status || '') !== 'submitted') return null;
+  const slug = capstoneCourse(d);
+  const label = SUBMISSION_COURSE_LABELS[slug] || { course: slug, what: 'submission' };
+  const who = String((member && (member.name || member.email)) || 'A member').trim().slice(0, 120);
+  const email = String((member && member.email) || '').trim().slice(0, 200);
+  const raw = String(d.sessionUrl || '').trim();
+  const recording = /^https?:\/\/[^\s<>"']+$/i.test(raw) ? raw.slice(0, 500) : '';
+  const words = String(d.notes || '').trim().split(/\s+/).filter(Boolean).length;
+  const fields = { Course: label.course, Type: label.what };
+  if (recording) fields.Recording = recording;
+  if (words) fields['Written notes'] = `${words} word${words === 1 ? '' : 's'}`;
+  fields['Client consent'] = d.clientConsent === true ? 'Confirmed' : 'Not confirmed';
+  return {
+    subject: `${label.course} ${label.what} to review: ${who}`,
+    heading: `${label.course} ${label.what} submitted`,
+    who,
+    email,
+    fields,
+    reviewUrl: String(reviewUrl || '')
+  };
+}
+
 module.exports = {
   capstoneCourse,
+  submissionAlert,
   CRITERIA,
   CRITERION_LABELS,
   PASS_RULE_DEFAULTS,
