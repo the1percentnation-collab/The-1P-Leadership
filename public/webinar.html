@@ -229,6 +229,7 @@
       text-transform: uppercase; color: var(--gray-400);
     }
     .field-required { color: var(--red); }
+    .field-optional { color: var(--gray-400); font-weight: 400; text-transform: none; letter-spacing: 0; }
     .field-input, .field-select, .field-textarea {
       background: var(--surface); border: 1px solid var(--border); border-radius: 6px;
       padding: 12px 16px; font-family: var(--font-body); font-size: 14px; color: var(--white);
@@ -590,9 +591,9 @@
           <div class="field-error">Name is required.</div>
         </div>
         <div class="field" id="f-phone">
-          <label for="f-phone-2" class="field-label">Phone <span class="field-required">*</span></label>
+          <label for="f-phone-2" class="field-label">Phone <span class="field-optional">(optional)</span></label>
           <input id="f-phone-2" class="field-input" type="tel" name="phone" placeholder="+1 (555) 000-0000" autocomplete="tel">
-          <div class="field-error">Phone is required.</div>
+          <div class="field-error">Add your phone number to get text messages.</div>
         </div>
       </div>
 
@@ -631,7 +632,7 @@
         <label class="consent-item" for="c2">
           <input type="checkbox" id="c2" name="marketingConsent" class="consent-input">
           <span class="consent-box" aria-hidden="true"></span>
-          <span class="consent-text">By checking this box, you agree to receive marketing and promotional messages from <strong>The One Percent Nation</strong>, including special offers, discounts, and new program updates. Message frequency may vary. Message and data rates may apply. Reply <strong>HELP</strong> for assistance or <strong>STOP</strong> to opt out at any time.</span>
+          <span class="consent-text">By checking this box, you agree to receive marketing and promotional text messages from <strong>The One Percent Nation</strong>, including special offers, discounts, and new program updates. Message frequency may vary. Message and data rates may apply. Reply <strong>HELP</strong> for assistance or <strong>STOP</strong> to opt out at any time. Consent is not a condition of purchase.</span>
         </label>
       </div>
 
@@ -874,10 +875,13 @@
     document.getElementById('f-name').classList.toggle('invalid', !name);
     if (!name) valid = false;
 
-    // Phone
+    // Phone: optional. Carriers treat a required phone field on an SMS
+    // opt-in form as forced opt-in, so it is only needed when one of the
+    // text consent boxes is checked.
     const phone = this.phone.value.trim();
-    document.getElementById('f-phone').classList.toggle('invalid', !phone);
-    if (!phone) valid = false;
+    const wantsTexts = document.getElementById('c1').checked || document.getElementById('c2').checked;
+    document.getElementById('f-phone').classList.toggle('invalid', wantsTexts && !phone);
+    if (wantsTexts && !phone) valid = false;
 
     // Email
     const email = this.email.value.trim();
