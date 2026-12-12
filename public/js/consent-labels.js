@@ -11,7 +11,7 @@ export const SMS_CONSENT_LABEL_HTML =
   'By checking this box, you agree to receive text messages from <strong>The One Percent Nation</strong> related to your inquiry, bookings, or program updates. Message frequency may vary. Message and data rates may apply. Reply <strong>HELP</strong> for assistance or <strong>STOP</strong> to opt out. Consent is not a condition of purchase.';
 
 export const MARKETING_CONSENT_LABEL_HTML =
-  'By checking this box, you agree to receive marketing and promotional messages from <strong>The One Percent Nation</strong>, including special offers, discounts, and new program updates. Message frequency may vary. Message and data rates may apply. Reply <strong>HELP</strong> for assistance or <strong>STOP</strong> to opt out at any time.';
+  'By checking this box, you agree to receive marketing and promotional text messages from <strong>The One Percent Nation</strong>, including special offers, discounts, and new program updates. Message frequency may vary. Message and data rates may apply. Reply <strong>HELP</strong> for assistance or <strong>STOP</strong> to opt out at any time. Consent is not a condition of purchase.';
 
 const stripTags = (html) => html.replace(/<[^>]+>/g, '');
 
