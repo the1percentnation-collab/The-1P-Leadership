@@ -31,6 +31,7 @@ const state = {
 function blankDraft() {
   return {
     name: '', active: true, stopOnReply: true, stopOnBooking: true, stopOnPurchase: true,
+    smsPurpose: 'marketing',
     trigger: { type: 'manual', value: null },
     onlyIfTagged: [],
     steps: [{ channel: 'sms', delayHours: 0, templateId: null, subject: '', body: '' }]
@@ -121,6 +122,7 @@ function openEditor(id) {
     state.draft = {
       name: s.name || '', active: s.active !== false, stopOnReply: s.stopOnReply !== false,
       stopOnBooking: s.stopOnBooking !== false, stopOnPurchase: s.stopOnPurchase !== false,
+      smsPurpose: s.smsPurpose === 'inquiry' ? 'inquiry' : 'marketing',
       trigger: { type: (s.trigger && s.trigger.type) || 'manual', value: (s.trigger && s.trigger.value) || null },
       onlyIfTagged: Array.isArray(s.onlyIfTagged) ? s.onlyIfTagged.slice() : [],
       steps: (s.steps || []).map((st) => ({ ...st }))
@@ -221,6 +223,13 @@ function renderEditor() {
       </div>
       <div class="crm-mini-sub" style="margin-top:6px;">Leave the last two ticked for anything that sells or asks for a call. Untick them for a series that should keep going afterwards, such as course onboarding. A sequence that starts on a booking or a purchase is never stopped by the one that started it.</div>
 
+      <label class="crm-field-label" style="display:block;margin:14px 0 6px;" for="seq-sms-purpose">Texts in this sequence are</label>
+      <select id="seq-sms-purpose" class="c-input crm-select" style="max-width:640px;">
+        <option value="marketing" ${d.smsPurpose !== 'inquiry' ? 'selected' : ''}>Marketing or promotional: sent only to contacts who ticked both text consent boxes</option>
+        <option value="inquiry" ${d.smsPurpose === 'inquiry' ? 'selected' : ''}>About their own inquiry, booking or program: sent to contacts who ticked the first text consent box</option>
+      </select>
+      <div class="crm-mini-sub" style="margin-top:6px;">Only matters if a step is a text. A contact who only texted you first is never sent a sequence text, and anyone who replied STOP is never texted at all.</div>
+
       <label class="crm-field-label" style="display:block;margin:18px 0 8px;">Steps</label>
       <div id="seq-steps">${d.steps.map((st, i) => stepHtml(st, i, d.steps.length)).join('')}</div>
       <button class="btn btn-ghost" id="seq-add-step" style="margin-top:10px;">+ Add step</button>
@@ -258,6 +267,7 @@ function syncDraft() {
   d.stopOnReply = $('seq-stop').checked;
   d.stopOnBooking = $('seq-stop-booking').checked;
   d.stopOnPurchase = $('seq-stop-purchase').checked;
+  if ($('seq-sms-purpose')) d.smsPurpose = $('seq-sms-purpose').value === 'inquiry' ? 'inquiry' : 'marketing';
   document.querySelectorAll('.seq-step-channel').forEach((el) => { d.steps[el.dataset.i].channel = el.value; });
   document.querySelectorAll('.seq-step-delay').forEach((el) => { d.steps[el.dataset.i].delayHours = Number(el.value) || 0; });
   document.querySelectorAll('.seq-step-template').forEach((el) => { d.steps[el.dataset.i].templateId = el.value || null; });

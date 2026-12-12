@@ -25,7 +25,10 @@ STRIPE_API_BASE=http://127.0.0.1:8766
 GOOGLE_CALENDAR_API_BASE=http://127.0.0.1:8766/calendar/v3
 ENV
 # The sequence and attribution e2es send texts, which need a from number (a 555 test number).
-{ [ "$WHICH" = sequence ] || [ "$WHICH" = attribution ]; } && printf "TELNYX_FROM_NUMBER=+14055550100\n" >> functions/.env.local
+{ [ "$WHICH" = sequence ] || [ "$WHICH" = attribution ] || [ "$WHICH" = sms-rules ]; } && printf "TELNYX_FROM_NUMBER=+14055550100\n" >> functions/.env.local
+# The SMS rules e2e signs inbound texts with the same test-only keypair and
+# carries a stand-in HELP message, to prove it is sent word for word.
+[ "$WHICH" = sms-rules ] && printf "TELNYX_PUBLIC_KEY=Ak5i84uXNu9rb7YpeaPIhhopLtZ5G66V5ATM4+vxh0s=\nSMS_HELP_REPLY=Stand-in Brand: help at example.test or help@example.test. Reply STOP to opt out.\n" >> functions/.env.local
 # The inbound e2e signs Telnyx webhooks with a test-only keypair.
 [ "$WHICH" = inbound ] && printf "TELNYX_PUBLIC_KEY=Ak5i84uXNu9rb7YpeaPIhhopLtZ5G66V5ATM4+vxh0s=\nINBOUND_EMAIL_TOKEN=e2e-inbound-token\n" >> functions/.env.local
 cat > functions/.secret.local <<SEC

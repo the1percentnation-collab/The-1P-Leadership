@@ -169,6 +169,8 @@ await t('a first step with a real delay is left for the clock', async () => {
 await t('a text outside quiet hours goes out at once', async () => {
   await write(`companies/${CO}/sequences/hello`, {
     name: 'Hello text', active: true, trigger: { type: 'manual', value: null },
+    // About the person's own inquiry: needs the first consent box only.
+    smsPurpose: 'inquiry',
     steps: [
       { order: 0, channel: 'sms', delayHours: 0, body: 'Hi {{firstName}}, this is Acme. Reply STOP to opt out.' },
       { order: 1, channel: 'email', delayHours: 0, subject: 'And by email', body: 'The same note, by email.' }
@@ -177,7 +179,7 @@ await t('a text outside quiet hours goes out at once', async () => {
   await write(`companies/${CO}/contacts/tia`, { name: 'Tia Text', email: 'tia@lead.test', phone: '+14055550111', smsConsent: true, stage: 'new', tags: [] });
   await write(`companies/${CO}/enrollments/tia-hello`, enrollment('hello', 'tia'));
   assert(await until(() => texts.some((x) => x.to === '+14055550111')), 'the text was not sent');
-  assert(texts.find((x) => x.to === '+14055550111').text.startsWith('Hi Tia, this is Acme.'), JSON.stringify(texts));
+  assert(texts.find((x) => x.to === '+14055550111').text.startsWith('The One Percent Nation: Hi Tia, this is Acme.'), JSON.stringify(texts));
   // The email at 0 hours behind it follows in the same run.
   assert(await until(() => mailTo(CO, 'tia@lead.test').length > 0), 'the 0-hour step behind the text did not follow');
   let en;

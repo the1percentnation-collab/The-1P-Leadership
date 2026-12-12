@@ -565,12 +565,27 @@ service cloud.firestore {
         // recordSmsConsent callable), each of which leaves an activity naming
         // who granted it. A client write would bypass that trail, which is the
         // one record asked for after a complaint.
+        //
+        // The same holds for every other field the send gate reads: the
+        // second (marketing) box, the record that someone texted first, and
+        // a STOP. None can be granted, rewritten or cleared from a browser,
+        // so an edit, an import or a merge on a CRM screen cannot change them.
         allow create: if (isOwner() || isCompanyAdmin(cid))
                        && !request.resource.data.keys()
-                             .hasAny(['smsConsent', 'smsConsentAt', 'smsConsentText', 'smsConsentDeclinedAt']);
+                             .hasAny(['smsConsent', 'smsConsentAt', 'smsConsentText', 'smsConsentDeclinedAt'])
+                       && !request.resource.data.keys()
+                             .hasAny(['marketingConsent', 'marketingConsentAt', 'marketingConsentText',
+                                      'smsMarketingConsent', 'smsMarketingConsentAt', 'smsMarketingConsentText',
+                                      'smsConversationalAt', 'smsConversationalFirstAt', 'smsConversationalText',
+                                      'smsOptedOut', 'smsOptedOutAt', 'smsOptedInAt']);
         allow update: if (isOwner() || isCompanyAdmin(cid))
                        && !request.resource.data.diff(resource.data).affectedKeys()
-                             .hasAny(['smsConsent', 'smsConsentAt', 'smsConsentText', 'smsConsentDeclinedAt']);
+                             .hasAny(['smsConsent', 'smsConsentAt', 'smsConsentText', 'smsConsentDeclinedAt'])
+                       && !request.resource.data.diff(resource.data).affectedKeys()
+                             .hasAny(['marketingConsent', 'marketingConsentAt', 'marketingConsentText',
+                                      'smsMarketingConsent', 'smsMarketingConsentAt', 'smsMarketingConsentText',
+                                      'smsConversationalAt', 'smsConversationalFirstAt', 'smsConversationalText',
+                                      'smsOptedOut', 'smsOptedOutAt', 'smsOptedInAt']);
         allow delete: if isOwner() || isCompanyAdmin(cid);
 
         match /notes/{noteId} {
