@@ -314,6 +314,80 @@ await t('STOP from someone who texted in ends replies too, and START reopens the
   assert(!('smsConsent' in c), 'START wrote form consent');
 });
 
+// ── Stored consent is written once and never replaced or blanked ──────────
+const contactByEmail = async (email) => (await list(`companies/${CO}/contacts`)).find((c) => c.email === email);
+const consentLog = async (id) => (await list(`companies/${CO}/contacts/${id}/activities`)).filter((a) => a.type === 'consent_updated');
+const KEPT = ['smsConsent', 'smsConsentText', 'marketingConsent', 'marketingConsentText', 'smsMarketingConsent', 'smsMarketingConsentText'];
+const KEPT_TIMES = ['smsConsentAt', 'marketingConsentAt', 'smsMarketingConsentAt'];
+const sameConsent = (now, then) => {
+  for (const f of KEPT) assert(now[f] === then[f], `${f} changed: ${JSON.stringify(now[f])}`);
+  for (const f of KEPT_TIMES) assert(now[f] && then[f] && now[f].toMillis() === then[f].toMillis(), `${f} changed`);
+};
+let onRecord;
+
+await t('ticking both boxes on a form stores each box, the wording shown and the time', async () => {
+  const j = await call('registerServiceInterest', {
+    service: 'bookkeeping', name: 'Rae Record', email: 'rae@lead.test', phone: '405-555-0301',
+    consent: true, consents: { sms: true, marketing: true }, consentText: { sms: SMS_BOX, marketing: MKT_BOX }
+  });
+  assert(j.result && j.result.ok, JSON.stringify(j));
+  assert(await until(async () => { onRecord = await contactByEmail('rae@lead.test'); return onRecord && onRecord.smsMarketingConsentAt; }), JSON.stringify(onRecord));
+  assert(onRecord.smsConsent === true && onRecord.smsConsentText === SMS_BOX && onRecord.smsConsentAt, JSON.stringify(onRecord));
+  assert(onRecord.marketingConsent === true && onRecord.marketingConsentText === MKT_BOX && onRecord.marketingConsentAt, JSON.stringify(onRecord));
+  assert(onRecord.smsMarketingConsent === true && onRecord.smsMarketingConsentText === MKT_BOX, JSON.stringify(onRecord));
+});
+
+await t('a later form with one plain box ticked does not replace that record', async () => {
+  await sleep(1100); // so a rewritten time could not land on the same millisecond
+  const before = (await consentLog(onRecord.id)).length;
+  const j = await call('registerServiceInterest', { service: 'insurance', name: 'Rae Record', email: 'rae@lead.test', consent: true });
+  assert(j.result && j.result.ok, JSON.stringify(j));
+  assert(await until(async () => (await consentLog(onRecord.id)).length === before + 1), 'the tick was not logged');
+  sameConsent(await contactByEmail('rae@lead.test'), onRecord);
+});
+
+await t('ticking the same boxes again, even under different wording, keeps the first record and logs the tick', async () => {
+  const before = (await consentLog(onRecord.id)).length;
+  const j = await call('registerServiceInterest', {
+    service: 'bookkeeping', name: 'Rae Record', email: 'rae@lead.test', phone: '405-555-0301',
+    consent: true, consents: { sms: true, marketing: true }, consentText: { sms: 'A different first label.', marketing: 'A different second label.' }
+  });
+  assert(j.result && j.result.ok, JSON.stringify(j));
+  let log;
+  assert(await until(async () => { log = await consentLog(onRecord.id); return log.length === before + 1; }), 'the tick was not logged');
+  sameConsent(await contactByEmail('rae@lead.test'), onRecord);
+  assert(log.some((a) => a.meta && a.meta.consentText && a.meta.consentText.sms === 'A different first label.'), 'the log does not hold what was shown this time');
+});
+
+await t('a form sent with every box unticked changes nothing on record', async () => {
+  const a = await call('registerServiceInterest', {
+    service: 'bookkeeping', name: 'Rae Record', email: 'rae@lead.test',
+    consent: false, consents: { sms: false, marketing: false }, consentText: { sms: SMS_BOX, marketing: MKT_BOX }
+  });
+  const b = await call('registerServiceInterest', { service: 'insurance', name: 'Rae Record', email: 'rae@lead.test', consent: false });
+  const c = await call('registerServiceInterest', { service: 'investments-waitlist', name: 'Rae Record', email: 'rae@lead.test', consent: false });
+  assert(a.result && b.result && c.result, JSON.stringify([a, b, c]));
+  await sleep(1500);
+  const now = await contactByEmail('rae@lead.test');
+  sameConsent(now, onRecord);
+  assert(!('smsConsentDeclinedAt' in now), 'an unticked box recorded a decline over consent already given');
+});
+
+await t('the insurance and waitlist forms sent with the box unticked record no consent of any kind', async () => {
+  const a = await call('registerServiceInterest', { service: 'insurance', name: 'Uma Unticked', email: 'uma@lead.test', phone: '405-555-0302', consent: false });
+  const b = await call('registerServiceInterest', { service: 'investments-waitlist', name: 'Uma Unticked', email: 'uma@lead.test', consent: false });
+  assert(a.result && a.result.ok && b.result && b.result.ok, JSON.stringify([a, b]));
+  let c;
+  assert(await until(async () => { c = await contactByEmail('uma@lead.test'); return !!c; }), 'the lead was not saved');
+  await sleep(1000);
+  c = await contactByEmail('uma@lead.test');
+  for (const f of ['smsConsent', 'smsConsentAt', 'smsConsentText', 'smsConsentDeclinedAt', 'marketingConsent', 'marketingConsentAt', 'marketingConsentText', 'smsMarketingConsent']) {
+    assert(!(f in c), `${f} was written: ${JSON.stringify(c[f])}`);
+  }
+  assert(!(c.tags || []).includes('Opt-In: Calls/SMS/Email'), `tags: ${c.tags}`);
+  assert((await consentLog(c.id)).length === 0, 'a consent entry was logged with nothing ticked');
+});
+
 capture.close();
 await env.cleanup();
 const failed = results.filter((r) => r[0] === 'FAIL');

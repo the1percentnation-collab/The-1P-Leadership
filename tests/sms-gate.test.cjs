@@ -154,6 +154,27 @@ t('…and never rewritten once recorded', /const already = prior\.exists && prio
 t('the existing consent fields are written as before',
   /consentPatch\.smsConsentText = consentTextFor\('sms'\) \|\| fallbackText/.test(rfc) && /consentPatch\.marketingConsentText = consentTextFor\('marketing'\) \|\| fallbackText/.test(rfc));
 
+// ── 7a. Consent on record is never replaced or blanked ──
+t('a first box already on record keeps its wording and time',
+  /const boxOnRecord = priorSms === true/.test(rfc) && /if \(!boxOnRecord\) \{\s*consentPatch\.smsConsent = true;/.test(rfc));
+t('…but an older "Texted us first" entry gives way to a real tick', /!\/\^Texted us first\/\.test\(String\(prior\.data\(\)\.smsConsentText/.test(rfc));
+t('a marketing opt-in already on record keeps its wording and time',
+  (rfc.match(/if \(!\(prior\.exists && prior\.data\(\)\.marketingConsent === true\)\) \{/g) || []).length === 2);
+t('a ticked box is always logged, even when nothing stored changes',
+  /const ticked = hasChannels \? \(smsConsent \|\| marketingConsent\) : consent;/.test(rfc)
+    && /if \(!Object\.keys\(consentPatch\)\.length && !ticked\) return \{ smsOutcome \};/.test(rfc));
+t('nothing ticked and nothing to record writes nothing', /if \(Object\.keys\(consentPatch\)\.length\) await ref\.set\(consentPatch, \{ merge: true \}\);/.test(rfc));
+const once = grab('recordMarketingOptInOnce');
+t('the plain opt-in helper writes once and never blanks',
+  /if \(snap\.exists && snap\.data\(\)\.marketingConsent === true\) return false;/.test(once) && !/null\s*\}|: null,/.test(once.replace('text || null', '')));
+t('product interest, early access and member onboarding all go through it',
+  (src.match(/await recordMarketingOptInOnce\(ref, /g) || []).length === 3);
+t('no form path writes the marketing wording or time directly any more',
+  (src.match(/marketingConsentText\s*[:=]/g) || []).length === 4 && !/marketingConsentAt: marketingConsent \? /.test(src));
+t('member onboarding with the box unticked writes no consent field at all',
+  /if \(marketingConsent\) await recordMarketingOptInOnce\(ref, consentText \|\| null\);/.test(src)
+    && !/marketingConsentText: marketingConsent \? \(consentText \|\| null\) : null/.test(src));
+
 // ── 7b. No browser can write what the gate reads ──
 const rulesSrc = rd('firestore.rules');
 const contactRule = rulesSrc.slice(rulesSrc.indexOf('match /contacts/{contactId}'), rulesSrc.indexOf('match /notes/'));

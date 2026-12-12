@@ -3676,12 +3676,11 @@ exports.submitOnboarding = onCall({ secrets: [sendgridKey] }, async (request) =>
         crmContactId: ref.id,
         crmSyncedAt: FV.serverTimestamp()
       }, { merge: true });
-      // Persist consent flags on the contact for filtering/segmenting.
-      await ref.set({
-        marketingConsent,
-        marketingConsentAt: marketingConsent ? FV.serverTimestamp() : null,
-        marketingConsentText: marketingConsent ? (consentText || null) : null
-      }, { merge: true });
+      // Keep the opt-in on the contact for filtering and segmenting. Written
+      // only when the box is ticked, and only if no opt-in is on record yet:
+      // an unticked box here must never blank what the same person agreed to
+      // on another form, and a tick must never replace its wording or time.
+      if (marketingConsent) await recordMarketingOptInOnce(ref, consentText || null);
       await ref.collection('activities').add({
         type: 'member_onboarding',
         description: 'Completed member-portal onboarding'
@@ -14744,12 +14743,7 @@ exports.registerProductInterest = onCall(async (request) => {
         name: name || null, email, phone, source: 'Product Interest', tags, publicForm: true
       });
       await recordFirstTouch(ref, attribution);
-      if (consent) {
-        await ref.set({
-          marketingConsent: true, marketingConsentAt: FV.serverTimestamp(),
-          marketingConsentText: 'Opted in via product interest form'
-        }, { merge: true });
-      }
+      if (consent) await recordMarketingOptInOnce(ref, 'Opted in via product interest form');
       await ref.collection('activities').add({
         type: 'product_interest', description: `Interested in "${product.name}"`,
         actorUid: 'system', actorName: 'Product interest',
@@ -14781,12 +14775,7 @@ exports.joinEarlyAccess = onCall(async (request) => {
       if (campaignTag(attribution)) tags.push(campaignTag(attribution));
       const ref = await upsertCrmContact(db, companyId, { name: name || null, email, source: 'Early Access', tags, publicForm: true });
       await recordFirstTouch(ref, attribution);
-      if (consent) {
-        await ref.set({
-          marketingConsent: true, marketingConsentAt: FV.serverTimestamp(),
-          marketingConsentText: 'Opted in via early-access form'
-        }, { merge: true });
-      }
+      if (consent) await recordMarketingOptInOnce(ref, 'Opted in via early-access form');
       await ref.collection('activities').add({
         type: 'early_access', description: 'Joined the early-access list',
         actorUid: 'system', actorName: 'Early access', createdAt: FV.serverTimestamp(),
@@ -18786,13 +18775,31 @@ function parseFormConsent(data) {
 }
 
 /**
+ * Record a marketing opt-in on a contact, once. The first wording and time
+ * on record are the record: a later form never replaces them, and nothing
+ * here ever blanks them. Returns true when it wrote.
+ */
+async function recordMarketingOptInOnce(ref, text) {
+  const snap = await ref.get();
+  if (snap.exists && snap.data().marketingConsent === true) return false;
+  await ref.set({
+    marketingConsent: true,
+    marketingConsentAt: admin.firestore.FieldValue.serverTimestamp(),
+    marketingConsentText: text || null
+  }, { merge: true });
+  return true;
+}
+
+/**
  * Record a form's consent on the contact, per channel, with the wording the
  * person actually saw, and leave one consent_updated activity as proof.
  *
  * Shared by every public form that can grant SMS consent so the stored
  * record is identical whichever page it came from. Opt-in is additive: a
  * later submission never downgrades an earlier `true`, because revocation is
- * a STOP reply, which has its own path. The one negative outcome is an
+ * a STOP reply, which has its own path. Consent on record is also never
+ * replaced: a box ticked again keeps the wording and time first stored, and
+ * the new tick is logged as an activity. The one negative outcome is an
  * explicit decline — the SMS box was shown (hasChannels) and left unticked by
  * someone with no prior consent on file — which the send gate then honours.
  * A form that shows no SMS box must not send `consents`, or it would record
@@ -18823,10 +18830,18 @@ async function recordFormConsent(db, ref, { parsed, source, channel, fallbackTex
         createdAt: FV.serverTimestamp()
       });
     } else if (smsConsent) {
-      consentPatch.smsConsent = true;
-      consentPatch.smsConsentAt = FV.serverTimestamp();
-      consentPatch.smsConsentText = consentTextFor('sms') || fallbackText;
-      consentPatch.smsConsentDeclinedAt = FV.delete();
+      // Recorded once. If the first box is already on record, its wording and
+      // time stay exactly as they are; this tick is still logged below. An
+      // older "Texted us first" entry is not a ticked box, so a real tick
+      // takes its place.
+      const boxOnRecord = priorSms === true
+        && !/^Texted us first/.test(String(prior.data().smsConsentText || ''));
+      if (!boxOnRecord) {
+        consentPatch.smsConsent = true;
+        consentPatch.smsConsentAt = FV.serverTimestamp();
+        consentPatch.smsConsentText = consentTextFor('sms') || fallbackText;
+        consentPatch.smsConsentDeclinedAt = FV.delete();
+      }
       smsOutcome = 'granted';
     } else if (priorSms !== true) {
       consentPatch.smsConsent = false;
@@ -18834,12 +18849,16 @@ async function recordFormConsent(db, ref, { parsed, source, channel, fallbackTex
       smsOutcome = 'declined';
     }
     if (marketingConsent) {
-      consentPatch.marketingConsent = true;
-      consentPatch.marketingConsentAt = FV.serverTimestamp();
-      consentPatch.marketingConsentText = consentTextFor('marketing') || fallbackText;
+      // Recorded once, like the first box: a marketing opt-in already on
+      // record keeps its wording and time.
+      if (!(prior.exists && prior.data().marketingConsent === true)) {
+        consentPatch.marketingConsent = true;
+        consentPatch.marketingConsentAt = FV.serverTimestamp();
+        consentPatch.marketingConsentText = consentTextFor('marketing') || fallbackText;
+      }
       // The second SMS box, in fields of its own. `marketingConsent` is also
-      // set by forms that show no SMS box, for email, and a later one of
-      // those rewrites its wording. These three are written only here, when
+      // set by forms that show no SMS box, for email, so on its own it does
+      // not say this box was ticked. These three are written only here, when
       // the box was shown and ticked, and are what a marketing text checks.
       // Held, like the first box, when the form's number is not the one on file.
       // Written once: the first time the box was ticked is the record.
@@ -18852,12 +18871,21 @@ async function recordFormConsent(db, ref, { parsed, source, channel, fallbackTex
       }
     }
   } else if (consent) {
-    consentPatch.marketingConsent = true;
-    consentPatch.marketingConsentAt = FV.serverTimestamp();
-    consentPatch.marketingConsentText = fallbackText;
+    // A form with one plain box. Recorded once: an opt-in already on record,
+    // from this form or any other, keeps its wording and time.
+    const prior = await ref.get();
+    if (!(prior.exists && prior.data().marketingConsent === true)) {
+      consentPatch.marketingConsent = true;
+      consentPatch.marketingConsentAt = FV.serverTimestamp();
+      consentPatch.marketingConsentText = fallbackText;
+    }
   }
-  if (!Object.keys(consentPatch).length) return { smsOutcome };
-  await ref.set(consentPatch, { merge: true });
+  // Nothing ticked and nothing to record: write nothing at all. A box that
+  // was ticked is always logged below, even when the contact's stored
+  // consent was already on record and is left as it is.
+  const ticked = hasChannels ? (smsConsent || marketingConsent) : consent;
+  if (!Object.keys(consentPatch).length && !ticked) return { smsOutcome };
+  if (Object.keys(consentPatch).length) await ref.set(consentPatch, { merge: true });
   // The durable proof of opt-in: what was agreed to, in what words, when.
   await ref.collection('activities').add({
     type: 'consent_updated',

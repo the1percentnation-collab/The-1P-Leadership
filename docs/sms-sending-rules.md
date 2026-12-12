@@ -70,6 +70,14 @@ Nothing that was stored before is renamed, removed or rewritten.
 | `smsConversationalAt`, `smsConversationalFirstAt`, `smsConversationalText` | New. They texted first. The last time, the first time, and the number. |
 | `smsOptedOut`, `smsOptedOutAt`, `smsOptedInAt` | STOP and START. Unchanged. STOP ends every text, replies included. |
 
+**Consent is written once.** The first time a box is ticked, the wording
+shown and the time are stored. A later form never replaces them, whichever
+form it is, and a form sent with a box unticked never blanks them. Every tick
+after the first is still logged on the contact's timeline with the wording
+shown that day. This holds for the two text boxes and for the plain opt-in
+box on the insurance, waitlist, product interest, early access and member
+signup forms.
+
 A marketing text is allowed when `smsMarketingConsent` is set, or when
 `marketingConsentText` holds the wording of the second box. The second way
 covers everyone who registered before the new fields existed.
