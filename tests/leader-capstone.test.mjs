@@ -107,8 +107,58 @@ ok('status and issuance both filter sessions by course', () => {
   assert(/if \(!capsSnap\.docs\.some\(\(d\) => certCore\.capstoneCourse\(d\.data\(\)\) === slug\)\)/.test(fn));
 });
 
+console.log('the owner is told when something is waiting');
+const review = 'https://example.test/certification-admin';
+ok('a practicum names the course, the coach and the queue', () => {
+  const a = certCore.submissionAlert({
+    data: { courseSlug: LEADER_SLUG, status: 'submitted', sessionUrl: 'https://video.example/abc', notes: 'one two three', clientConsent: true },
+    member: { name: 'Sam Rivera', email: 'sam@example.test' },
+    reviewUrl: review
+  });
+  assert.equal(a.subject, 'Leader Coach practicum to review: Sam Rivera');
+  assert.equal(a.email, 'sam@example.test');
+  assert.equal(a.reviewUrl, review);
+  assert.equal(a.fields.Recording, 'https://video.example/abc');
+  assert.equal(a.fields['Written notes'], '3 words');
+  assert.equal(a.fields['Client consent'], 'Confirmed');
+});
+ok('a session with no course on it is announced as Life Coach', () => {
+  const a = certCore.submissionAlert({ data: { status: 'submitted' }, member: { email: 'kim@example.test' }, reviewUrl: review });
+  assert.equal(a.subject, 'Life Coach recorded session to review: kim@example.test');
+  assert.equal(a.fields['Client consent'], 'Not confirmed');
+  assert(!('Recording' in a.fields));
+});
+ok('a member with no name or address still raises an alert', () => {
+  const a = certCore.submissionAlert({ data: { status: 'submitted' }, member: {}, reviewUrl: review });
+  assert.equal(a.who, 'A member');
+});
+ok('a verdict written into the collection raises nothing', () => {
+  for (const status of ['approved', 'revise', '', undefined]) {
+    assert.equal(certCore.submissionAlert({ data: { status }, member: {}, reviewUrl: review }), null);
+  }
+  assert.equal(certCore.submissionAlert({ data: null, member: {}, reviewUrl: review }), null);
+});
+ok('a recording link that is not a web address is left out', () => {
+  for (const bad of ['javascript:alert(1)', 'data:text/html,x', 'https://a.example/x" onclick="y', 'see my drive', 'https://a.example/x <b>']) {
+    const a = certCore.submissionAlert({ data: { status: 'submitted', sessionUrl: bad }, member: {}, reviewUrl: review });
+    assert(!('Recording' in a.fields), bad);
+  }
+});
+const digest = fs.readFileSync(new URL('../functions/mcp/digest.js', import.meta.url), 'utf8');
+const mcpIndex = fs.readFileSync(new URL('../functions/mcp/index.js', import.meta.url), 'utf8');
+ok('the alert is always on, takes the address from Auth and links only to the queue', () => {
+  assert(/ownerCapstoneAlert: onDocumentCreated\(\{\s*document: 'users\/\{uid\}\/capstone\/\{docId\}'/.test(mcpIndex));
+  assert(/getAuthUser: \(uid\) => admin\.auth\(\)\.getUser\(uid\)/.test(mcpIndex));
+  const body = digest.slice(digest.indexOf('function makeCapstoneNotifier'), digest.indexOf('module.exports'));
+  assert(!/notifyEnabled\(\)/.test(body), 'the submission alert must not depend on NOTIFY_ON_PROGRESS');
+  assert(/certCore\.submissionAlert\(/.test(body));
+  assert.equal((body.match(/href=/g) || []).length, 1, 'only the queue is linked');
+  assert(/href="\$\{esc\(alert\.reviewUrl\)\}"/.test(body));
+  assert(/reviewUrl: `\$\{APP_BASE_URL\}\/certification-admin`/.test(fn));
+});
+
 console.log('the page');
-const modules = fs.readFileSync(new URL('../public/js/modules.js', import.meta.url), 'utf8');
+const modules =fs.readFileSync(new URL('../public/js/modules.js', import.meta.url), 'utf8');
 const app = fs.readFileSync(new URL('../public/js/app.js', import.meta.url), 'utf8');
 const certPage = fs.readFileSync(new URL('../public/js/certificate-page.js', import.meta.url), 'utf8');
 ok('the capstone lesson no longer claims a review nobody asked for', () => {
