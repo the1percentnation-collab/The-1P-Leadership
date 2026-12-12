@@ -205,6 +205,8 @@
     #bk-form .consent-input:focus-visible + .consent-box { outline: 2px solid var(--red, #E60306); outline-offset: 2px; }
     #bk-form .consent-text { font-size: 13.5px; font-weight: 400; color: var(--gray-300); line-height: 1.55; }
     #bk-form .consent-text strong { color: var(--white, #fff); font-weight: 600; }
+    #bk-form .consent-links { margin: 0 0 0 34px; }
+    #bk-form .consent-links a { color: var(--gray-400); text-decoration: underline; }
 
     /* What a sent form turns into. */
     .fs-done { margin-top: 22px; padding: 24px; border: 1px solid rgba(47,191,113,0.4); border-radius: 8px; background: rgba(47,191,113,0.08); outline: none; }
@@ -393,11 +395,11 @@
           <div class="field wide"><label for="ins-notes">Anything else we should know? <span>(optional)</span></label><textarea id="ins-notes" maxlength="380" rows="2" placeholder="Where you live, a good time to reach you, what you already have in place..."></textarea></div>
           <!-- Callback only. This form is not one of the declared SMS opt-in
                points (js/consent-labels.js), so it shows no SMS boxes and
-               asserts no SMS consent. The box is required: a request to be
-               contacted that withholds permission to be contacted cannot be
-               answered, and the follow-up emails go only to people who tick it. -->
+               asserts no SMS consent. The box is optional and unticked by
+               default, and says nothing about text messages. The follow-up
+               emails go only to people who tick it. -->
           <label class="fs-check wide">
-            <input id="ins-consent" type="checkbox" required> It is okay to contact me by phone or email about this request.
+            <input id="ins-consent" type="checkbox"> It is okay to contact me by phone or email about this request.
           </label>
           <button class="btn btn-red wide" type="submit">Request a conversation</button>
           <span id="ins-msg" class="fs-msg wide" role="status" aria-live="polite"></span>
@@ -511,7 +513,7 @@
         <form id="bk-form" class="fs-form">
           <div class="field"><label for="bk-name">Your name</label><input id="bk-name" type="text" required maxlength="120" autocomplete="name"></div>
           <div class="field"><label for="bk-email">Email</label><input id="bk-email" type="email" required maxlength="160" autocomplete="email"></div>
-          <div class="field"><label for="bk-phone">Phone <span>(optional)</span></label><input id="bk-phone" type="tel" maxlength="40" autocomplete="tel"></div>
+          <div class="field"><label for="bk-phone">Phone <span>(optional)</span></label><input id="bk-phone" type="tel" maxlength="40" autocomplete="tel" aria-describedby="bk-msg"></div>
           <div class="field"><label for="bk-business">Business name <span>(optional)</span></label><input id="bk-business" type="text" maxlength="120" autocomplete="organization"></div>
           <fieldset class="fs-chips wide">
             <legend>What do you need help with? <span>(tap any that fit)</span></legend>
@@ -527,7 +529,8 @@
           <div class="field wide"><label for="bk-notes">Anything else we should know? <span>(optional)</span></label><textarea id="bk-notes" maxlength="380" rows="2" placeholder="What the business does, how far behind the books are..."></textarea></div>
           <!-- SMS consent: the same two boxes as /webinar, byte-identical wording
                (tests/consent-labels.test.cjs enforces it). Both unchecked, neither
-               required: consent is not a condition of asking. -->
+               required: consent is not a condition of asking. A phone number is
+               asked for only when one of them is ticked. -->
           <div class="consent-block wide">
             <div class="consent-title">Text messages (optional)</div>
             <label class="consent-item" for="bk-sms">
@@ -538,8 +541,9 @@
             <label class="consent-item" for="bk-mkt">
               <input type="checkbox" id="bk-mkt" name="marketingConsent" class="consent-input">
               <span class="consent-box" aria-hidden="true"></span>
-              <span class="consent-text">By checking this box, you agree to receive marketing and promotional messages from <strong>The One Percent Nation</strong>, including special offers, discounts, and new program updates. Message frequency may vary. Message and data rates may apply. Reply <strong>HELP</strong> for assistance or <strong>STOP</strong> to opt out at any time.</span>
+              <span class="consent-text">By checking this box, you agree to receive marketing and promotional text messages from <strong>The One Percent Nation</strong>, including special offers, discounts, and new program updates. Message frequency may vary. Message and data rates may apply. Reply <strong>HELP</strong> for assistance or <strong>STOP</strong> to opt out at any time. Consent is not a condition of purchase.</span>
             </label>
+            <p class="consent-text consent-links">See our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.</p>
           </div>
           <button class="btn btn-red wide" type="submit">Request a conversation</button>
           <span id="bk-msg" class="fs-msg wide" role="status" aria-live="polite"></span>
@@ -614,7 +618,7 @@
         <div class="field wide"><label for="wl-name">Your name</label><input id="wl-name" type="text" required maxlength="120" autocomplete="name"></div>
         <div class="field wide"><label for="wl-email">Email</label><input id="wl-email" type="email" required maxlength="160" autocomplete="email"></div>
         <label class="fs-check wide">
-          <input id="wl-consent" type="checkbox" required> It is okay to contact me by email about this list.
+          <input id="wl-consent" type="checkbox"> It is okay to contact me by email about this list.
         </label>
         <button class="btn btn-red wide" type="submit">Join the list</button>
         <span id="wl-msg" class="fs-msg wide" role="status" aria-live="polite"></span>

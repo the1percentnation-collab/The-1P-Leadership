@@ -33,7 +33,7 @@ function notesFrom({ picks, lead, textId }) {
   return parts.join(' ').slice(0, 500) || undefined;
 }
 
-function bindForm({ formId, msgId, doneId, payload }) {
+function bindForm({ formId, msgId, doneId, payload, check }) {
   const form = $(formId);
   const msg = $(msgId);
   const done = $(doneId);
@@ -46,6 +46,13 @@ function bindForm({ formId, msgId, doneId, payload }) {
     ev.preventDefault();
     if (!firebaseReady) {
       say('The form is unavailable right now. Please email us instead.', true);
+      return;
+    }
+    // A form may hold the send for one thing it needs, and say what it is.
+    const problem = check ? check() : null;
+    if (problem) {
+      say(problem.message, true);
+      if (problem.focus) problem.focus.focus();
       return;
     }
     const btn = form.querySelector('button[type="submit"]');
@@ -81,6 +88,11 @@ function main() {
     formId: 'bk-form',
     msgId: 'bk-msg',
     doneId: 'bk-done',
+    // The phone number is optional. It is asked for only when the person has
+    // ticked a text message box, because a text needs a number to go to.
+    check: () => (($('bk-sms').checked || $('bk-mkt').checked) && !$('bk-phone').value.trim()
+      ? { message: 'Add your phone number to get text messages, or untick the text message boxes.', focus: $('bk-phone') }
+      : null),
     payload: () => ({
       service: 'bookkeeping',
       name: $('bk-name').value.trim(),

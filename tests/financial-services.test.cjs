@@ -115,11 +115,86 @@ ok('the request button in the header and hero lands on the insurance form', () =
   assert((page.match(/href="#request"/g) || []).length >= 3);
 });
 
-ok('a request to be contacted carries permission to be contacted', () => {
-  // The insurance follow-up emails go only to people who tick this box, so a
-  // request sent without it would never be answered by them.
-  assert(/<input id="ins-consent" type="checkbox" required>/.test(page));
-  assert(/<input id="wl-consent" type="checkbox" required>/.test(page));
+// ── Consent on this page ──
+// The 10DLC campaign is reviewed against these forms. Consent to texts is
+// never a condition of asking, and /webinar holds the canonical wording.
+const webinar = rd('public/webinar.html');
+const consentLabel = (html, id) => {
+  const m = html.match(new RegExp(`<label class="consent-item" for="${id}">[\\s\\S]*?<span class="consent-text">([\\s\\S]*?)</span>\\s*</label>`));
+  return m ? m[1] : null;
+};
+const formHtml = (id) => {
+  const start = page.indexOf(`<form id="${id}"`);
+  assert(start >= 0, `form ${id} missing`);
+  return page.slice(start, page.indexOf('</form>', start));
+};
+const SMS_WORDS = /\btext\b|\btexts\b|\bSMS\b|\bSTOP\b|\bHELP\b|frequency may vary|data rates/i;
+
+ok('no checkbox on the page is required or pre-ticked', () => {
+  const boxes = page.match(/<input[^>]*type="checkbox"[^>]*>/g) || [];
+  assert(boxes.length >= 4, 'expected the consent and contact boxes');
+  boxes.forEach((b) => {
+    assert(!/\brequired\b/.test(b), 'required: ' + b);
+    assert(!/\bchecked\b/.test(b), 'pre-ticked: ' + b);
+  });
+});
+
+ok('the insurance and waitlist forms can be sent with every box unticked', () => {
+  ['ins-form', 'wl-form'].forEach((id) => {
+    const boxes = formHtml(id).match(/<input[^>]*type="checkbox"[^>]*>/g) || [];
+    boxes.forEach((b) => assert(!/\brequired\b/.test(b), `${id}: ${b}`));
+  });
+  // The script holds a send only for the bookkeeping phone rule below.
+  assert((js.match(/check: \(\) =>/g) || []).length === 1);
+});
+
+ok('the contact boxes say nothing about text messages', () => {
+  const ins = formHtml('ins-form').match(/<label class="fs-check[^"]*">([\s\S]*?)<\/label>/)[1];
+  const wl = formHtml('wl-form').match(/<label class="fs-check[^"]*">([\s\S]*?)<\/label>/)[1];
+  assert.strictEqual(strip(ins).trim(), 'It is okay to contact me by phone or email about this request.');
+  assert.strictEqual(strip(wl).trim(), 'It is okay to contact me by email about this list.');
+  [ins, wl].forEach((l) => assert(!SMS_WORDS.test(strip(l)), l));
+});
+
+ok('the insurance and waitlist forms show no text consent box and send none', () => {
+  ['ins-form', 'wl-form'].forEach((id) => {
+    assert(!/consent-item|smsConsent|marketingConsent/.test(formHtml(id)), id);
+  });
+  const ins = js.slice(js.indexOf("formId: 'ins-form'"), js.indexOf("formId: 'wl-form'"));
+  const wl = js.slice(js.indexOf("formId: 'wl-form'"));
+  assert(!/consents:|consentText:/.test(ins) && !/consents:|consentText:/.test(wl));
+  // The waitlist asks for no phone number at all.
+  assert(!/type="tel"/.test(formHtml('wl-form')));
+});
+
+ok('the two text consent boxes are separate, and worded as /webinar words them, byte for byte', () => {
+  const bk = formHtml('bk-form');
+  assert((bk.match(/<label class="consent-item"/g) || []).length === 2, 'two boxes, never one combined');
+  assert.strictEqual(consentLabel(page, 'bk-sms'), consentLabel(webinar, 'c1'));
+  assert.strictEqual(consentLabel(page, 'bk-mkt'), consentLabel(webinar, 'c2'));
+  assert(consentLabel(webinar, 'c1') && consentLabel(webinar, 'c2'), '/webinar labels not found');
+  assert(/receive text messages from/.test(consentLabel(page, 'bk-sms')));
+  assert(/marketing and promotional text messages/.test(consentLabel(page, 'bk-mkt')));
+});
+
+ok('the Privacy Policy and Terms of Service links sit directly under the two boxes', () => {
+  assert(/<span class="consent-text">[^\n]*<\/span>\s*<\/label>\s*<p class="consent-text consent-links">See our <a href="\/privacy">Privacy Policy<\/a> and <a href="\/terms">Terms of Service<\/a>\.<\/p>\s*<\/div>/.test(formHtml('bk-form')));
+});
+
+ok('a phone number is optional, and asked for only when a text box is ticked', () => {
+  ['ins-phone', 'bk-phone'].forEach((id) => {
+    const input = page.match(new RegExp(`<input id="${id}"[^>]*>`))[0];
+    assert(!/\brequired\b/.test(input), input);
+  });
+  assert(/\(\$\('bk-sms'\)\.checked \|\| \$\('bk-mkt'\)\.checked\) && !\$\('bk-phone'\)\.value\.trim\(\)/.test(js));
+  assert(/Add your phone number to get text messages, or untick the text message boxes\./.test(js));
+});
+
+ok('consent is saved per box with the wording shown, through the shared server helper', () => {
+  assert(/consents: \{ sms: \$\('bk-sms'\)\.checked, marketing: \$\('bk-mkt'\)\.checked \}/.test(js));
+  assert(/consentText: \{ sms: consentTextFor\('bk-sms'\), marketing: consentTextFor\('bk-mkt'\) \}/.test(js));
+  const rsi = fn.slice(fn.indexOf('exports.registerServiceInterest = onCall('));
+  assert(/recordFormConsent\(db, ref/.test(rsi.slice(0, 4000)));
 });
 
 ok('the tap-to-answer pills are sent as part of the note, not dropped', () => {
