@@ -12,6 +12,7 @@
 // form works the moment the page paints.
 
 import { friendlyError } from './friendly-error.js';
+import './attribution.js';
 
 const $ = (id) => document.getElementById(id);
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -66,7 +67,8 @@ async function submit(e) {
   try {
     const { functions, firebaseReady, httpsCallable } = await loadFirebase();
     if (!firebaseReady) throw new Error('The form is unavailable right now. Email anthonybrown@the1pnation.com and we will pick it up there.');
-    await httpsCallable(functions, 'submitLeadForm')({
+    const { sendLead } = await import('./lead-submit.js');
+    await sendLead(functions)({
       formType: 'speaking',
       name,
       email,

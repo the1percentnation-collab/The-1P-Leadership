@@ -17,7 +17,9 @@ import {
   DEFAULT_EMAIL_SETTINGS, getEmailSettings, updateEmailSettings,
   listTemplates, createTemplate, updateTemplate, deleteTemplate,
   listVoicemailDrops, registerVoicemailDrop, setDefaultVoicemailDrop, deleteVoicemailDrop,
-  fmtDateTime, SOURCES, SOURCE_MAX, listCustomSources, addSource, removeSource
+  fmtDateTime, SOURCES, SOURCE_MAX, listCustomSources, addSource, removeSource,
+  DEFAULT_ALERT_SETTINGS, normalizeAlertPhone, getAlertSettings, updateAlertSettings, sendHotLeadTestText,
+  syncClassSignups
 } from './crm.js';
 import { MERGE_FIELDS, renderTemplate } from './merge-fields.js';
 import { signatureBlockHtml, DEFAULT_SIGNATURE } from './email-layout-core.js';
@@ -31,6 +33,7 @@ const state = {
   prefs: { callMode: 'softphone', mobilePhone: null },
   google: { connected: false },
   email: { ...DEFAULT_EMAIL_SETTINGS },
+  alerts: { ...DEFAULT_ALERT_SETTINGS },
   templates: [],
   editingTemplate: null,  // null = new, else a template id
   drops: [],
@@ -75,6 +78,8 @@ function render() {
     </div>
 
     ${sourcesCardHtml()}
+    ${alertsCardHtml()}
+    ${classSignupsCardHtml()}
     ${callingCardHtml()}
     ${emailCardHtml()}
     ${googleCardHtml()}
@@ -542,6 +547,9 @@ function callingCardHtml() {
           <div style="flex:1;"><label>Until</label><select class="c-input crm-select" id="set-qh-end">${hourOpts(d.quietHoursEnd)}</select></div>
         </div>
       </div>
+      <div class="crm-import-note" style="margin-top:8px;">
+        Sequence texts are never sent during these hours, whether or not the warning is ticked. A text that comes due overnight goes out when the hours end. Times are Central.
+      </div>
 
       <div class="crm-save-row" style="margin-top:18px;">
         <span id="set-call-status" class="crm-save-status"></span>
@@ -632,6 +640,137 @@ async function saveEmail() {
   }
 }
 
+function alertsCardHtml() {
+  const a = state.alerts;
+  return `
+    <div class="card" style="max-width:760px;">
+      <label class="crm-field-label" style="display:block;margin-bottom:8px;">Hot lead alerts</label>
+      <div class="crm-import-note" style="margin-top:0;">
+        A hot lead is an Alignment Audit request, a speaking request, a contact form message,
+        an insurance inquiry, a team's Focus Tax report, or a Priority Lead from an assessment. Each one already
+        emails you, rings the bell and sends a push to your phone if the app is installed.
+        Switch this on to get a text as well. Texts hold during your quiet hours; the email
+        and the bell still arrive.
+      </div>
+      <div class="crm-field" style="margin-top:16px;">
+        <label>Mobile number for the text</label>
+        <input class="c-input" id="al-phone" type="tel" inputmode="tel" autocomplete="tel" placeholder="+14055551234" value="${escapeHtml(a.hotLeadPhone || '')}" />
+        <div class="crm-mini-sub" style="margin-top:4px;">One number. A US number can be typed without the +1.</div>
+      </div>
+      <label class="crm-check" style="display:flex;gap:10px;align-items:center;margin-top:14px;cursor:pointer;">
+        <input type="checkbox" id="al-on" ${a.hotLeadText ? 'checked' : ''} />
+        <span>Text me when a hot lead comes in</span>
+      </label>
+      <div class="crm-save-row" style="margin-top:20px;">
+        <span id="set-alerts-status" class="crm-save-status"></span>
+        <button class="btn btn-ghost" id="test-alerts" type="button" style="white-space:nowrap;">Send a test text</button>
+        <button class="btn btn-primary" id="save-alerts" style="white-space:nowrap;">Save alerts</button>
+      </div>
+    </div>`;
+}
+
+/** Saves the card. Resolves to true when it saved. */
+async function saveAlerts() {
+  const st = $('set-alerts-status');
+  const typed = $('al-phone').value.trim();
+  const phone = normalizeAlertPhone(typed);
+  const on = $('al-on').checked;
+  if (typed && !phone) {
+    st.textContent = 'That number does not look right. Use the full number with the country code, such as +14055551234.';
+    st.className = 'crm-save-status err';
+    return false;
+  }
+  if (on && !phone) {
+    st.textContent = 'Add a mobile number before switching the text on.';
+    st.className = 'crm-save-status err';
+    return false;
+  }
+  try {
+    await updateAlertSettings(state.companyId, { hotLeadText: on, hotLeadPhone: phone });
+    state.alerts = { hotLeadText: on, hotLeadPhone: phone };
+    $('al-phone').value = phone;
+    st.textContent = on ? 'Saved. Texts are on.' : 'Saved. Texts are off.';
+    st.className = 'crm-save-status ok';
+    return true;
+  } catch (e) {
+    st.textContent = 'Error: ' + (e.message || e); st.className = 'crm-save-status err';
+    return false;
+  }
+}
+
+/** Saves what is typed first, so the test goes to the number on screen. */
+async function testAlerts() {
+  const st = $('set-alerts-status');
+  const btn = $('test-alerts');
+  if (!normalizeAlertPhone($('al-phone').value)) {
+    st.textContent = 'Add a mobile number first.'; st.className = 'crm-save-status err';
+    return;
+  }
+  btn.disabled = true;
+  try {
+    if (!(await saveAlerts())) return;
+    st.textContent = 'Sending…'; st.className = 'crm-save-status';
+    const to = await sendHotLeadTestText(state.companyId);
+    st.textContent = `Test text sent to ${to}. It can take a minute to arrive.`;
+    st.className = 'crm-save-status ok';
+  } catch (e) {
+    st.textContent = (e && e.message) || String(e); st.className = 'crm-save-status err';
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// ── Class sign-ups ───────────────────────────────────────────────────────
+// New sign-ups on /matrix and /class reach the CRM on their own. This card is
+// for the ones that arrived before that: count them, then bring them in.
+function classSignupsCardHtml() {
+  return `
+    <div class="card" style="max-width:760px;" id="class-signups">
+      <label class="crm-field-label" style="display:block;margin-bottom:8px;">Class sign-ups</label>
+      <div class="crm-import-note" style="margin-top:0;">
+        Everyone who signs up for a class or mastermind is kept here as a contact, tagged with
+        the class and whether they are interested, on the waitlist or a student. Sign-ups from
+        before this was switched on can be brought in below. Nobody is emailed or texted: it
+        adds tags, the source and a line on each timeline, and never replaces a name or a
+        phone number you already have.
+      </div>
+      <div class="crm-save-row" style="margin-top:16px;">
+        <span id="class-sync-status" class="crm-save-status"></span>
+        <button class="btn btn-ghost" id="class-sync-count" type="button" style="white-space:nowrap;">Count them</button>
+        <button class="btn btn-primary" id="class-sync-run" type="button" style="white-space:nowrap;">Bring them in</button>
+      </div>
+    </div>`;
+}
+
+/** What a count or a run found, in a sentence. */
+function classSyncText(r) {
+  const n = Number(r && r.signups) || 0;
+  if (!n) return 'No class sign-ups yet.';
+  const people = `${n} sign-up${n === 1 ? '' : 's'} across ${r.classes} class${r.classes === 1 ? '' : 'es'}`;
+  if (r.dryRun) {
+    return `${people}. ${r.synced} would be added or updated${r.skipped ? `, ${r.skipped} skipped (no usable email, or your own address)` : ''}.`;
+  }
+  const failed = r.failed ? ` ${r.failed} could not be saved; run it again.` : '';
+  return `${people}. ${r.synced} now in the CRM${r.skipped ? `, ${r.skipped} skipped (no usable email, or your own address)` : ''}.${failed}`;
+}
+
+async function runClassSync(dryRun) {
+  const st = $('class-sync-status');
+  const buttons = [$('class-sync-count'), $('class-sync-run')];
+  if (!dryRun && !confirm('Bring every class sign-up into the CRM? Nobody is emailed or texted.')) return;
+  buttons.forEach((b) => { b.disabled = true; });
+  st.textContent = dryRun ? 'Counting…' : 'Working…'; st.className = 'crm-save-status';
+  try {
+    const r = await syncClassSignups(state.companyId, { dryRun });
+    st.textContent = classSyncText(r);
+    st.className = 'crm-save-status ' + (r.failed ? 'err' : 'ok');
+  } catch (e) {
+    st.textContent = (e && e.message) || String(e); st.className = 'crm-save-status err';
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+
 function googleCardHtml() {
   const g = state.google;
   const flash = new URLSearchParams(location.search).get('google');
@@ -714,6 +853,8 @@ function syncFromInputs() {
 
 function wire() {
   wireSources();
+  $('class-sync-count').addEventListener('click', () => runClassSync(true));
+  $('class-sync-run').addEventListener('click', () => runClassSync(false));
   $('add-stage').addEventListener('click', () => {
     syncFromInputs();
     const maxOrder = state.stages.reduce((m, s) => Math.max(m, s.order || 0), 0);
@@ -741,6 +882,8 @@ function wire() {
 
   $('save-calling').addEventListener('click', saveCalling);
   $('save-email').addEventListener('click', saveEmail);
+  $('save-alerts').addEventListener('click', saveAlerts);
+  $('test-alerts').addEventListener('click', testAlerts);
   // The photo signature exactly as a 1-on-1 email ends, redrawn as it is typed.
   const paintSig = () => {
     const sig = $('em-signature').value.trim() || DEFAULT_SIGNATURE;
@@ -877,6 +1020,7 @@ async function main() {
     listVoicemailDrops(companyId),
     getEmailSettings(companyId)
   ]);
+  state.alerts = await getAlertSettings(companyId);
   state.customSources = await listCustomSources(companyId);
   state.email = email;
   state.templates = templates;

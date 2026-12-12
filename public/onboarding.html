@@ -96,6 +96,7 @@
     import { db, functions, firebaseReady, firebaseConfig } from './js/firebase.js';
     import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
     import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+    import { withArrival } from './js/lead-submit.js';
 
     const $ = (id) => document.getElementById(id);
     const msg = $('auth-msg');
@@ -237,7 +238,8 @@
       if (!payload.phone) return showErr('Please enter a phone number.');
       $('btn-submit').disabled = true;
       try {
-        await httpsCallable(functions, 'submitOnboarding')(payload);
+        // How the visit that ended in this account began rides along.
+        await httpsCallable(functions, 'submitOnboarding')(withArrival(payload));
         location.replace(nextUrl());
       } catch (err) {
         showErr(err.message || 'Could not save your details. Please try again.');

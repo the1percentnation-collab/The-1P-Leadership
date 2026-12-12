@@ -39,7 +39,19 @@ const sgMail = require('@sendgrid/mail');
 // The Focus Tax calculator's math, shared with the page (generated from
 // public/js/focus-tax-core.js by scripts/build-focus-tax-server.cjs).
 const { computeFocusTax, WORK_WEEKS: FOCUS_TAX_WEEKS } = require('./focus-tax.js');
-const { careerTags, RECRUITING_TAG, ALIGNED_WEALTH_RECRUIT_TAG, ALIGNED_WEALTH_ROLES, isAlignedWealthRole } = require('./careers.js');
+const {
+  careerTags, RECRUITING_TAG, ALIGNED_WEALTH_RECRUIT_TAG, ALIGNED_WEALTH_ROLES, isAlignedWealthRole,
+  RECRUIT_CLOSED, recruitPlacement, recruitAdvance, recruitStageKey, recruitStageLabel, isRecruitingSequence,
+  RECRUIT_SEQUENCE_TAGS, COACH_BENCH_COURSE
+} = require('./careers.js');
+// Who a "went quiet" sequence may write to, and when (the tick asks it).
+const quietRules = require('./quiet-leads.js');
+// What a test of a sequence contains and how it is labelled, and what the
+// server knows about being ready to go live. Pure; see the file's header.
+const goLive = require('./sequence-golive.js');
+// Where a lead came from: the campaign, referring site and landing page.
+const { cleanAttribution, channelOf, describeAttribution, storedAttribution, campaignTag } = require('./attribution.js');
+const captureRules = require('./capture-core.js');
 const indeedIntake = require('./indeed-intake.js');
 const handSales = require('./hand-sales-core.js');
 const messenger = require('./messenger.js');
@@ -2435,6 +2447,15 @@ async function collectRecipients(db, companyId, filter) {
     return recipients;
   }
 
+  // A narrowing mode with nothing picked means nobody, not everybody. The
+  // branches below fall through to "all contacts" when their list is empty,
+  // so "By tag" with no tag ticked used to mail the whole CRM.
+  const f = filter || {};
+  const nothingPicked = (mode === 'stages' && !(Array.isArray(f.stages) && f.stages.length))
+    || (mode === 'tags' && !(Array.isArray(f.tags) && f.tags.length))
+    || (mode === 'owner' && !f.ownerUid);
+  if (nothingPicked) return recipients;
+
   // Contact-based modes.
   const colRef = db.collection('companies').doc(companyId).collection('contacts');
   let rows = [];
@@ -3049,7 +3070,8 @@ async function upsertEventContact(db, companyId, event, name, email, ownerUid, e
     };
     if (phone) patch.phone = phone;
     if (address) patch.address = address;
-    if (tag) patch.tags = admin.firestore.FieldValue.arrayUnion(tag);
+    const add = [tag, extra && extra.campaignTag].filter(Boolean);
+    if (add.length) patch.tags = admin.firestore.FieldValue.arrayUnion(...add);
     await contactRef.set(patch, { merge: true });
   } else {
     contactRef = await colRef.add({
@@ -3060,7 +3082,7 @@ async function upsertEventContact(db, companyId, event, name, email, ownerUid, e
       companyName: null,
       source: 'Event',
       stage: 'new',
-      tags: tag ? [tag] : [],
+      tags: [tag, extra && extra.campaignTag].filter(Boolean),
       ownerUid: ownerUid || null,
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
       updatedAt: admin.firestore.FieldValue.serverTimestamp(),
@@ -3077,9 +3099,13 @@ async function upsertEventContact(db, companyId, event, name, email, ownerUid, e
       actorUid: 'system',
       actorName: 'Event registration',
       createdAt: admin.firestore.FieldValue.serverTimestamp(),
-      meta: { eventId: event.id || null, eventTitle: event.title || null, phone: phone || null, address: address || null, notes: notes || null }
+      meta: {
+        eventId: event.id || null, eventTitle: event.title || null, phone: phone || null, address: address || null, notes: notes || null,
+        ...((extra && extra.attribution) ? { attribution: storedAttribution(extra.attribution) } : {})
+      }
     });
   } catch (e) {}
+  return contactRef;
 }
 
 exports.registerForEvent = onCall(async (request) => {
@@ -3129,7 +3155,12 @@ exports.registerForEvent = onCall(async (request) => {
   try {
     const companyId = await resolveEventCompanyId(db, event);
     if (companyId) {
-      await upsertEventContact(db, companyId, event, name, email, event.createdByUid || event.hostUid || null, { phone, address, notes });
+      // How they arrived, kept as the first touch on a contact this made.
+      const attribution = cleanAttribution(data.attribution);
+      const contactRef = await upsertEventContact(db, companyId, event, name, email, event.createdByUid || event.hostUid || null, {
+        phone, address, notes, attribution, campaignTag: campaignTag(attribution)
+      });
+      await recordFirstTouch(contactRef, attribution);
     }
   } catch (e) {
     console.warn('[registerForEvent] CRM upsert failed:', e && e.message);
@@ -3624,6 +3655,9 @@ exports.submitOnboarding = onCall({ secrets: [sendgridKey] }, async (request) =>
         memberUid: uid
       });
       crm = { companyId, contactId: ref.id, ref };
+      // A new account is a lead too. Where the visit that ended in a signup
+      // began is kept as the first touch, unless a form already recorded one.
+      await recordFirstTouch(ref, cleanAttribution(data.attribution));
       await userRef.set({
         crmCompanyId: companyId,
         crmContactId: ref.id,
@@ -9401,6 +9435,9 @@ exports.requestArcLink = onCall({ secrets: [sendgridKey] }, async (request) => {
       email, firstName, lastName,
       agreesToReview: true,
       consent: pending ? pending.consent === true : data.consent === true,
+      // How they arrived, held until they open the link. By then they are
+      // coming from their inbox, and the visit that mattered is this one.
+      attribution: pending ? (pending.attribution || null) : cleanAttribution(data.attribution),
       requestedAt: admin.firestore.FieldValue.serverTimestamp()
     });
   }
@@ -9510,11 +9547,28 @@ exports.claimArcCopy = onCall({ secrets: [sendgridKey] }, async (request) => {
   try {
     const companyId = await resolveAcademyCompanyId(db);
     if (companyId) {
+      // A first-time reader's account was made seconds ago and is reaching
+      // the CRM through onUserCreated right now. Wait for that contact, so
+      // the reader is one contact and not two.
+      const member = await memberContact(db, companyId, uid, email, { tries: 5, gapMs: 1000 });
       const ref = await upsertCrmContact(db, companyId, {
-        name, email, source: 'ARC Reader', memberUid: uid,
+        name, email, source: 'ARC Reader', memberUid: uid, contactId: member.contactId,
         tags: ['ARC Reader', 'Book Reader', `ARC: ${String(result.bookTitle).slice(0, 60)}`]
           .concat(consent ? ['Opt-In: Calls/SMS/Email'] : [])
       });
+      // An account made a moment ago for this claim reached the CRM as a
+      // "Member Signup". The advance copy is how this reader really arrived.
+      try {
+        const cur = await ref.get();
+        const have = cur.exists ? cur.data() : {};
+        const made = have.createdAt && typeof have.createdAt.toMillis === 'function' ? have.createdAt.toMillis() : 0;
+        if (have.source === 'Member Signup' && made && Date.now() - made < FIRST_TOUCH_FRESH_MS) {
+          await ref.set({ source: 'ARC Reader' }, { merge: true });
+        }
+      } catch (e) { /* the source label is not worth failing a claim */ }
+      // The visit that filled in the form, not the tap on the emailed link.
+      const attribution = cleanAttribution(pending && pending.attribution) || cleanAttribution(data.attribution);
+      await recordFirstTouch(ref, attribution);
       await recordFormConsent(db, ref, {
         parsed: parseFormConsent({ consent }),
         source: 'ARC Reader', channel: 'arc',
@@ -9525,7 +9579,7 @@ exports.claimArcCopy = onCall({ secrets: [sendgridKey] }, async (request) => {
         description: `ARC Reader: claimed ${result.bookTitle}.`,
         actorUid: 'system', actorName: 'ARC sign-up',
         createdAt: FV.serverTimestamp(),
-        meta: { formType: 'arc', bookId: result.bookId, reviewPlatform: platform }
+        meta: { formType: 'arc', bookId: result.bookId, reviewPlatform: platform, attribution: storedAttribution(attribution) }
       });
       await readerRef.set({ crmContactId: ref.id }, { merge: true });
     }
@@ -9816,6 +9870,10 @@ exports.stripeWebhook = onRequest(
         const productId = session.metadata && session.metadata.productId;
         const couponCode = session.metadata && session.metadata.couponCode;
         const licenseRenewal = session.metadata && session.metadata.licenseRenewal;
+        // What was sold, for the buyer's CRM contact (recordCrmPurchase at
+        // the end of this branch). The membership and the hand-sale invoice
+        // record their own, inside their handlers.
+        let crmSale = null;
 
         // ── Membership ───────────────────────────────────────────────
         if (session.metadata && session.metadata.kind === 'membership') {
@@ -9858,6 +9916,7 @@ exports.stripeWebhook = onRequest(
               status: 'paid',
               createdAt: admin.firestore.FieldValue.serverTimestamp()
             }, { merge: true });
+            crmSale = { kind: 'license-renewal', label: 'Practitioner License renewal' };
           }
         }
 
@@ -9869,6 +9928,7 @@ exports.stripeWebhook = onRequest(
           const prodRef = db.collection('products').doc(productId);
           const prodSnap = await prodRef.get();
           const product = prodSnap.exists ? prodSnap.data() : {};
+          crmSale = { kind: 'product', label: product.name || 'a store product' };
           // Library books (the audiobook) are delivered right here: the ids
           // locked in at checkout go on the buyer's shelf, and the order is
           // born fulfilled so it never sits in the shipping queue.
@@ -9962,6 +10022,7 @@ exports.stripeWebhook = onRequest(
         }
 
         if (uid && courseSlug) {
+          crmSale = { kind: 'course', label: String(courseSlug) };
           // A bundle unlocks the course it wraps (see COURSE_FULFILLMENT).
           const enrollsAlso = String((session.metadata && session.metadata.enrollsAlso) || '')
             .split(',').map((x) => x.trim()).filter(Boolean);
@@ -10124,6 +10185,28 @@ exports.stripeWebhook = onRequest(
           } catch (e) { console.warn('[stripeWebhook] deal tie-in skipped:', e && e.message); }
         } else if (!(session.metadata && ['membership', 'invoice'].includes(session.metadata.kind))) {
           console.warn('[stripeWebhook] session missing uid/courseSlug metadata', session.id);
+        }
+
+        // ── CRM: the buyer is a customer now ──
+        // Their follow-up sequences stop, the contact moves to Customer and
+        // any "after a purchase" sequence starts. A 100% coupon is not a sale.
+        if (crmSale) {
+          if (crmSale.kind === 'course') {
+            try {
+              const cs = await db.collection('courses').doc(String(courseSlug)).get();
+              const title = cs.exists && (cs.data().title || cs.data().short);
+              if (title) crmSale.label = title;
+            } catch (e) { /* the slug reads well enough */ }
+          }
+          await recordCrmPurchase(db, {
+            uid,
+            email: (session.customer_details && session.customer_details.email) || session.customer_email || null,
+            name: session.customer_details && session.customer_details.name,
+            label: crmSale.label, kind: crmSale.kind,
+            courseSlug: crmSale.kind === 'course' ? courseSlug : null,
+            amount: (session.amount_total || 0) / 100,
+            ref: 'stripe_' + session.id, via: 'Stripe'
+          });
         }
       } else if (event.type === 'invoice.paid') {
         // Installment-plan bookkeeping. Each paid invoice counts one payment;
@@ -11736,7 +11819,13 @@ async function gcal(db, companyId, method, path, { query, body } = {}) {
   const token = await googleAccessToken(db, companyId);
   if (!token) throw new Error('Google Calendar is not connected.');
   const qs = query ? '?' + new URLSearchParams(query).toString() : '';
-  const res = await fetch(`https://www.googleapis.com/calendar/v3${path}${qs}`, {
+  // Inside the Functions emulator, and nowhere else, the calendar can be a
+  // local stand-in, so the path a booking takes from Google into the CRM is
+  // tested without a Google account. The emulator check keeps a stray
+  // setting from ever sending a live token anywhere but Google.
+  const testBase = process.env.FUNCTIONS_EMULATOR === 'true' ? (process.env.GOOGLE_CALENDAR_API_BASE || '').trim() : '';
+  const base = testBase ? testBase.replace(/\/+$/, '') : 'https://www.googleapis.com/calendar/v3';
+  const res = await fetch(`${base}${path}${qs}`, {
     method,
     headers: {
       Authorization: `Bearer ${token}`,
@@ -11979,6 +12068,55 @@ exports.ensureGoogleWatch = onCall(async (request) => {
   }
 });
 
+// ── Who a calendar event is with ─────────────────────────────────────────
+// An event that starts in Google is attached to a contact by attendee email.
+// The calendar's own account is always on the attendee list, so it has to be
+// set aside first: otherwise an owner who is also a contact (a test record, a
+// second address) collects every booking and the real guest gets none.
+
+/** The people on an event other than the calendar's own account. Pure. */
+function calendarGuests(ev, ownEmails = []) {
+  const own = new Set((ownEmails || []).map(normalizeEmail).filter(Boolean));
+  const seen = new Set();
+  const out = [];
+  for (const a of ((ev && ev.attendees) || [])) {
+    const email = normalizeEmail(a && a.email);
+    if (!EMAIL_RE.test(email)) continue;
+    if (a.self === true || a.resource === true) continue;
+    if (/@(group|resource)\.calendar\.google\.com$/.test(email)) continue;
+    if (own.has(email) || seen.has(email)) continue;
+    seen.add(email);
+    out.push({ email, name: String(a.displayName || '').trim().slice(0, 120) || null });
+  }
+  return out;
+}
+
+// A booking made on the public booking page carries the scheduler's address
+// somewhere in the event. Ordinary meetings do not, which is the difference
+// between "a stranger booked a call" (a lead, create the contact) and "the
+// owner has lunch with someone" (not one). config/booking.calendarMarkers
+// replaces this list without a deploy.
+const BOOKING_PAGE_MARKERS_DEFAULT = ['scheduler.zoom.us'];
+
+/** true when the event text carries one of the booking page's markers. Pure. */
+function isBookingPageEvent(ev, markers) {
+  const list = (Array.isArray(markers) && markers.length ? markers : BOOKING_PAGE_MARKERS_DEFAULT)
+    .map((m) => String(m || '').trim().toLowerCase()).filter(Boolean);
+  if (!ev || !list.length) return false;
+  const hay = [ev.description, ev.location, ev.summary, ev.source && ev.source.url, ev.source && ev.source.title]
+    .map((x) => String(x || '')).join('\n').toLowerCase();
+  return list.some((m) => hay.includes(m));
+}
+
+async function bookingPageMarkers(db) {
+  try {
+    const snap = await db.collection('config').doc('booking').get();
+    const m = snap.exists ? snap.data().calendarMarkers : null;
+    if (Array.isArray(m) && m.length) return m.slice(0, 10);
+  } catch (e) { /* fall through to the default */ }
+  return BOOKING_PAGE_MARKERS_DEFAULT;
+}
+
 /**
  * Pull changes from Google into Firestore. Incremental via syncToken; a 410
  * from Google means the token is stale and a bounded full resync is done.
@@ -11991,6 +12129,51 @@ async function syncFromGoogle(db, companyId) {
   const calendarId = d.calendarId || 'primary';
   const FV = admin.firestore.FieldValue;
   const apptsCol = db.collection('companies').doc(companyId).collection('appointments');
+  const contactsCol = db.collection('companies').doc(companyId).collection('contacts');
+
+  // The calendar's own addresses, looked up once and only if an event needs
+  // them: the owner, whoever connected the calendar, and the calendar id
+  // when it is an address.
+  let ownEmails = null;
+  const ownAddresses = async () => {
+    if (ownEmails) return ownEmails;
+    ownEmails = [OWNER_EMAIL, calendarId];
+    if (d.connectedBy) {
+      try {
+        const u = await db.collection('users').doc(String(d.connectedBy)).get();
+        if (u.exists && u.data().email) ownEmails.push(u.data().email);
+      } catch (e) { /* the self flag on the attendee still covers this */ }
+    }
+    return ownEmails;
+  };
+  let markers = null;
+
+  /**
+   * The contact an event belongs to: an existing one by guest email, or, for
+   * a booking-page booking by someone the CRM has never seen, a new one.
+   */
+  const contactForEvent = async (ev) => {
+    const guests = calendarGuests(ev, await ownAddresses());
+    for (const g of guests) {
+      const c = await contactsCol.where('email', '==', g.email).limit(1).get();
+      if (!c.empty) return { contactId: c.docs[0].id, contactName: c.docs[0].data().name || null };
+    }
+    if (!guests.length) return null;
+    if (!markers) markers = await bookingPageMarkers(db);
+    if (!isBookingPageEvent(ev, markers)) return null;
+    const g = guests[0];
+    const made = await upsertCrmContact(db, companyId, {
+      name: g.name || g.email.split('@')[0], email: g.email, source: 'Booking Page', publicForm: true
+    });
+    await made.collection('activities').add({
+      type: 'contact_created',
+      description: 'Booked a call on the booking page before any form. Created from the calendar.',
+      actorUid: 'google', actorName: 'Google Calendar',
+      createdAt: FV.serverTimestamp(),
+      meta: { googleEventId: ev.id }
+    }).catch(() => {});
+    return { contactId: made.id, contactName: g.name || null };
+  };
 
   let pageToken = null;
   let syncToken = d.syncToken || null;
@@ -12071,17 +12254,23 @@ async function syncFromGoogle(db, companyId) {
       if (existing) {
         // Skip a no-op to keep the trigger quiet.
         if (existing.data().googleSyncHash === fields.googleSyncHash && existing.data().googleEtag === fields.googleEtag) continue;
-        await existing.ref.set(fields, { merge: true });
-      } else {
-        // A booking that originated in Google. Try to attach it to a contact
-        // by attendee email, so it shows on their timeline.
-        let contactId = null, contactName = null;
-        const attendees = (ev.attendees || []).map((a) => (a.email || '').toLowerCase()).filter(Boolean);
-        for (const em of attendees) {
-          const c = await db.collection('companies').doc(companyId).collection('contacts')
-            .where('email', '==', em).limit(1).get();
-          if (!c.empty) { contactId = c.docs[0].id; contactName = c.docs[0].data().name || null; break; }
+        // A guest added after the event was made: attach it now. An
+        // appointment that already has a contact keeps it.
+        let late = null;
+        if (!existing.data().contactId) {
+          try { late = await contactForEvent(ev); }
+          catch (e) { console.warn('[syncFromGoogle] contact match failed:', e && e.message); }
         }
+        await existing.ref.set({ ...fields, ...(late || {}) }, { merge: true });
+      } else {
+        // A booking that originated in Google. Attach it to the guest's
+        // contact so it shows on their timeline and ends their follow-ups
+        // (onAppointmentBooked).
+        let contactId = null, contactName = null;
+        try {
+          const hit = await contactForEvent(ev);
+          if (hit) { contactId = hit.contactId; contactName = hit.contactName; }
+        } catch (e) { console.warn('[syncFromGoogle] contact match failed:', e && e.message); }
         await apptsCol.add({
           ...fields,
           contactId, contactName,
@@ -12350,8 +12539,19 @@ function renderMergeServer(text, ctx) {
     (fields[token] ? String(fields[token]) : whole));
 }
 
-/** Stop every active enrollment for a contact. Called on inbound SMS/call. */
-async function stopEnrollmentsForContact(db, companyId, contactId, reason) {
+/**
+ * Stop every active enrollment for a contact. Called on inbound SMS/call.
+ *
+ * `unlessFlag` names a per-sequence switch (stopOnBooking, stopOnPurchase).
+ * A sequence that has it set to false keeps running: an onboarding series
+ * for a course should not end because the student booked a session. Any
+ * sequence saved before the switch existed has no value and stops.
+ *
+ * `onlyIf` narrows it the other way: only enrollments whose sequence passes
+ * the test are stopped (a recruiting stage move ends the recruiting
+ * follow-up and nothing else). A sequence that cannot be read is left alone.
+ */
+async function stopEnrollmentsForContact(db, companyId, contactId, reason, { unlessFlag, onlyIf } = {}) {
   if (!companyId || !contactId) return 0;
   const FV = admin.firestore.FieldValue;
   let snap;
@@ -12364,8 +12564,25 @@ async function stopEnrollmentsForContact(db, companyId, contactId, reason) {
       .where('contactId', '==', contactId).get();
     snap = { docs: all.docs.filter((d) => d.data().status === 'active') };
   }
+  const keep = new Set();
+  if (unlessFlag || onlyIf) {
+    const ids = [...new Set(snap.docs.map((d) => d.data().sequenceId).filter(Boolean))];
+    for (const id of ids) {
+      try {
+        const s = await db.collection('companies').doc(companyId).collection('sequences').doc(String(id)).get();
+        if (unlessFlag && s.exists && s.data()[unlessFlag] === false) keep.add(id);
+        if (onlyIf && !(s.exists && onlyIf(s.data()))) keep.add(id);
+      } catch (e) {
+        // Unreadable. With unlessFlag alone: stop it, the safe side. With
+        // onlyIf: nothing says it is ours to stop.
+        if (onlyIf) keep.add(id);
+      }
+    }
+  }
   let n = 0;
   for (const d of snap.docs) {
+    const sid = d.data().sequenceId;
+    if (keep.has(sid) || (onlyIf && !sid)) continue;
     await d.ref.set({ status: 'stopped', stoppedAt: FV.serverTimestamp(), stoppedReason: reason, updatedAt: FV.serverTimestamp() }, { merge: true });
     n++;
   }
@@ -12381,7 +12598,56 @@ async function stopEnrollmentsForContact(db, companyId, contactId, reason) {
   return n;
 }
 
-/** Send one sequence step. Returns a short outcome string for the log. */
+// ── When an automated text may go out ────────────────────────────────────
+// A sequence used to text whenever the clock happened to reach it, and a
+// third of the clock's runs land between 9pm and 8am Central. The window is
+// the company's quiet hours (CRM > Settings > Dialer, 9pm to 8am unless
+// changed), read on the company's clock. Contacts carry no timezone, so a
+// lead two zones away is judged by the company's time, not their own.
+const SEQUENCE_TIME_ZONE_DEFAULT = 'America/Chicago';
+
+/** Quiet hours for automated texts, from the company doc. */
+function sequenceQuietHours(company) {
+  const c = company || {};
+  const d = c.dialer || {};
+  const hour = (v, fallback) => {
+    const n = Number(v);
+    return v !== null && v !== undefined && v !== '' && Number.isInteger(n) && n >= 0 && n <= 23 ? n : fallback;
+  };
+  let start = hour(d.quietHoursStart, 21);
+  let end = hour(d.quietHoursEnd, 8);
+  // "From 8 until 8" is no window at all. Treat it as unset, not as "never quiet".
+  if (start === end) { start = 21; end = 8; }
+  return { start, end, timeZone: String(c.timeZone || d.timeZone || SEQUENCE_TIME_ZONE_DEFAULT) };
+}
+
+/**
+ * null when a text may go out at `nowMs`, otherwise the time (epoch ms) the
+ * quiet hours end. `start` and `end` are whole hours on the wall clock of
+ * `timeZone`; a window that crosses midnight (21 to 8) is the usual case.
+ */
+function smsQuietUntil(nowMs, { start = 21, end = 8, timeZone = 'America/Chicago' } = {}) {
+  const clock = (tz) => {
+    const parts = new Intl.DateTimeFormat('en-US', { timeZone: tz, hour: 'numeric', minute: 'numeric', hourCycle: 'h23' })
+      .formatToParts(new Date(nowMs));
+    const get = (type) => Number((parts.find((p) => p.type === type) || {}).value);
+    return (get('hour') % 24) * 60 + get('minute');
+  };
+  let mins;
+  try { mins = clock(timeZone); } catch (e) { mins = clock('America/Chicago'); }
+  const s = start * 60;
+  const e = end * 60;
+  const quiet = s > e ? (mins >= s || mins < e) : (mins >= s && mins < e);
+  if (!quiet) return null;
+  const wait = ((e - mins) + 1440) % 1440;
+  return Math.floor(nowMs / 60000) * 60000 + wait * 60000;
+}
+
+/**
+ * Send one sequence step. Returns a short outcome string for the log, or
+ * { deferUntil, outcome } when the step should be tried again later without
+ * moving on (a text held for quiet hours).
+ */
 async function executeSequenceStep(db, companyId, enrollment, step, seq) {
   const FV = admin.firestore.FieldValue;
   const cRef = db.collection('companies').doc(companyId).collection('contacts').doc(enrollment.contactId);
@@ -12417,6 +12683,10 @@ async function executeSequenceStep(db, companyId, enrollment, step, seq) {
     if (!cfg.ok) return 'skipped: SMS not configured';
     const from = cfg.from;
     if (!body) return 'skipped: empty body';
+    // Checked after the skips above, so a text that could never send is
+    // reported now instead of being parked until morning first.
+    const holdUntil = smsQuietUntil(Date.now(), sequenceQuietHours(coSnap.exists ? coSnap.data() : null));
+    if (holdUntil) return { deferUntil: holdUntil, outcome: 'waiting: quiet hours' };
     const msg = await sendTelnyxSms({ to, body });
     const convRef = db.collection('companies').doc(companyId).collection('conversations').doc(contact.id);
     await convRef.set({
@@ -12460,10 +12730,20 @@ async function executeSequenceStep(db, companyId, enrollment, step, seq) {
       : '';
     const footerText = unsubLink ? `\n\n--\nUnsubscribe: ${unsubLink}` : '';
 
+    // Replies take the same route as a reply to an email sent from the
+    // contact card: the per-contact address where the provider supports one,
+    // otherwise the Reply-to saved in CRM > Settings > Email. This used to
+    // ignore both and go to the sender's own login address, an inbox the CRM
+    // never sees, so a lead's answer was not on the card and did not stop the
+    // sequence. A company that has saved no Reply-to keeps that old address,
+    // so nobody's replies move until they choose where they go.
+    const emailCfg = (coSnap.exists && coSnap.data().email) || {};
+    const savedReplyTo = String(emailCfg.replyTo || emailCfg.fromEmail || '').trim();
+
     await sendEmail({
       to: contact.email,
       from: { email: FROM_EMAIL, name: fromName },
-      replyTo: (ownerDoc && ownerDoc.email) || REPLY_TO,
+      replyTo: replyAddressFor(companyId, contact.id) || savedReplyTo || (ownerDoc && ownerDoc.email) || REPLY_TO,
       subject: subject || `A note from ${fromName}`,
       text: body + footerText,
       html: textToHtml(body) + footerHtml,
@@ -12513,7 +12793,6 @@ async function executeSequenceStep(db, companyId, enrollment, step, seq) {
 }
 
 async function processDueEnrollments(db, { companyId = null, limitN = 200, dryRun = false } = {}) {
-  const FV = admin.firestore.FieldValue;
   const now = admin.firestore.Timestamp.now();
   let docs = [];
   try {
@@ -12535,67 +12814,137 @@ async function processDueEnrollments(db, { companyId = null, limitN = 200, dryRu
     return {
       dryRun: true,
       wouldProcess: docs.length,
+      // Texts among these are still subject to quiet hours when they run.
       considered: docs.length,
       sample: docs.slice(0, 10).map((d) => `${d.ref.parent.parent.id}/${d.id} step ${Number(d.data().currentStep) || 0}`)
     };
   }
 
-  let processed = 0;
+  let processed = 0, deferred = 0, skipped = 0;
   const log = [];
   for (const d of docs) {
-    const en = d.data();
-    const cid = d.ref.parent.parent.id;
-    // Claim it first so two overlapping ticks cannot both send the step.
-    const claimed = await db.runTransaction(async (tx) => {
-      const fresh = await tx.get(d.ref);
-      if (!fresh.exists || fresh.data().status !== 'active') return false;
-      const nra = fresh.data().nextRunAt;
-      if (!nra || nra.toMillis() > now.toMillis()) return false;
-      tx.set(d.ref, { nextRunAt: admin.firestore.Timestamp.fromMillis(now.toMillis() + 10 * 60 * 1000), lockedAt: FV.serverTimestamp() }, { merge: true });
-      return true;
-    });
-    if (!claimed) continue;
+    const r = await runEnrollmentStep(db, d.ref);
+    if (!r) continue;
+    log.push(`${d.ref.parent.parent.id}/${d.id} step ${r.step}: ${r.outcome}`);
+    if (r.deferred) deferred++;
+    if (r.skipped) skipped++;
+    if (r.ran) processed++;
+  }
+  return { processed, deferred, skipped, considered: docs.length, log };
+}
 
-    try {
-      const seqSnap = await db.collection('companies').doc(cid).collection('sequences').doc(en.sequenceId).get();
-      if (!seqSnap.exists || seqSnap.data().active === false) {
-        await d.ref.set({ status: 'stopped', stoppedReason: 'sequence inactive', stoppedAt: FV.serverTimestamp() }, { merge: true });
-        continue;
-      }
-      const seq = { id: seqSnap.id, ...seqSnap.data() };
-      const steps = seq.steps || [];
-      const idx = Number(en.currentStep) || 0;
-      const step = steps[idx];
-      if (!step) {
-        await d.ref.set({ status: 'completed', completedAt: FV.serverTimestamp() }, { merge: true });
-        continue;
-      }
-      const outcome = await executeSequenceStep(db, cid, { id: d.id, ...en }, step, seq);
-      log.push(`${cid}/${d.id} step ${idx}: ${outcome}`);
-      const next = steps[idx + 1];
-      if (next) {
-        await d.ref.set({
-          currentStep: idx + 1,
-          nextRunAt: admin.firestore.Timestamp.fromMillis(now.toMillis() + (Number(next.delayHours) || 0) * 3600 * 1000),
-          lastOutcome: outcome, lastStepAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
-        }, { merge: true });
-      } else {
-        await d.ref.set({
-          currentStep: idx + 1, status: 'completed', lastOutcome: outcome,
-          completedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
-        }, { merge: true });
-      }
-      processed++;
-    } catch (e) {
-      console.warn('[tick] step failed', d.id, e && e.message);
-      // Retry in an hour rather than hammering a broken step every tick.
-      await d.ref.set({
-        nextRunAt: admin.firestore.Timestamp.fromMillis(now.toMillis() + 3600 * 1000),
-        lastOutcome: 'error: ' + (e && e.message), updatedAt: FV.serverTimestamp()
+/**
+ * Claim one enrollment, run the step it is on, and move it along. The clock
+ * (processDueEnrollments) and onEnrollmentCreated both come through here, and
+ * the claim is a transaction, so the two can reach the same enrollment at the
+ * same moment and only one of them sends.
+ *
+ * `slackMs` lets the caller treat a step due within that long as due now.
+ * Only onEnrollmentCreated uses it: an enrollment made in the browser carries
+ * the browser's clock, and a laptop running a minute fast would otherwise
+ * push an immediate step to the next clock run.
+ *
+ * Returns null when there was nothing to claim, otherwise
+ * { step, outcome, ran, skipped, deferred, dueAgainNow }.
+ */
+async function runEnrollmentStep(db, ref, { slackMs = 0 } = {}) {
+  const FV = admin.firestore.FieldValue;
+  const TS = admin.firestore.Timestamp;
+  const nowMs = Date.now();
+  const cid = ref.parent.parent.id;
+
+  const en = await db.runTransaction(async (tx) => {
+    const fresh = await tx.get(ref);
+    if (!fresh.exists || fresh.data().status !== 'active') return null;
+    const nra = fresh.data().nextRunAt;
+    if (!nra || typeof nra.toMillis !== 'function' || nra.toMillis() > nowMs + slackMs) return null;
+    // Ten minutes is the lock: long enough for a step to finish, short enough
+    // that a crashed run is picked up again by the clock.
+    tx.set(ref, { nextRunAt: TS.fromMillis(nowMs + 10 * 60 * 1000), lockedAt: FV.serverTimestamp() }, { merge: true });
+    return fresh.data();
+  });
+  if (!en) return null;
+
+  const idx = Number(en.currentStep) || 0;
+  const stop = async (reason) => {
+    await ref.set({ status: 'stopped', stoppedReason: reason, stoppedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() }, { merge: true });
+    return { step: idx, outcome: 'stopped: ' + reason, ran: false, skipped: false, deferred: false, dueAgainNow: false };
+  };
+
+  try {
+    const seqSnap = en.sequenceId
+      ? await db.collection('companies').doc(cid).collection('sequences').doc(String(en.sequenceId)).get()
+      : null;
+    if (!seqSnap || !seqSnap.exists || seqSnap.data().active === false) return await stop('sequence inactive');
+    const seq = { id: seqSnap.id, ...seqSnap.data() };
+    const steps = seq.steps || [];
+    const step = steps[idx];
+    if (!step) {
+      await ref.set({ status: 'completed', completedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp() }, { merge: true });
+      return { step: idx, outcome: 'completed', ran: false, skipped: false, deferred: false, dueAgainNow: false };
+    }
+
+    const result = await executeSequenceStep(db, cid, { id: ref.id, ...en }, step, seq);
+
+    // Held, not sent: same step, later. Nothing is counted or advanced.
+    if (result && typeof result === 'object' && result.deferUntil) {
+      await ref.set({
+        nextRunAt: TS.fromMillis(result.deferUntil),
+        lastOutcome: result.outcome, updatedAt: FV.serverTimestamp()
+      }, { merge: true });
+      return { step: idx, outcome: result.outcome, ran: false, skipped: false, deferred: true, dueAgainNow: false };
+    }
+
+    const outcome = String(result);
+    // The contact was deleted. Walking the rest of the steps would only log
+    // "contact missing" once per step and then call the sequence completed.
+    if (outcome === 'contact missing') return await stop('contact deleted');
+
+    // A step that did not go out used to leave no trace: the enrollment moved
+    // on, finished as "completed", and a lead with no text consent on record
+    // looked exactly like one who had been texted. Say so on the contact.
+    const skipped = outcome.indexOf('skipped: ') === 0;
+    const skipReason = skipped ? outcome.slice('skipped: '.length) : null;
+    if (skipped && en.contactId) {
+      const what = step.channel === 'sms' ? 'text' : step.channel === 'email' ? 'email' : 'step';
+      await db.collection('companies').doc(cid).collection('contacts').doc(String(en.contactId))
+        .collection('activities').add({
+          type: 'sequence_skipped',
+          description: `Sequence ${what} not sent (${seq.name || 'sequence'}, step ${idx + 1}): ${skipReason}`,
+          actorUid: 'system', actorName: 'Automation', createdAt: FV.serverTimestamp(),
+          meta: { sequenceId: en.sequenceId, step: idx, channel: step.channel || null, reason: skipReason }
+        }).catch(() => {});
+    }
+    const tally = skipped
+      ? { skippedCount: FV.increment(1), lastSkipReason: skipReason }
+      : { sentCount: FV.increment(1) };
+
+    const next = steps[idx + 1];
+    const nextDelayMs = next ? (Number(next.delayHours) || 0) * 3600 * 1000 : 0;
+    if (next) {
+      await ref.set({
+        currentStep: idx + 1,
+        nextRunAt: TS.fromMillis(nowMs + nextDelayMs),
+        lastOutcome: outcome, lastStepAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(),
+        ...tally
+      }, { merge: true });
+    } else {
+      await ref.set({
+        currentStep: idx + 1, status: 'completed', lastOutcome: outcome,
+        completedAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(),
+        ...tally
       }, { merge: true });
     }
+    return { step: idx, outcome, ran: true, skipped, deferred: false, dueAgainNow: !!next && nextDelayMs === 0 };
+  } catch (e) {
+    console.warn('[sequence] step failed', ref.id, e && e.message);
+    // Retry in an hour rather than hammering a broken step every tick.
+    await ref.set({
+      nextRunAt: TS.fromMillis(nowMs + 3600 * 1000),
+      lastOutcome: 'error: ' + (e && e.message), updatedAt: FV.serverTimestamp()
+    }, { merge: true });
+    return { step: idx, outcome: 'error: ' + (e && e.message), ran: false, skipped: false, deferred: false, dueAgainNow: false };
   }
-  return { processed, considered: docs.length, log };
 }
 
 async function renewAllGoogleWatches(db) {
@@ -13210,15 +13559,22 @@ function timingSafeEqualStr(a, b) {
  * `ok` is false when any step recorded an error, so a partial failure is
  * visible to the caller instead of hiding inside a 200.
  */
-async function runTick(db, { dryRun = false } = {}) {
+async function runTick(db, { dryRun = false, now = new Date() } = {}) {
   const startedAt = Date.now();
   const step = (name, p) => Promise.resolve(p).catch((e) => {
     console.warn(`[tick] ${name} failed:`, e && e.message);
     return { error: (e && e.message) || String(e) };
   });
 
-  const [sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, lessonCounts, campaigns] = await Promise.all([
+  // The names here, the step() calls below and the `steps` object after them
+  // are one list written three times. They are matched by position, so a step
+  // added to the calls alone shifts every later result onto the wrong name
+  // and drops the last one. tests/tick-steps.test.cjs fails when they differ.
+  const [sequences, quietLeads, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns] = await Promise.all([
     step('sequences', processDueEnrollments(db, { dryRun })),
+    // Leads nobody has reached, and who have not reached us, for a sequence's
+    // number of days. Once a day per sequence; a dry run counts them.
+    step('quietLeads', enrollQuietLeads(db, { dryRun, now })),
     // These only ever renew or send; there is nothing to preview, so a dry
     // run skips them rather than pretending to measure something.
     step('watches', dryRun ? { skipped: 'dryRun' } : renewAllGoogleWatches(db)),
@@ -13232,13 +13588,15 @@ async function runTick(db, { dryRun = false } = {}) {
     step('storeDigest', sendStoreDigest(db, { dryRun })),
     step('planReminders', dryRun ? { skipped: 'dryRun' } : sendPlanReminders(db)),
     step('licenses', lapseExpiredLicenses(db, { dryRun })),
+    // Renewal reminders. Off until switched on; a dry run lists who is due.
+    step('licenseReminders', sendLicenseReminders(db, { dryRun })),
     // Keeps each course's published-lesson count honest, whoever edited it.
     step('lessonCounts', syncLessonCounts(db, { dryRun })),
     // Approved campaigns whose send time has arrived.
     step('campaigns', sendDueCampaigns(db, { dryRun }))
   ]);
 
-  const steps = { sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, lessonCounts, campaigns };
+  const steps = { sequences, quietLeads, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns };
   const failedSteps = Object.keys(steps).filter((k) => steps[k] && steps[k].error);
   const summary = { ok: failedSteps.length === 0, dryRun, ms: Date.now() - startedAt, ...steps };
   if (failedSteps.length) summary.failedSteps = failedSteps;
@@ -13259,16 +13617,17 @@ async function runTick(db, { dryRun = false } = {}) {
 // Cloud Scheduler API, or a missing App Engine app is still unknown —
 // firebase-tools does not print the underlying HTTP error without --debug.
 //
-// Until that is resolved, .github/workflows/crm-tick.yml is the clock and
-// runAutomationTick below is what it calls. See scripts/deploy-functions.sh
-// for the IAM grant that is the real fix.
+// Until that is resolved, the clock is outside this project: an Apps Script
+// trigger (scripts/apps-script/crm-clock.gs) calls runAutomationTick below
+// every 5 minutes, with .github/workflows/crm-tick.yml as the backup. See
+// scripts/deploy-functions.sh for the IAM grant that is the real fix.
 
 /**
  * runAutomationTick — POST with header `X-Tick-Secret: $CRM_TICK_SECRET`.
  *
- * The manual and fallback path, driven by .github/workflows/crm-tick.yml.
- * Kept alongside the scheduled function above because it is the only way to
- * run a tick on demand, and the only way to run one as a dry run.
+ * The clock. Called every 5 minutes by scripts/apps-script/crm-clock.gs, with
+ * .github/workflows/crm-tick.yml as the backup caller (docs/crm-clock.md).
+ * One tick runs at a time; see claimTickLease below.
  *
  * `?dryRun=1` reports what a tick would do and writes nothing.
  */
@@ -13281,8 +13640,215 @@ exports.runAutomationTick = onRequest({ cors: false, invoker: 'public', secrets:
     return;
   }
   const dryRun = req.query.dryRun === '1' || req.query.dryRun === 'true';
-  const summary = await runTick(admin.firestore(), { dryRun });
+  const db = admin.firestore();
+  // Emulator only: the quiet-lead step runs on weekdays in working hours, and
+  // a test cannot wait for Monday. `?now=` sets the moment that step judges
+  // by. Ignored everywhere else, so production always uses the real clock.
+  const asked = process.env.FUNCTIONS_EMULATOR === 'true' && req.query.now ? new Date(String(req.query.now)) : null;
+  const now = asked && !Number.isNaN(asked.getTime()) ? asked : new Date();
+  // A dry run writes nothing, so it neither takes the lease nor waits on it.
+  if (dryRun) {
+    const preview = await runTick(db, { dryRun, now });
+    res.status(preview.ok ? 200 : 500).json(preview);
+    return;
+  }
+  if (!(await claimTickLease(db))) {
+    // Not a failure: the work is being done, by the other caller.
+    res.status(200).json({ ok: true, skipped: 'another tick is still running' });
+    return;
+  }
+  let summary = null;
+  try {
+    summary = await runTick(db, { dryRun, now });
+  } finally {
+    await releaseTickLease(db, summary);
+  }
   res.status(summary.ok ? 200 : 500).json(summary);
+});
+
+// ── One tick at a time, and a record of the last one ─────────────────────
+// The clock now has two callers (the Apps Script trigger in
+// scripts/apps-script/crm-clock.gs and the GitHub workflow as its backup), so
+// two ticks can arrive together. Sequence steps and campaigns claim their work
+// in transactions; task and appointment reminders stamp `remindedAt` after
+// sending, so two overlapping ticks could send the same reminder twice. The
+// lease makes the second caller stand down.
+//
+// automationState/tick doubles as the heartbeat: when the last tick finished
+// and whether it was clean. No Firestore rule matches automationState, so
+// only the Admin SDK reads or writes it.
+const TICK_LEASE_MS = 320 * 1000; // the function's 300s timeout, plus margin
+
+async function claimTickLease(db) {
+  const ref = db.collection('automationState').doc('tick');
+  const nowMs = Date.now();
+  try {
+    return await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const held = snap.exists ? Number(snap.data().leaseUntilMs) || 0 : 0;
+      if (held > nowMs) return false;
+      tx.set(ref, { leaseUntilMs: nowMs + TICK_LEASE_MS, lastStartedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+      return true;
+    });
+  } catch (e) {
+    // A lock that cannot be taken must not stop the clock. Run unlocked.
+    console.warn('[tick] lease check failed, running without it:', e && e.message);
+    return true;
+  }
+}
+
+async function releaseTickLease(db, summary) {
+  try {
+    await db.collection('automationState').doc('tick').set({
+      leaseUntilMs: 0,
+      lastFinishedAt: admin.firestore.FieldValue.serverTimestamp(),
+      lastOk: !!(summary && summary.ok),
+      lastMs: summary ? summary.ms : null,
+      lastFailedSteps: (summary && summary.failedSteps) || []
+    }, { merge: true });
+  } catch (e) { console.warn('[tick] could not release the lease:', e && e.message); }
+}
+
+/**
+ * getAutomationClock({ companyId }) — when the clock last ran, for the
+ * Sequences page. A clock that has quietly stopped looks exactly like a quiet
+ * day from inside the CRM; this is what tells the two apart.
+ */
+exports.getAutomationClock = onCall(async (request) => {
+  const db = admin.firestore();
+  const { companyId } = request.data || {};
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  await assertCompanyAdmin(db, companyId, request);
+  const snap = await db.collection('automationState').doc('tick').get();
+  const d = snap.exists ? snap.data() : {};
+  const at = d.lastFinishedAt && typeof d.lastFinishedAt.toMillis === 'function' ? d.lastFinishedAt.toMillis() : null;
+  return {
+    lastFinishedAt: at,
+    minutesAgo: at ? Math.max(0, Math.round((Date.now() - at) / 60000)) : null,
+    lastOk: at ? d.lastOk !== false : null
+  };
+});
+
+/**
+ * getSequenceReadiness({ companyId }) — what has to be in place before a
+ * sequence is switched on, as facts only the server can see: the clock, email
+ * sending, where replies go, the calendar a booking is read from, and texts.
+ * Admin only, reads only. A key or a token is reported as present or absent
+ * and never returned.
+ */
+exports.getSequenceReadiness = onCall({ secrets: [sendgridKey] }, async (request) => {
+  const db = admin.firestore();
+  const { companyId } = request.data || {};
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  await assertCompanyAdmin(db, companyId, request);
+  const [tickSnap, coSnap, gSnap] = await Promise.all([
+    db.collection('automationState').doc('tick').get(),
+    db.collection('companies').doc(companyId).get(),
+    privateGoogleRef(db, companyId).get().catch(() => null)
+  ]);
+  return goLive.readinessFacts({
+    nowMs: Date.now(),
+    tick: tickSnap.exists ? tickSnap.data() : {},
+    company: coSnap.exists ? coSnap.data() : {},
+    emailReady: emailConfigured(),
+    smsReady: telnyxSmsConfig().ok,
+    google: gSnap && gSnap.exists ? gSnap.data() : {}
+  });
+});
+
+/**
+ * sendSequenceTest({ companyId, sequenceId }) — every message of a saved
+ * sequence, sent to the admin who asks and to nobody else, so the copy can be
+ * read in a real inbox before the sequence is switched on.
+ *
+ * Each email and each text step arrives as its own email, in order, rendered
+ * by the same merge the real send uses, with the caller standing in for the
+ * lead. The subject starts with [TEST n of N · when] and a line above the
+ * copy says what a real recipient gets. Task steps are returned, not created.
+ *
+ * It works on a paused sequence, which is the point. It enrolls nobody, writes
+ * no activity, creates no task, sends no text, and never touches the
+ * sequence, its enrollments or any contact.
+ */
+exports.sendSequenceTest = onCall({ secrets: [sendgridKey], timeoutSeconds: 120 }, async (request) => {
+  const db = admin.firestore();
+  const data = request.data || {};
+  const companyId = (data.companyId || '').toString().trim();
+  const sequenceId = (data.sequenceId || '').toString().trim();
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  if (!sequenceId) throw new HttpsError('invalid-argument', 'Save the sequence first, then send a test.');
+  await assertCompanyAdmin(db, companyId, request);
+  await rateLimitCaller(db, request, { action: 'sendSequenceTest', max: 10, windowSec: 3600 });
+
+  const to = normalizeEmail(request.auth.token && request.auth.token.email);
+  if (!to) throw new HttpsError('failed-precondition', 'Your account has no email address to send a test to.');
+  if (!emailConfigured()) throw new HttpsError('failed-precondition', 'Email sending is not set up yet, so a test cannot be sent.');
+
+  const companyRef = db.collection('companies').doc(companyId);
+  const [seqSnap, coSnap, meSnap] = await Promise.all([
+    companyRef.collection('sequences').doc(sequenceId).get(),
+    companyRef.get(),
+    db.collection('users').doc(request.auth.uid).get()
+  ]);
+  if (!seqSnap.exists) throw new HttpsError('not-found', 'Sequence not found.');
+  const seq = seqSnap.data() || {};
+  const me = meSnap.exists ? meSnap.data() : {};
+
+  // The caller stands in for the lead, so {{firstName}} reads as their own.
+  const myName = String((request.auth.token && request.auth.token.name) || me.displayName || me.name || '').trim() || 'Sample Lead';
+  const ctx = {
+    contact: { name: myName, email: to, phone: me.phone || '', companyName: 'Sample Company' },
+    owner: me,
+    companyName: coSnap.exists ? coSnap.data().name : ''
+  };
+
+  // Resolve the copy the way a real step does: a template wins over inline.
+  const resolved = [];
+  for (const step of (Array.isArray(seq.steps) ? seq.steps : []).slice(0, 60)) {
+    let body = (step && step.body) || '';
+    let subject = (step && step.subject) || '';
+    if (step && step.templateId) {
+      const t = await companyRef.collection('messageTemplates').doc(String(step.templateId)).get();
+      if (t.exists) { body = t.data().body || body; subject = t.data().subject || subject; }
+    }
+    resolved.push({
+      channel: step && step.channel, delayHours: step && step.delayHours,
+      subject: renderMergeServer(subject, ctx), body: renderMergeServer(body, ctx)
+    });
+  }
+
+  const plan = goLive.testPlan(resolved);
+  if (!plan.messages.length) {
+    throw new HttpsError('failed-precondition', plan.tasks.length
+      ? 'This sequence has only task steps, so there is no message to test.'
+      : 'This sequence has no message to test yet.');
+  }
+
+  const fromName = me.displayName || me.name || FROM_NAME_DEFAULT;
+  let sent = 0;
+  for (const m of plan.messages) {
+    const note = goLive.testNote(m, seq.name);
+    try {
+      await sendEmail({
+        to,
+        from: { email: FROM_EMAIL, name: fromName },
+        replyTo: REPLY_TO,
+        subject: goLive.testSubject(m, fromName),
+        text: `${note}\n\n--\n\n${m.body}`,
+        html: `<p style="font-size:12px;color:#777;line-height:1.6;border:1px solid #ddd;border-radius:6px;padding:8px 12px;margin:0 0 22px;">${textToHtml(note)}</p>${textToHtml(m.body)}`,
+        // Not 'sequence': the email event webhook must not count a test's
+        // opens and clicks against the sequence or any contact.
+        customArgs: { type: 'sequence-test', companyId }
+      });
+      sent += 1;
+    } catch (err) {
+      console.error('[sendSequenceTest] send failed:', err && err.message);
+      throw new HttpsError('internal', sent
+        ? `${sent} of ${plan.messages.length} test emails went out, then one failed: ${(err && err.message) || 'unknown error'}`
+        : 'The test could not be sent: ' + ((err && err.message) || 'unknown error'));
+    }
+  }
+  return { ok: true, to, sent, of: plan.of, tasks: plan.tasks, skipped: plan.skipped };
 });
 
 /** The same sequence work for one company, from the CRM UI. */
@@ -13304,7 +13870,33 @@ exports.runAutomationNowForCompany = onCall({ secrets: [sendgridKey] }, async (r
 // whose trigger matches. Inbound SMS/calls stop sequences (wired into the
 // Twilio webhooks via stopEnrollmentsForContact).
 
-async function autoEnroll(db, companyId, contact, triggerType, value, source) {
+/**
+ * Does what happened match what the sequence waits for?
+ *
+ * A sequence with no value takes every event of its type. Most events carry
+ * one value (the new stage, the tag added, the kind of purchase), matched
+ * exactly as before. A booking carries no value of its own, so it passes the
+ * contact's tags, and a booking sequence's value is read as "only contacts
+ * with this tag". That is what keeps an Alignment Audit prep email away from
+ * a recruit who booked an intro call on the same calendar.
+ */
+function triggerValueMatches(want, value) {
+  if (!want) return true;
+  if (Array.isArray(value)) {
+    const w = String(want).trim().toLowerCase();
+    return value.some((v) => String(v).trim().toLowerCase() === w);
+  }
+  return String(want) === String(value);
+}
+
+/** true when the contact carries any of the named tags (case ignored). */
+function hasAnyTag(contact, names) {
+  if (!Array.isArray(names) || !names.length) return false;
+  const have = new Set((Array.isArray(contact && contact.tags) ? contact.tags : []).map((t) => String(t).trim().toLowerCase()));
+  return names.some((n) => have.has(String(n).trim().toLowerCase()));
+}
+
+async function autoEnroll(db, companyId, contact, triggerType, value, source, { onlySequenceId = null } = {}) {
   if (!contact || !contact.id) return 0;
   let seqs;
   try {
@@ -13315,12 +13907,26 @@ async function autoEnroll(db, companyId, contact, triggerType, value, source) {
   let n = 0;
   for (const s of seqs.docs) {
     const seq = s.data();
+    // The quiet-lead step has already chosen the sequence: who qualifies
+    // depends on that sequence's own window, so no other may take them.
+    if (onlySequenceId && s.id !== onlySequenceId) continue;
     const want = (seq.trigger && seq.trigger.value) || null;
-    if (want && String(want) !== String(value)) continue;
+    if (!triggerValueMatches(want, value)) continue;
     if (!seq.steps || !seq.steps.length) continue;
+    // skipIfTagged: contacts this sequence has nothing to say to. A leader
+    // who has already asked for an Alignment Audit is not invited to one.
+    if (hasAnyTag(contact, seq.skipIfTagged)) continue;
+    // onlyIfTagged: the reverse. With tags named, a contact carrying none of
+    // them is not this sequence's audience, whatever started it.
+    if (Array.isArray(seq.onlyIfTagged) && seq.onlyIfTagged.length && !hasAnyTag(contact, seq.onlyIfTagged)) continue;
     const dupe = await db.collection('companies').doc(companyId).collection('enrollments')
       .where('contactId', '==', contact.id).where('sequenceId', '==', s.id).get();
     if (dupe.docs.some((d) => d.data().status === 'active')) continue;
+    // A sequence marked oncePerContact never runs twice for the same person,
+    // even after it has finished. The Alignment Audit prep email is the case:
+    // a lead who later books a second meeting must not be told their Audit
+    // is on the calendar again.
+    if (seq.oncePerContact === true && !dupe.empty) continue;
     // A sequence marked stopOthersOnEnroll supersedes whatever the contact is
     // already in. Needed where one tag is a deeper version of another: a book
     // preview tags "Chapter Preview" on open and "Preview Finished" at the
@@ -13345,11 +13951,291 @@ async function autoEnroll(db, companyId, contact, triggerType, value, source) {
       .collection('activities').add({
         type: 'sequence_enrolled', description: `Enrolled in sequence: ${seq.name} (${source})`,
         actorUid: 'system', actorName: 'Automation', createdAt: FV.serverTimestamp(),
-        meta: { sequenceId: s.id, trigger: triggerType, value }
+        meta: { sequenceId: s.id, trigger: triggerType, value: Array.isArray(value) ? want : value }
       }).catch(() => {});
     n++;
   }
   return n;
+}
+
+// ── A lead that went quiet ───────────────────────────────────────────────
+// Every other trigger is something happening. This one is nothing happening:
+// no email, text, call or meeting in either direction for N days. Only the
+// clock can notice that, so this is a tick step.
+//
+// A trigger that reads a date could sweep the whole back book the day it is
+// switched on. The rules that prevent it live in functions/quiet-leads.js: a
+// 14-day window after the mark (older leads are left alone), the sequence's
+// audience tags, never a customer, a closed lead, a recruit, an opt-out or
+// someone already in a sequence, and a daily cap. Each sequence looks once a
+// day, on a weekday, between 9am and 5pm on the company's clock.
+
+/** Who one "went quiet" sequence would enroll right now. Reads only. */
+async function findQuietLeads(db, companyRef, seqId, seq, nowMs) {
+  const w = quietRules.quietWindow(seq.trigger && seq.trigger.value, nowMs);
+  const from = admin.firestore.Timestamp.fromMillis(w.fromMs);
+  const to = admin.firestore.Timestamp.fromMillis(w.toMs);
+  const contactsCol = companyRef.collection('contacts');
+  const [touched, arrived, active, had] = await Promise.all([
+    contactsCol.where('lastContactedAt', '>=', from).where('lastContactedAt', '<=', to).limit(1000).get(),
+    // Never written to at all: quiet since the day they arrived.
+    contactsCol.where('createdAt', '>=', from).where('createdAt', '<=', to).limit(1000).get(),
+    companyRef.collection('enrollments').where('status', '==', 'active').get(),
+    companyRef.collection('enrollments').where('sequenceId', '==', seqId).get()
+  ]);
+  const rows = new Map();
+  touched.docs.forEach((d) => rows.set(d.id, { id: d.id, ...d.data() }));
+  arrived.docs.forEach((d) => {
+    const c = d.data() || {};
+    if (!c.lastContactedAt && !rows.has(d.id)) rows.set(d.id, { id: d.id, ...c });
+  });
+  return quietRules.pickQuietLeads([...rows.values()], seq, {
+    nowMs,
+    inSequence: new Set(active.docs.map((d) => d.data().contactId).filter(Boolean)),
+    alreadyHad: new Set(had.docs.map((d) => d.data().contactId).filter(Boolean)),
+    recruitTags: RECRUIT_SEQUENCE_TAGS
+  });
+}
+
+async function enrollQuietLeads(db, { dryRun = false, now = new Date() } = {}) {
+  const FV = admin.firestore.FieldValue;
+  const out = { sequences: 0, ran: 0, enrolled: 0, waiting: 0 };
+  const nowMs = now.getTime();
+  const would = [];
+  const companies = await db.collection('companies').get();
+
+  for (const co of companies.docs) {
+    let seqs;
+    try {
+      // A dry run also counts for a paused sequence, so the number can be
+      // read before the switch is touched.
+      let q = co.ref.collection('sequences').where('trigger.type', '==', 'went_quiet');
+      if (!dryRun) q = q.where('active', '==', true);
+      seqs = await q.get();
+    } catch (e) {
+      console.warn('[tick] quiet-lead sequences query failed:', e && e.message);
+      continue;
+    }
+    if (seqs.empty) continue;
+    const zone = sequenceQuietHours(co.data() || {}).timeZone;
+    const clock = commitmentLocalClock(now, zone) || commitmentLocalClock(now, SEQUENCE_TIME_ZONE_DEFAULT);
+
+    for (const s of seqs.docs) {
+      const seq = s.data() || {};
+      if (!seq.steps || !seq.steps.length) continue;
+      out.sequences++;
+      if (!dryRun && !quietRules.quietRunDue(seq, clock).due) continue;
+
+      const found = await findQuietLeads(db, co.ref, s.id, seq, nowMs);
+      if (dryRun) {
+        would.push({ companyId: co.id, sequenceId: s.id, active: seq.active === true, today: found.picked.length, waiting: found.waiting });
+        continue;
+      }
+
+      // The day is claimed before anyone is enrolled: two ticks that both
+      // found the same leads must not both write to them.
+      let claimed = false;
+      try {
+        claimed = await db.runTransaction(async (tx) => {
+          const cur = await tx.get(s.ref);
+          const live = cur.exists ? (cur.data() || {}) : null;
+          if (!live || live.active !== true) return false;
+          if (!quietRules.quietRunDue(live, clock).due) return false;
+          tx.set(s.ref, { quietRun: { day: clock.date, at: FV.serverTimestamp(), enrolled: 0, waiting: found.waiting } }, { merge: true });
+          return true;
+        });
+      } catch (e) { claimed = false; }
+      if (!claimed) continue;
+      out.ran++;
+
+      const days = quietRules.quietDays(seq.trigger && seq.trigger.value);
+      let n = 0;
+      for (const c of found.picked) {
+        try {
+          n += await autoEnroll(db, co.id, c, 'went_quiet', (seq.trigger && seq.trigger.value) || null,
+            `quiet for ${days} days`, { onlySequenceId: s.id });
+        } catch (e) {
+          console.warn('[tick] quiet-lead enrollment failed:', e && e.message);
+        }
+      }
+      out.enrolled += n;
+      out.waiting += found.waiting;
+      if (n) await s.ref.set({ quietRun: { enrolled: n } }, { merge: true }).catch(() => {});
+    }
+  }
+  if (dryRun) out.would = would;
+  return out;
+}
+
+/**
+ * "How many leads would this reach?" for the sequence editor, so the number
+ * is known before a time-based sequence is switched on. Reads only.
+ */
+exports.previewQuietLeads = onCall(async (request) => {
+  const db = admin.firestore();
+  const { companyId, sequenceId } = request.data || {};
+  if (!companyId || !sequenceId) throw new HttpsError('invalid-argument', 'companyId and sequenceId are required.');
+  await assertCompanyAdmin(db, companyId, request);
+  await rateLimitCaller(db, request, { action: 'previewQuietLeads', max: 20, windowSec: 600 });
+  const coRef = db.collection('companies').doc(String(companyId));
+  const s = await coRef.collection('sequences').doc(String(sequenceId)).get();
+  if (!s.exists) throw new HttpsError('not-found', 'That sequence no longer exists.');
+  const seq = s.data() || {};
+  if (!seq.trigger || seq.trigger.type !== 'went_quiet') {
+    throw new HttpsError('failed-precondition', 'Save the sequence with the "Lead goes quiet" trigger first.');
+  }
+  const found = await findQuietLeads(db, coRef, s.id, seq, Date.now());
+  return {
+    ok: true,
+    days: quietRules.quietDays(seq.trigger.value),
+    windowDays: quietRules.QUIET_WINDOW_DAYS,
+    dailyCap: quietRules.quietDailyCap(seq),
+    qualify: found.picked.length + found.waiting,
+    today: found.picked.length,
+    names: found.picked.slice(0, 10).map((c) => c.name || c.email || 'Unnamed'),
+    skipped: found.skipped
+  };
+});
+
+// ── A delivered scorecard starts the follow-up ───────────────────────────
+// The Alignment Audit ends with a one-page scorecard, and "Mark delivered"
+// on /scorecards is the moment it has been sent. Until now that moment
+// changed nothing on the contact, so the follow-up to the scorecard lived in
+// the owner's memory. The tag written here is an ordinary tag: a sequence set
+// to start on it begins, and the contact can be filtered by it.
+const SCORECARD_DELIVERED_TAG = 'Scorecard Delivered';
+
+/** true on the write that marks a scorecard delivered, and only that one. */
+function scorecardNewlyDelivered(before, after) {
+  if (!after || after.status !== 'delivered') return false;
+  return !(before && before.status === 'delivered');
+}
+
+exports.onScorecardDelivered = onDocumentWritten('auditScorecards/{scorecardId}', async (event) => {
+  const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  if (!scorecardNewlyDelivered(before, after)) return;
+
+  const db = admin.firestore();
+  const FV = admin.firestore.FieldValue;
+  const companyId = await resolveAcademyCompanyId(db);
+  if (!companyId) return;
+  const col = db.collection('companies').doc(companyId).collection('contacts');
+
+  // The scorecard names its contact when it was started from an Audit
+  // request. One typed in by hand may carry only the address.
+  let ref = null;
+  if (after.contactId) {
+    const s = await col.doc(String(after.contactId)).get();
+    if (s.exists) ref = s.ref;
+  }
+  if (!ref) {
+    const email = String(after.contactEmail || '').trim().toLowerCase();
+    if (EMAIL_RE.test(email)) {
+      const q = await col.where('email', '==', email).limit(1).get();
+      if (!q.empty) ref = q.docs[0].ref;
+    }
+  }
+  if (!ref) {
+    console.log(`[scorecard] ${event.params.scorecardId} delivered, no CRM contact to tag`);
+    return;
+  }
+  // Sending the scorecard is reaching the lead, so the "last contacted" date
+  // moves with it. arrayUnion: a scorecard reopened and delivered again adds
+  // nothing, so the follow-up never starts twice.
+  await ref.set(Object.assign({
+    tags: FV.arrayUnion(SCORECARD_DELIVERED_TAG),
+    lastActivityAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
+  }, lastContactedFields('email', 'out')), { merge: true });
+});
+
+// ── The recruiting pipeline ──────────────────────────────────────────────
+// A recruit moves through their own stages (functions/careers.js), kept on
+// the contact as recruitTrack and recruitStage. Three things write them: a
+// recruiting tag arriving (placed here), the owner moving a card on
+// /recruiting, and an automatic move (advanceRecruit). Whichever it was, the
+// contact trigger lands here and this is the one place a move takes effect:
+// the date is stamped, the timeline says so, the follow-up for the stage they
+// left ends, and a sequence waiting for the new stage starts.
+
+/** true when this write is one that can move a recruit. */
+function recruitWriteMatters(before, after) {
+  if (!before) return true;
+  if (before.recruitTrack !== after.recruitTrack || before.recruitStage !== after.recruitStage) return true;
+  const a = Array.isArray(before.tags) ? before.tags : [];
+  const b = Array.isArray(after.tags) ? after.tags : [];
+  return a.length !== b.length || b.some((t) => !a.includes(t));
+}
+
+async function followRecruitStage(db, companyId, ref, before, after) {
+  // Judged by the write that caused it, so the write that only clears the
+  // bulk-change flag afterwards can never be the one that starts a sequence.
+  if (!recruitWriteMatters(before, after)) return null;
+  const want = recruitPlacement(after);
+  const nowKey = recruitStageKey(want ? want.recruitTrack : after.recruitTrack, want ? want.recruitStage : after.recruitStage);
+  if (!nowKey || (!want && after.recruitStageSeen === nowKey)) return null;
+
+  const FV = admin.firestore.FieldValue;
+  // Claimed in a transaction: a trigger can be delivered twice, and a second
+  // run would end the very sequence the first one started.
+  const move = await db.runTransaction(async (tx) => {
+    const s = await tx.get(ref);
+    if (!s.exists) return null;
+    const cur = s.data() || {};
+    const placed = recruitPlacement(cur);
+    const track = placed ? placed.recruitTrack : cur.recruitTrack;
+    const stage = placed ? placed.recruitStage : cur.recruitStage;
+    const key = recruitStageKey(track, stage);
+    if (!key) return null;
+    if (cur.recruitStageSeen === key) {
+      if (placed) tx.set(ref, placed, { merge: true });
+      return null;
+    }
+    tx.set(ref, { ...(placed || {}), recruitStageSeen: key, recruitStageAt: FV.serverTimestamp() }, { merge: true });
+    return { track, stage, key, entered: !cur.recruitStageSeen, contact: { ...cur, recruitTrack: track, recruitStage: stage } };
+  });
+  if (!move) return null;
+
+  const label = recruitStageLabel(move.track, move.stage);
+  await ref.collection('activities').add({
+    type: 'recruit_stage',
+    description: move.entered ? `Entered recruiting: ${label}` : `Recruiting: moved to ${label}`,
+    actorUid: 'system', actorName: 'Recruiting', createdAt: FV.serverTimestamp(),
+    meta: { track: move.track, stage: move.stage }
+  }).catch(() => {});
+
+  // The follow-up for the stage they left is over. Only recruiting sequences:
+  // a recruit who is also a customer keeps their customer emails. Someone just
+  // entering has nothing to end, and their intake sequence is about to start.
+  if (!move.entered) {
+    await stopEnrollmentsForContact(db, companyId, ref.id, `recruiting: ${label}`, { onlyIf: isRecruitingSequence });
+  }
+  if (move.stage === RECRUIT_CLOSED || after._automationSuppressed === true) return move;
+  await autoEnroll(db, companyId, { id: ref.id, ...move.contact }, 'recruit_stage', move.key, `recruiting: ${label}`);
+  return move;
+}
+
+/**
+ * An automatic move: bought the certification, was certified. Writes only
+ * the two fields; followRecruitStage does the rest when the contact trigger
+ * fires. Never throws: the sale or the credential is already done.
+ */
+async function advanceRecruit(db, companyId, contactId, track, stage) {
+  try {
+    if (!companyId || !contactId) return false;
+    const ref = db.collection('companies').doc(companyId).collection('contacts').doc(String(contactId));
+    return await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      if (!s.exists) return false;
+      const patch = recruitAdvance(s.data(), track, stage);
+      if (!patch) return false;
+      tx.set(ref, { ...patch, updatedAt: admin.firestore.FieldValue.serverTimestamp() }, { merge: true });
+      return true;
+    });
+  } catch (e) {
+    console.warn('[recruiting] automatic move skipped:', e && e.message);
+    return false;
+  }
 }
 
 exports.onContactWrittenForSequences = onDocumentWritten(
@@ -13361,6 +14247,12 @@ exports.onContactWrittenForSequences = onDocumentWritten(
     const db = admin.firestore();
     const { companyId, contactId } = event.params;
     const contact = { id: contactId, ...after };
+
+    // The recruiting pipeline. Before the bulk-change check on purpose: where
+    // a recruit sits is a fact about the contact, and only the sequence start
+    // inside is a message to them.
+    await followRecruitStage(db, companyId, event.data.after.ref, before, after)
+      .catch((e) => console.warn('[recruiting] stage step failed:', e && e.message));
 
     // Bulk-change escape hatch. The CRM assistant's apply path sets this flag
     // in the same write when the admin unticks "also run matching automations"
@@ -13410,6 +14302,295 @@ exports.onCallWrittenForSequences = onDocumentWritten(
   }
 );
 
+// ── A booking closes the loop ────────────────────────────────────────────
+// A lead who books a call has done the thing every follow-up was asking for.
+// Nothing told the sequences, so the "still thinking it over?" email went out
+// the morning of the call. An appointment that newly belongs to a contact,
+// is scheduled and is still ahead of us now stops that contact's sequences
+// and starts any sequence set to begin on a booking. It makes no difference
+// whether the appointment was typed into the CRM or arrived from Google
+// Calendar (which is how a booking-page booking gets here).
+
+/** The contact a scheduled appointment is for, or null. */
+function bookedContactId(appt) {
+  if (!appt || !appt.contactId) return null;
+  if ((appt.status || 'scheduled') !== 'scheduled') return null;
+  return String(appt.contactId);
+}
+
+/**
+ * The contact this appointment write newly books, or null. Moving the time,
+ * editing the notes or the Google sync stamping its ids is not a new booking.
+ * A meeting logged after the fact is not one either: it stops nothing and
+ * must not send "looking forward to it".
+ */
+function newlyBookedContact(before, after, nowMs) {
+  const now = bookedContactId(after);
+  if (!now || now === bookedContactId(before)) return null;
+  const startMs = after.startAt && typeof after.startAt.toMillis === 'function' ? after.startAt.toMillis() : 0;
+  if (!(startMs > nowMs)) return null;
+  return now;
+}
+
+exports.onAppointmentBooked = onDocumentWritten(
+  'companies/{companyId}/appointments/{apptId}',
+  async (event) => {
+    const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+    const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+    const contactId = newlyBookedContact(before, after, Date.now());
+    if (!contactId) return;
+
+    const db = admin.firestore();
+    const FV = admin.firestore.FieldValue;
+    const { companyId, apptId } = event.params;
+    const contactRef = db.collection('companies').doc(companyId).collection('contacts').doc(contactId);
+    const c = await contactRef.get();
+    if (!c.exists) return;
+
+    // Once per appointment and contact. A trigger can be delivered twice, and
+    // a second run would stop the very sequence the first one started. The
+    // marker sits under the appointment, not on it: writing to the
+    // appointment itself would wake the Google push a second time before the
+    // first had stored its event id, and put the meeting on the calendar twice.
+    try {
+      await event.data.after.ref.collection('automation').doc('booked_' + contactId)
+        .create({ contactId, at: FV.serverTimestamp() });
+    } catch (e) {
+      if (e && (e.code === 6 || /already exists/i.test(e.message || ''))) return;
+      throw e;
+    }
+
+    await stopEnrollmentsForContact(db, companyId, contactId, 'booked an appointment', { unlessFlag: 'stopOnBooking' });
+
+    // The CRM's own booking form writes its timeline entry. One that came in
+    // from the calendar has none yet.
+    if (after.createdBy === 'google') {
+      const when = new Date(after.startAt.toMillis()).toLocaleString('en-US', {
+        timeZone: SEQUENCE_TIME_ZONE_DEFAULT, weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'
+      });
+      await contactRef.collection('activities').add({
+        type: 'appointment_created',
+        description: `Booked: ${after.title || 'Appointment'} · ${when} Central`,
+        actorUid: 'google', actorName: 'Google Calendar',
+        createdAt: FV.serverTimestamp(),
+        meta: { appointmentId: apptId, googleEventId: after.googleEventId || null }
+      }).catch(() => {});
+    }
+    await contactRef.set({ lastActivityAt: FV.serverTimestamp() }, { merge: true });
+    // The contact's tags ride along as the value, so a booking sequence can be
+    // limited to one kind of lead (see triggerValueMatches).
+    const booker = { id: c.id, ...c.data() };
+    await autoEnroll(db, companyId, booker, 'appointment_booked',
+      Array.isArray(booker.tags) ? booker.tags : [], 'booked an appointment');
+  }
+);
+
+// ── A purchase closes the loop ───────────────────────────────────────────
+// Money arriving used to change nothing on the contact: the buyer stayed a
+// "new" lead and kept receiving the emails asking them to buy. Every paid
+// order (Stripe checkout for a course, a store product, the membership or a
+// licence renewal, and a book sold by hand once it is paid) now lands here.
+//
+// Order matters. Sequences stop before the contact changes, because the
+// change itself (stage Customer, tag Customer) can start a sequence, and
+// that one must survive.
+const PURCHASE_KINDS = ['course', 'product', 'membership', 'license-renewal', 'hand-sale'];
+// A deal the owner is working by hand is not closed by a $15 book.
+const STAGES_A_PURCHASE_LEAVES_ALONE = ['qualified', 'negotiating', 'customer'];
+
+/** What a purchase changes on a contact. Pure, so the rule can be tested. */
+function purchaseContactPatch(contact, amount) {
+  const have = contact || {};
+  const patch = {
+    tags: ['Customer'],
+    purchaseCountBy: 1,
+    lifetimeValueBy: Math.round((Number(amount) || 0) * 100) / 100,
+    setCustomerSince: !have.customerSince
+  };
+  if (!STAGES_A_PURCHASE_LEAVES_ALONE.includes(have.stage)) patch.stage = 'customer';
+  return patch;
+}
+
+/**
+ * recordCrmPurchase: a paid order goes onto the buyer's CRM contact.
+ *
+ * `ref` identifies the order (a Stripe session, a hand-sale order) and makes
+ * this once-only: Stripe redelivers webhooks, and an invoice can be marked
+ * paid twice. Free and comped orders are not purchases. Returns the contact
+ * id, or null when nothing was recorded. Never throws: the sale is already
+ * fulfilled by the time this runs, and a CRM hiccup must not undo that.
+ */
+async function recordCrmPurchase(db, { companyId, contactId, email, name, uid, label, amount, ref, kind, via, courseSlug, logActivity = true }) {
+  try {
+    const dollars = Math.round((Number(amount) || 0) * 100) / 100;
+    if (!(dollars > 0) || !ref) return null;
+    const cid = companyId || await resolveAcademyCompanyId(db);
+    if (!cid) return null;
+    const FV = admin.firestore.FieldValue;
+    const contacts = db.collection('companies').doc(cid).collection('contacts');
+
+    let contactRef = null;
+    if (contactId) {
+      const hinted = await contacts.doc(String(contactId)).get();
+      if (hinted.exists) contactRef = hinted.ref;
+    }
+    if (!contactRef) {
+      let user = null;
+      if (uid) {
+        const us = await db.collection('users').doc(String(uid)).get();
+        user = us.exists ? us.data() : null;
+      }
+      const addr = normalizeEmail(email || (user && user.email));
+      // The owner testing the checkout is not a customer.
+      if (!EMAIL_RE.test(addr) || addr === OWNER_EMAIL) return null;
+      // publicForm: the name on a card is not always the buyer's, so it may
+      // fill a blank and never replaces the name already on the contact.
+      // The address typed at checkout is not always the account's own. The
+      // contact is linked to the member account only when the two agree, so
+      // paying with someone else's address cannot link their contact to it.
+      const own = !!(user && normalizeEmail(user.email) === addr);
+      contactRef = await upsertCrmContact(db, cid, {
+        name: name || (user && user.displayName) || null,
+        email: addr,
+        source: 'Purchase',
+        contactId: user && user.crmCompanyId === cid ? user.crmContactId : null,
+        memberUid: own ? uid : null,
+        publicForm: true
+      });
+    }
+
+    // Once per order.
+    const key = 'purchase_' + String(ref).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 200);
+    try {
+      await contactRef.collection('automation').doc(key).create({ ref: String(ref), at: FV.serverTimestamp() });
+    } catch (e) {
+      if (e && (e.code === 6 || /already exists/i.test(e.message || ''))) return contactRef.id;
+      throw e;
+    }
+
+    await stopEnrollmentsForContact(db, cid, contactRef.id, 'made a purchase', { unlessFlag: 'stopOnPurchase' });
+
+    const snap = await contactRef.get();
+    const contact = snap.exists ? snap.data() : {};
+    const p = purchaseContactPatch(contact, dollars);
+    const what = String(label || 'an order').slice(0, 160);
+    await contactRef.set({
+      tags: FV.arrayUnion(...p.tags),
+      purchaseCount: FV.increment(p.purchaseCountBy),
+      lifetimeValue: FV.increment(p.lifetimeValueBy),
+      lastPurchaseAt: FV.serverTimestamp(),
+      lastPurchaseLabel: what,
+      ...(p.setCustomerSince ? { customerSince: FV.serverTimestamp() } : {}),
+      ...(p.stage ? { stage: p.stage } : {}),
+      lastActivityAt: FV.serverTimestamp(),
+      updatedAt: FV.serverTimestamp()
+    }, { merge: true });
+
+    if (logActivity) {
+      await contactRef.collection('activities').add({
+        type: 'purchase',
+        description: `Bought ${what} ($${dollars.toFixed(2)})`,
+        actorUid: 'system', actorName: via || 'Store',
+        createdAt: FV.serverTimestamp(),
+        meta: { ref: String(ref), amount: dollars, kind: kind || null }
+      }).catch(() => {});
+    }
+    const value = PURCHASE_KINDS.includes(kind) ? kind : null;
+    await autoEnroll(db, cid, { id: contactRef.id, ...contact }, 'purchase', value, `bought ${what}`);
+    // Paying for the certification is joining the coaching bench: the
+    // recruiting board shows them "In certification" from here.
+    if (courseSlug && String(courseSlug) === COACH_BENCH_COURSE) {
+      await advanceRecruit(db, cid, contactRef.id, 'coach', 'certifying');
+    }
+    return contactRef.id;
+  } catch (e) {
+    console.warn('[recordCrmPurchase] skipped:', e && e.message);
+    return null;
+  }
+}
+
+/** A book sold by hand, once it is paid (cash, Cash App, or the card link). */
+async function recordHandSalePurchase(db, order) {
+  if (!order || !order.companyId || !order.contactId) return null;
+  if (!order.payment || order.payment.status !== 'paid') return null;
+  // The order's own "Paid ..." entry is already on the timeline.
+  return recordCrmPurchase(db, {
+    companyId: order.companyId, contactId: order.contactId,
+    label: handSales.itemSummary(order), amount: order.amountTotal,
+    ref: 'handsale_' + order.id, kind: 'hand-sale', logActivity: false
+  });
+}
+
+// ── The first step goes out when the lead arrives ────────────────────────
+// Enrolling only ever wrote a row for the clock to find, so "0 hours after
+// enrolling" meant "whenever the clock next runs", which has been anywhere
+// from minutes to a day. A lead who fills in a form at 2pm is at their most
+// interested at 2pm. This fires on the enrollment itself and runs the step
+// straight away, then any steps that follow it with no delay.
+//
+// Two limits keep that safe:
+//   - A text still waits for quiet hours to end (executeSequenceStep).
+//   - A company gets INSTANT_STEP_MAX immediate steps per ten minutes. Tagging
+//     or importing five hundred contacts enrolls five hundred people in the
+//     same second; past the cap they are left for the clock, which works
+//     through them in order instead of five hundred functions sending at once.
+const INSTANT_STEP_MAX = 40;
+const INSTANT_STEP_WINDOW_MS = 10 * 60 * 1000;
+const INSTANT_STEP_SLACK_MS = 2 * 60 * 1000;
+
+/** true when this company may send one more immediate step in this window. */
+async function takeInstantStepSlot(db, companyId) {
+  const ref = db.collection('automationState').doc('instant_' + companyId);
+  const nowMs = Date.now();
+  try {
+    return await db.runTransaction(async (tx) => {
+      const snap = await tx.get(ref);
+      const d = snap.exists ? snap.data() : {};
+      const open = Number(d.windowStartMs) || 0;
+      const fresh = !open || nowMs - open >= INSTANT_STEP_WINDOW_MS;
+      const used = fresh ? 0 : (Number(d.count) || 0);
+      if (used >= INSTANT_STEP_MAX) return false;
+      tx.set(ref, { windowStartMs: fresh ? nowMs : open, count: used + 1 });
+      return true;
+    });
+  } catch (e) {
+    // The counter is a brake, not a gate. If it cannot be read, the clock
+    // still sends the step; it just will not be instant.
+    console.warn('[instantStep] slot check failed:', e && e.message);
+    return false;
+  }
+}
+
+exports.onEnrollmentCreated = onDocumentCreated(
+  { document: 'companies/{companyId}/enrollments/{enrollmentId}', secrets: [sendgridKey] },
+  async (event) => {
+    const snap = event.data;
+    if (!snap) return;
+    const en = snap.data() || {};
+    if (en.status !== 'active') return;
+    const nra = en.nextRunAt;
+    if (!nra || typeof nra.toMillis !== 'function') return;
+    // A first step with a real delay belongs to the clock.
+    if (nra.toMillis() > Date.now() + INSTANT_STEP_SLACK_MS) return;
+
+    const db = admin.firestore();
+    const { companyId, enrollmentId } = event.params;
+    if (!(await takeInstantStepSlot(db, companyId))) {
+      console.log(`[instantStep] ${companyId}/${enrollmentId} left for the clock (burst cap)`);
+      return;
+    }
+    // Up to five steps in a row, for a sequence that opens with an email and
+    // a task both at 0 hours. Anything longer is the clock's job.
+    let slackMs = INSTANT_STEP_SLACK_MS;
+    for (let i = 0; i < 5; i++) {
+      const r = await runEnrollmentStep(db, snap.ref, { slackMs });
+      slackMs = 0;
+      if (r) console.log(`[instantStep] ${companyId}/${enrollmentId} step ${r.step}: ${r.outcome}`);
+      if (!r || !r.dueAgainNow) break;
+    }
+  }
+);
+
 // ════════════════════════════════════════════════════════════════
 // Product interest / pre-order signals + early-access list.
 // Public callables (allow unauthenticated) that upsert a CRM contact and
@@ -13452,11 +14633,14 @@ exports.registerProductInterest = onCall(async (request) => {
   try {
     const companyId = await resolveAcademyCompanyId(db);
     if (companyId) {
+      const attribution = cleanAttribution(data.attribution);
       const tags = [`Interest: ${product.name}`.slice(0, 40)];
       if (consent) tags.push('Opt-In: Calls/SMS/Email');
+      if (campaignTag(attribution)) tags.push(campaignTag(attribution));
       const ref = await upsertCrmContact(db, companyId, {
-        name: name || null, email, phone, source: 'Product Interest', tags
+        name: name || null, email, phone, source: 'Product Interest', tags, publicForm: true
       });
+      await recordFirstTouch(ref, attribution);
       if (consent) {
         await ref.set({
           marketingConsent: true, marketingConsentAt: FV.serverTimestamp(),
@@ -13466,7 +14650,8 @@ exports.registerProductInterest = onCall(async (request) => {
       await ref.collection('activities').add({
         type: 'product_interest', description: `Interested in "${product.name}"`,
         actorUid: 'system', actorName: 'Product interest',
-        createdAt: FV.serverTimestamp(), meta: { productId, productName: product.name }
+        createdAt: FV.serverTimestamp(),
+        meta: { productId, productName: product.name, attribution: storedAttribution(attribution) }
       });
     }
   } catch (e) { console.warn('[registerProductInterest] CRM upsert failed:', e && e.message); }
@@ -13487,9 +14672,12 @@ exports.joinEarlyAccess = onCall(async (request) => {
     const companyId = await resolveAcademyCompanyId(db);
     if (companyId) {
       const FV = admin.firestore.FieldValue;
+      const attribution = cleanAttribution(data.attribution);
       const tags = ['Early Access'];
       if (consent) tags.push('Opt-In: Calls/SMS/Email');
-      const ref = await upsertCrmContact(db, companyId, { name: name || null, email, source: 'Early Access', tags });
+      if (campaignTag(attribution)) tags.push(campaignTag(attribution));
+      const ref = await upsertCrmContact(db, companyId, { name: name || null, email, source: 'Early Access', tags, publicForm: true });
+      await recordFirstTouch(ref, attribution);
       if (consent) {
         await ref.set({
           marketingConsent: true, marketingConsentAt: FV.serverTimestamp(),
@@ -13498,7 +14686,8 @@ exports.joinEarlyAccess = onCall(async (request) => {
       }
       await ref.collection('activities').add({
         type: 'early_access', description: 'Joined the early-access list',
-        actorUid: 'system', actorName: 'Early access', createdAt: FV.serverTimestamp()
+        actorUid: 'system', actorName: 'Early access', createdAt: FV.serverTimestamp(),
+        meta: { attribution: storedAttribution(attribution) }
       });
     }
   } catch (e) { console.warn('[joinEarlyAccess]', e && e.message); }
@@ -16490,6 +17679,15 @@ exports.issueCertification = onCall(async (request) => {
     console.warn('[issueCertification] directory create failed:', e && e.message);
   }
 
+  // The coaching bench: the recruiting board shows them as Certified.
+  try {
+    const us = slug === COACH_BENCH_COURSE ? await db.collection('users').doc(uid).get() : { exists: false };
+    const crm = us.exists ? await syncMemberToCrm(db, uid, us.data(), { source: 'Certification' }) : null;
+    if (crm) await advanceRecruit(db, crm.companyId, crm.contactId, 'coach', 'certified');
+  } catch (e) {
+    console.warn('[issueCertification] recruiting move failed:', e && e.message);
+  }
+
   return { ok: true, certNumber: certNumberFor(uid, slug) };
 });
 
@@ -16532,6 +17730,218 @@ async function lapseExpiredLicenses(db, { dryRun = false } = {}) {
   if (dryRun) { out.dryRun = true; out.wouldLapse = lapsed; }
   return out;
 }
+
+// ── Renewal reminders ────────────────────────────────────────────────────
+// A license used to expire in silence. The rule and the wording are in
+// cert-core.js (licenseReminderDue, licenseReminderMessage); this is the
+// tick step that sends them.
+const LICENSE_RENEWAL_CENTS = 59700;
+
+/** Approved coaching minutes and CE credits since the license year began. */
+async function licenseYearProgress(db, uid, cert) {
+  const ms = (t) => (t && t.toMillis ? t.toMillis() : 0);
+  const sinceMs = ms(cert.lastRenewedAt) || ms(cert.issuedAt);
+  const [hoursSnap, ceSnap] = await Promise.all([
+    db.collection('users').doc(uid).collection('coachingHours').where('status', '==', 'approved').get(),
+    db.collection('users').doc(uid).collection('ceCredits').where('status', '==', 'approved').get()
+  ]);
+  const since = (snap, field) => snap.docs.reduce((sum, d) => (
+    ms(d.data().reviewedAt) >= sinceMs ? sum + (Number(d.data()[field]) || 0) : sum
+  ), 0);
+  return { sinceMs, minutes: since(hoursSnap, 'minutes'), ce: since(ceSnap, 'credits') };
+}
+
+function licenseReminderHtml(msg) {
+  const paras = msg.lines.slice(0, -1).map((l) => `<p style="font-size:15px;line-height:1.6;color:#222;margin:0 0 16px;">${textToHtml(l)}</p>`).join('');
+  return `<div style="font-family:Arial,Helvetica,sans-serif;max-width:560px;margin:0 auto;padding:8px;">
+    ${paras}
+    <p style="margin:6px 0 24px;"><a href="${msg.url}" style="display:inline-block;background:#E60306;color:#fff;text-decoration:none;font-weight:bold;padding:12px 22px;border-radius:8px;">${textToHtml(msg.cta)}</a></p>
+    <p style="font-size:14px;color:#222;margin:0;">${textToHtml(msg.lines[msg.lines.length - 1])}</p>
+  </div>`;
+}
+
+/**
+ * Tick step: renewal reminders at 60, 30 and 7 days before a license expires,
+ * a notice when it expires and another when the grace window closes.
+ *
+ * OFF until config/certification.licenseReminders is true (the switch on the
+ * certification admin page), so the day this deploys it writes to nobody. A
+ * dry run reports who would be written to whether the switch is on or not.
+ *
+ * Each mark is claimed on the certification before anything is sent, keyed
+ * to the expiry date, so a renewal starts a fresh set and two ticks cannot
+ * send the same one. Sent between 9am and 6pm Central only.
+ */
+async function sendLicenseReminders(db, { dryRun = false, now = new Date() } = {}) {
+  const FV = admin.firestore.FieldValue;
+  const cfg = await loadCertConfig(db);
+  const out = { on: cfg.licenseReminders === true, due: 0, email: 0, emailFailed: 0, emailNotConfigured: 0, noAddress: 0, tasks: 0 };
+  if (!out.on && !dryRun) return out;
+  // Central unless config/certification.licenseReminderTimeZone says otherwise.
+  const zone = String(cfg.licenseReminderTimeZone || SEQUENCE_TIME_ZONE_DEFAULT);
+  const clock = commitmentLocalClock(now, zone) || commitmentLocalClock(now, SEQUENCE_TIME_ZONE_DEFAULT);
+  if (!dryRun && !(clock && clock.minutes >= 9 * 60 && clock.minutes < 18 * 60)) {
+    out.waiting = 'outside 9am to 6pm';
+    return out;
+  }
+  const nowMs = now.getTime();
+  const ms = (t) => (t && t.toMillis ? t.toMillis() : null);
+  const sentFor = (c, exp) => (c.licenseReminders && c.licenseReminders.forExpiry === exp && Array.isArray(c.licenseReminders.sent)
+    ? c.licenseReminders.sent : []);
+  const snap = await db.collection('certifications').where('status', '==', 'active').get();
+  const would = [];
+
+  for (const d of snap.docs) {
+    const c = d.data() || {};
+    if (!c.uid) continue;
+    const uid = String(c.uid);
+    const exp = ms(c.licenseExpiresAt);
+    const due = certCore.licenseReminderDue({
+      expiresAtMs: exp, nowMs, graceDays: cfg.licenseGraceDays, sent: sentFor(c, exp), status: c.status
+    });
+    if (!due) continue;
+    out.due++;
+    if (dryRun) { would.push({ id: d.id, mark: due.mark, daysLeft: due.daysLeft }); continue; }
+
+    let claimed = false;
+    try {
+      claimed = await db.runTransaction(async (tx) => {
+        const s = await tx.get(d.ref);
+        const cur = s.exists ? (s.data() || {}) : null;
+        // Renewed a moment ago: the date moved, and this reminder is void.
+        if (!cur || ms(cur.licenseExpiresAt) !== exp) return false;
+        const prior = sentFor(cur, exp);
+        if (prior.includes(due.mark)) return false;
+        tx.set(d.ref, {
+          licenseReminders: { forExpiry: exp, sent: [...prior, due.mark], lastMark: due.mark, lastAt: FV.serverTimestamp() }
+        }, { merge: true });
+        return true;
+      });
+    } catch (e) { claimed = false; }
+    if (!claimed) { out.due--; continue; }
+
+    try {
+      const userSnap = await db.collection('users').doc(uid).get();
+      const user = userSnap.exists ? (userSnap.data() || {}) : {};
+      let to = user.email || '';
+      if (!to) { try { to = (await admin.auth().getUser(uid)).email || ''; } catch (e) { /* no auth record */ } }
+      const progress = await licenseYearProgress(db, uid, c);
+      const msg = certCore.licenseReminderMessage({
+        mark: due.mark, daysLeft: due.daysLeft,
+        firstName: String(user.displayName || '').trim().split(/\s+/)[0] || '',
+        expiresAtMs: exp, graceDays: cfg.licenseGraceDays,
+        hours: progress.minutes / 60, hoursNeeded: cfg.renewalHours,
+        ce: progress.ce, ceNeeded: cfg.renewalCeCredits,
+        feeDollars: LICENSE_RENEWAL_CENTS / 100,
+        renewUrl: `${APP_BASE_URL}/affiliate.html`,
+        hoursUrl: `${APP_BASE_URL}/courses.html?course=${encodeURIComponent(c.slug || '1p-clc')}`,
+        timeZone: SEQUENCE_TIME_ZONE_DEFAULT
+      });
+
+      let emailed = false;
+      if (!to) out.noAddress++;
+      else if (!emailConfigured()) out.emailNotConfigured++;
+      else {
+        try {
+          await sendEmail({
+            to, from: { email: FROM_EMAIL, name: FROM_NAME_DEFAULT }, replyTo: REPLY_TO,
+            subject: msg.subject, html: licenseReminderHtml(msg),
+            text: [...msg.lines.slice(0, -1), `${msg.cta}: ${msg.url}`, msg.lines[msg.lines.length - 1]].join('\n\n'),
+            customArgs: { type: 'license-reminder', uid }
+          });
+          out.email++;
+          emailed = true;
+        } catch (e) { out.emailFailed++; console.warn('[tick] license reminder email failed', e && e.message); }
+      }
+      await notifyUser(db, uid, {
+        id: `license_${d.id}_${exp}_${due.mark}`,
+        type: 'license_renewal',
+        title: msg.subject,
+        fromName: 'The One Percent',
+        preview: msg.lines[1],
+        link: '/affiliate.html'
+      }).catch(() => {});
+
+      // The owner sees it too: every reminder on the coach's timeline, and a
+      // task once it is close enough that a personal note beats another email.
+      const crm = await syncMemberToCrm(db, uid, { ...user, email: user.email || to }, {
+        source: 'Certification',
+        activity: {
+          type: 'license', actorName: 'Licensing',
+          description: `${msg.summary} ${emailed ? 'Reminder emailed.' : 'The reminder email did not go out.'}`,
+          meta: { mark: due.mark, certificationId: d.id }
+        }
+      });
+      if (crm && ['7', 'expired', 'lapsed'].includes(due.mark)) {
+        const contact = (await crm.ref.get()).data() || {};
+        const who = contact.name || user.displayName || 'A coach';
+        const ready = progress.minutes >= cfg.renewalHours * 60 && progress.ce >= cfg.renewalCeCredits;
+        await db.collection('companies').doc(crm.companyId).collection('tasks').add({
+          title: `${who}: ${msg.summary.split('.')[0]}`.slice(0, 160),
+          description: `${msg.summary} ${ready
+            ? 'Hours and credits are approved, so only the payment is left.'
+            : 'Hours or credits are still short, so the renewal cannot be paid yet. Check for entries waiting on review.'} A personal note now does more than another reminder.`,
+          contactId: crm.contactId, contactName: contact.name || user.displayName || null,
+          assigneeUid: contact.ownerUid || null,
+          status: 'open', priority: 'high',
+          dueAt: admin.firestore.Timestamp.fromMillis(Date.now() + 24 * 3600 * 1000),
+          remindedAt: null,
+          createdBy: 'licensing',
+          createdAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
+        });
+        out.tasks++;
+      }
+    } catch (e) {
+      console.warn('[tick] license reminder failed', d.id, e && e.message);
+    }
+  }
+  if (dryRun) { out.dryRun = true; out.wouldRemind = would; }
+  return out;
+}
+
+// licenseReminderSettings — the switch for the step above, and a look at who
+// it would write to right now. Admin only. Pass { on: true | false } to change
+// it; pass nothing to read.
+exports.licenseReminderSettings = onCall(async (request) => {
+  const db = admin.firestore();
+  if (!(await isAdminCaller(db, request))) {
+    throw new HttpsError('permission-denied', 'Admin or owner role required.');
+  }
+  const want = request.data && request.data.on;
+  if (typeof want === 'boolean') {
+    await db.collection('config').doc('certification').set({
+      licenseReminders: want,
+      licenseRemindersSetBy: request.auth.uid,
+      licenseRemindersSetAt: admin.firestore.FieldValue.serverTimestamp()
+    }, { merge: true });
+  }
+  const preview = await sendLicenseReminders(db, { dryRun: true });
+  const cfg = await loadCertConfig(db);
+  const snap = await db.collection('certifications').where('status', '==', 'active').get();
+  const ms = (t) => (t && t.toMillis ? t.toMillis() : null);
+  const licenses = snap.docs
+    .map((d) => ({ id: d.id, uid: d.data().uid || null, expiresAtMs: ms(d.data().licenseExpiresAt) }))
+    .filter((l) => l.expiresAtMs)
+    .sort((a, b) => a.expiresAtMs - b.expiresAtMs)
+    .slice(0, 50);
+  const due = new Map((preview.wouldRemind || []).map((w) => [w.id, w.mark]));
+  await Promise.all(licenses.map(async (l) => {
+    l.dueNow = due.get(l.id) || null;
+    l.standing = certCore.licenseStanding(l.expiresAtMs, Date.now(), cfg.licenseGraceDays);
+    try {
+      const u = l.uid ? await db.collection('users').doc(String(l.uid)).get() : null;
+      l.name = (u && u.exists && (u.data().displayName || u.data().email)) || 'A coach';
+    } catch (e) { l.name = 'A coach'; }
+  }));
+  return {
+    ok: true,
+    on: cfg.licenseReminders === true,
+    graceDays: cfg.licenseGraceDays,
+    marks: certCore.LICENSE_REMINDER_DAYS,
+    dueNow: preview.wouldRemind || [],
+    licenses
+  };
+});
 
 // Coach revenue-share tiers, by license level.
 const COACH_PRODUCT_RATES ={ 'practitioner': 50, 'practice-build': 70 };
@@ -16616,23 +18026,9 @@ exports.createRenewalCheckout = onCall({ secrets: STRIPE_SECRETS }, async (reque
     throw new HttpsError('failed-precondition', 'This license has been revoked. Contact the program.');
   }
 
-  // Hours + CE since the last issuance or renewal.
-  const sinceMs = cert.lastRenewedAt && cert.lastRenewedAt.toMillis
-    ? cert.lastRenewedAt.toMillis()
-    : (cert.issuedAt && cert.issuedAt.toMillis ? cert.issuedAt.toMillis() : 0);
-
-  const [hoursSnap, ceSnap] = await Promise.all([
-    db.collection('users').doc(uid).collection('coachingHours').where('status', '==', 'approved').get(),
-    db.collection('users').doc(uid).collection('ceCredits').where('status', '==', 'approved').get()
-  ]);
-  const minutesSince = hoursSnap.docs.reduce((sum, d) => {
-    const t = d.data().reviewedAt && d.data().reviewedAt.toMillis ? d.data().reviewedAt.toMillis() : 0;
-    return t >= sinceMs ? sum + (Number(d.data().minutes) || 0) : sum;
-  }, 0);
-  const ceSince = ceSnap.docs.reduce((sum, d) => {
-    const t = d.data().reviewedAt && d.data().reviewedAt.toMillis ? d.data().reviewedAt.toMillis() : 0;
-    return t >= sinceMs ? sum + (Number(d.data().credits) || 0) : sum;
-  }, 0);
+  // Hours + CE since the last issuance or renewal. The renewal reminders
+  // quote the same two numbers, so they are counted in one place.
+  const { minutes: minutesSince, ce: ceSince } = await licenseYearProgress(db, uid, cert);
 
   if (minutesSince < cfg.renewalHours * 60) {
     throw new HttpsError('failed-precondition',
@@ -16653,7 +18049,7 @@ exports.createRenewalCheckout = onCall({ secrets: STRIPE_SECRETS }, async (reque
       quantity: 1,
       price_data: {
         currency: 'usd',
-        unit_amount: 59700,
+        unit_amount: LICENSE_RENEWAL_CENTS,
         product_data: { name: 'A.L.I.G.N. Practitioner License — annual renewal' }
       }
     }],
@@ -16697,7 +18093,7 @@ exports.createRenewalCheckout = onCall({ secrets: STRIPE_SECRETS }, async (reque
 const ALIGNED_WEALTH_CLIENT_TAG = 'Aligned Wealth: Client';
 const FIN_SERVICES = {
   'bookkeeping': { label: 'Bookkeeping', tags: ['Financial Services', 'Bookkeeping'], routeKey: 'financial-services' },
-  'insurance': { label: 'Insurance', tags: ['Financial Services', 'Insurance', ALIGNED_WEALTH_CLIENT_TAG], routeKey: 'insurance', notify: true, alertAs: 'Aligned Wealth CLIENT (insurance)' },
+  'insurance': { label: 'Insurance', tags: ['Financial Services', 'Insurance', ALIGNED_WEALTH_CLIENT_TAG], routeKey: 'insurance', notify: true, alertAs: 'Aligned Wealth CLIENT (insurance)', hot: 'Insurance inquiry' },
   'investments-waitlist': { label: 'Investment planning waitlist', tags: ['Financial Services', 'Investments Waitlist', ALIGNED_WEALTH_CLIENT_TAG], routeKey: null }
 };
 // A page cached from before insurance went live still posts the old key.
@@ -16727,13 +18123,19 @@ exports.registerServiceInterest = onCall({ secrets: [sendgridKey] }, async (requ
   const companyId = await resolveCompanyForSource(db, service.routeKey);
   if (!companyId) throw new HttpsError('internal', 'Lead routing is not configured yet.');
 
+  // How they arrived, as their browser remembered it. Cleaned here: a public
+  // form can send anything.
+  const attribution = cleanAttribution(data.attribution);
+
   const tags = service.tags.slice();
   if (consent) tags.push('Opt-In: Calls/SMS/Email');
+  if (campaignTag(attribution)) tags.push(campaignTag(attribution));
   const ref = await upsertCrmContact(db, companyId, {
     name: name || null, email, phone,
     companyName: businessName,
     source: 'Financial Services', tags, publicForm: true
   });
+  await recordFirstTouch(ref, attribution);
   // The bookkeeping form is a declared SMS opt-in point and sends per-channel
   // consent; the waitlist form shows no SMS box and sends only the boolean.
   await recordFormConsent(db, ref, {
@@ -16746,7 +18148,7 @@ exports.registerServiceInterest = onCall({ secrets: [sendgridKey] }, async (requ
     description: `${service.label} inquiry${notes ? ': ' + notes.slice(0, 120) : ''}`,
     actorUid: 'system', actorName: 'Financial services form',
     createdAt: FV.serverTimestamp(),
-    meta: { service: serviceKey, notes }
+    meta: { service: serviceKey, notes, attribution: storedAttribution(attribution) }
   });
 
   // A live service is someone asking to be contacted, so tell the owner now.
@@ -16757,13 +18159,200 @@ exports.registerServiceInterest = onCall({ secrets: [sendgridKey] }, async (requ
       name: name || null, email, phone,
       fields: Object.assign(
         service.alertAs ? { 'Lead type': 'Client (wants coverage)' } : {},
-        notes ? { 'What they asked about': notes } : {}
+        notes ? { 'What they asked about': notes } : {},
+        { 'Came from': describeAttribution(attribution) }
       ),
       contactUrl: `${APP_BASE_URL}/contact.html?id=${encodeURIComponent(ref.id)}&companyId=${encodeURIComponent(companyId)}`
     });
+    // Someone asking to be called back is worth interrupting for: the bell,
+    // a push, and a text when the owner has switched that on.
+    if (service.hot) {
+      await alertOwnerOfHotLead(db, companyId, {
+        kind: service.hot, name: name || email, detail: businessName || '', contactId: ref.id, linkCompanyId: companyId
+      });
+    }
   }
 
   return { ok: true, service: serviceKey };
+});
+
+// ════════════════════════════════════════════════════════════════
+// Class sign-ups → CRM
+//
+// /matrix and /class are served by a separate Cloud Functions codebase
+// ("classes", in the the1pnation-site repository). It stores each sign-up at
+// classes/{slug}/signups/{id}, mirrors it to GoHighLevel and creates a member
+// account. The member account reaches this CRM through onUserCreated, so a
+// class sign-up used to appear here as a plain "Member": no class, no stage,
+// no source. This puts all three on the contact (functions/capture-core.js
+// holds the rules) without touching the class codebase or its records.
+//
+// It only reads the sign-up. Nothing here emails, texts or calls anyone; a
+// sequence fires only if the owner has set one to start on these tags.
+// ════════════════════════════════════════════════════════════════
+
+/**
+ * The contact a member account already has, so a second writer does not make
+ * another one.
+ *
+ * A new account reaches the CRM through onUserCreated, a moment after the
+ * account is made. Anything else that writes a contact for that person in
+ * the same moment (an advance copy claim, a class sign-up) would look the
+ * address up, find nothing yet, and create a second contact. With more than
+ * one try this gives the account that moment: it returns as soon as the
+ * account is linked or a contact with the address exists.
+ *
+ * Returns { contactId, user }. contactId is null when there is none yet.
+ */
+async function memberContact(db, companyId, uid, email, { tries = 1, gapMs = 1000 } = {}) {
+  const out = { contactId: null, user: {} };
+  if (!uid) return out;
+  const col = db.collection('companies').doc(String(companyId)).collection('contacts');
+  for (let i = 0; i < tries; i++) {
+    try {
+      const u = await db.collection('users').doc(String(uid)).get();
+      out.user = u.exists ? (u.data() || {}) : {};
+      if (out.user.crmCompanyId === companyId && out.user.crmContactId) {
+        out.contactId = out.user.crmContactId;
+        return out;
+      }
+      if (email) {
+        const found = await col.where('email', '==', email).limit(1).get();
+        if (!found.empty) { out.contactId = found.docs[0].id; return out; }
+      }
+    } catch (e) { /* the caller falls back to its own lookup */ }
+    if (i < tries - 1) await new Promise((r) => setTimeout(r, gapMs));
+  }
+  return out;
+}
+
+/**
+ * Put one class sign-up on its CRM contact. Safe to run again: tags are a
+ * union and each timeline entry has a fixed id.
+ *
+ * `waitForMember`: the class backend creates the member account in the same
+ * request, and onUserCreated links that account to a contact a moment later.
+ * Waiting for that link means one contact, not two.
+ */
+async function mirrorClassSignup(db, slug, data, { waitForMember = false, dryRun = false } = {}) {
+  const d = data || {};
+  const email = normalizeEmail(d.email);
+  if (!EMAIL_RE.test(email)) return { skipped: 'no email address' };
+  if (email === OWNER_EMAIL) return { skipped: 'the owner' };
+  const companyId = await resolveAcademyCompanyId(db);
+  if (!companyId) return { skipped: 'no CRM company yet' };
+  if (dryRun) return { ok: true, dryRun: true, email };
+
+  const FV = admin.firestore.FieldValue;
+  const uid = d.portalUid ? String(d.portalUid) : null;
+  const member = await memberContact(db, companyId, uid, email, waitForMember ? { tries: 6, gapMs: 1500 } : { tries: 1 });
+  const contactId = member.contactId;
+  // The class backend marks the accounts it created itself.
+  const accountFromClass = member.user.source === 'class-signup';
+
+  let className = '';
+  try {
+    const cls = await db.collection('classes').doc(String(slug)).get();
+    className = cls.exists ? String((cls.data() || {}).name || '') : '';
+  } catch (e) { /* the slug stands in */ }
+
+  const attribution = cleanAttribution(captureRules.classAttribution(d));
+  const tags = captureRules.classSignupTags(className, slug, d.stage);
+  if (campaignTag(attribution)) tags.push(campaignTag(attribution));
+  const ref = await upsertCrmContact(db, companyId, {
+    name: captureRules.classSignupName(d) || null,
+    email,
+    phone: d.phone ? String(d.phone).slice(0, 40) : null,
+    source: captureRules.CLASS_SOURCE,
+    tags,
+    contactId,
+    memberUid: uid || undefined,
+    // The class form is public: on a contact that already exists it may only
+    // fill blanks, never replace a name or a phone number.
+    publicForm: true
+  });
+  await recordFirstTouch(ref, attribution);
+  const cur = await ref.get();
+  const have = cur.exists ? cur.data() : {};
+  // The member account the class form created reached the CRM first, as a
+  // "Member Signup". The class is how this person really arrived.
+  if (accountFromClass && have.source === 'Member Signup') {
+    await ref.set({ source: captureRules.CLASS_SOURCE }, { merge: true });
+  }
+  // They told the class emails to stop. The CRM must not start again.
+  if (d.unsubscribed === true && have.emailOptOut !== true) {
+    await ref.set({ emailOptOut: true, emailOptOutAt: FV.serverTimestamp(), emailOptOutSource: 'class-unsubscribe' }, { merge: true });
+  }
+
+  let noted = 0;
+  for (const a of captureRules.classActivities(slug, className, d.stage)) {
+    try {
+      await ref.collection('activities').doc(a.id).create({
+        type: a.type, description: a.description,
+        actorUid: 'system', actorName: 'Class sign-up',
+        createdAt: FV.serverTimestamp(),
+        meta: { classSlug: String(slug), className: className || null, stage: d.stage || null, attribution: storedAttribution(attribution) }
+      });
+      noted++;
+    } catch (e) {
+      if (!(e && (e.code === 6 || /already exists/i.test(e.message || '')))) throw e;
+    }
+  }
+  return { ok: true, companyId, contactId: ref.id, noted };
+}
+
+exports.onClassSignupWritten = onDocumentWritten('classes/{slug}/signups/{signupId}', async (event) => {
+  const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  if (!after) return;
+  // The first of the class backend's two writes: the member account is not
+  // there yet. The second write follows within the same request.
+  if (!captureRules.classSignupReady(after)) return;
+  const before = event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  // The record is rewritten for every email it logs. Only a first sighting
+  // or a change of stage, account or unsubscribe is news.
+  const same = before && captureRules.classSignupReady(before)
+    && before.stage === after.stage
+    && (before.portalUid || null) === (after.portalUid || null)
+    && (before.unsubscribed === true) === (after.unsubscribed === true);
+  if (same) return;
+  try {
+    const out = await mirrorClassSignup(admin.firestore(), event.params.slug, after, { waitForMember: !before || !captureRules.classSignupReady(before) });
+    if (out.skipped) console.log(`[class signup] ${event.params.slug}: skipped (${out.skipped})`);
+  } catch (e) {
+    console.error('[class signup] CRM mirror failed:', e && e.message);
+  }
+});
+
+/**
+ * syncClassSignupsToCrm({ companyId, dryRun }): bring the class sign-ups that
+ * arrived before the mirror existed into the CRM. Admin of the academy CRM
+ * only. dryRun counts them and changes nothing.
+ */
+exports.syncClassSignupsToCrm = onCall({ timeoutSeconds: 300 }, async (request) => {
+  const db = admin.firestore();
+  const { companyId, dryRun } = request.data || {};
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  await assertCompanyAdmin(db, String(companyId), request);
+  const academy = await resolveAcademyCompanyId(db);
+  if (!academy || academy !== String(companyId)) {
+    throw new HttpsError('permission-denied', 'Class sign-ups belong to the academy CRM.');
+  }
+  const classes = await db.collection('classes').get();
+  const out = { classes: classes.size, signups: 0, synced: 0, skipped: 0, failed: 0, dryRun: dryRun === true };
+  for (const cls of classes.docs) {
+    const snap = await cls.ref.collection('signups').limit(2000).get();
+    for (const s of snap.docs) {
+      out.signups++;
+      try {
+        const r = await mirrorClassSignup(db, cls.id, s.data(), { dryRun: dryRun === true });
+        if (r.skipped) out.skipped++; else out.synced++;
+      } catch (e) {
+        out.failed++;
+        console.error('[syncClassSignupsToCrm]', cls.id, s.id, e && e.message);
+      }
+    }
+  }
+  return out;
 });
 
 // ════════════════════════════════════════════════════════════════
@@ -16859,6 +18448,159 @@ async function notifyOwnerOfLead({ source, name, email, phone, fields, contactUr
     console.warn('[notifyOwnerOfLead] failed:', e && e.message);
   }
 }
+
+// ── Where a lead came from ───────────────────────────────────────────────
+// The first touch: the campaign, referring site and landing page the visitor
+// arrived by (functions/attribution.js). Written once and never replaced, so
+// "which channel produces customers" is answered by how someone first found
+// the site, not by the last form they happened to fill in.
+const FIRST_TOUCH_FRESH_MS = 2 * 60 * 1000;
+
+/**
+ * Store the first touch on a contact. Returns true when it was written.
+ *   - A contact that already has one keeps it.
+ *   - A submission that says nothing ("Direct") is recorded only on a contact
+ *     this submission just created. On an older contact, a direct visit today
+ *     says nothing about how they first arrived, so the gap stays honest.
+ * Never throws: the lead is already saved.
+ */
+async function recordFirstTouch(ref, attribution, nowMs = Date.now()) {
+  try {
+    const cur = await ref.get();
+    if (!cur.exists) return false;
+    const have = cur.data() || {};
+    if (have.attribution) return false;
+    const made = have.createdAt && typeof have.createdAt.toMillis === 'function' ? have.createdAt.toMillis() : 0;
+    // "Direct" covers both nothing sent and only a landing page sent.
+    const saysNothing = channelOf(attribution) === 'Direct';
+    if (saysNothing && !(made && nowMs - made < FIRST_TOUCH_FRESH_MS)) return false;
+    await ref.set({
+      attribution: { ...storedAttribution(attribution), at: admin.firestore.FieldValue.serverTimestamp() }
+    }, { merge: true });
+    return true;
+  } catch (e) {
+    console.warn('[recordFirstTouch] skipped:', e && e.message);
+    return false;
+  }
+}
+
+// ── Hot leads reach the owner fast ───────────────────────────────────────
+// Every lead already emails the owner. These are the ones worth interrupting
+// for: the forms that are a request for a conversation, and an assessment
+// from someone who leads a team. They also ring the portal bell and push to
+// the owner's phone if push is on, and send a text when the owner has
+// switched that on in CRM > Settings.
+const HOT_LEAD_FORMS = {
+  'alignment-audit': 'Alignment Audit request',
+  'speaking': 'Speaking request',
+  'contact': 'Contact form message'
+};
+
+/** The form's hot-lead label, or null when the lead is not one. */
+function hotLeadKind(formType, fields) {
+  if (Object.prototype.hasOwnProperty.call(HOT_LEAD_FORMS, formType)) return HOT_LEAD_FORMS[formType];
+  if (formType === 'focus-tax' && fields && fields.mode === 'team') return 'Team Focus Tax report';
+  return null;
+}
+
+/** The owner's text setting, read from the company. Off unless complete. */
+function hotLeadTextSettings(company) {
+  const a = (company && company.alerts) || {};
+  const to = String(a.hotLeadPhone || '').replace(/[^\d+]/g, '');
+  const valid = /^\+[1-9]\d{9,14}$/.test(to);
+  return { on: a.hotLeadText === true && valid, to: valid ? to : '', wanted: a.hotLeadText === true };
+}
+
+/** The text itself. Short: who, what, and the link to their CRM page. */
+function hotLeadTextBody({ kind, name, detail, contactId, linkCompanyId }) {
+  const who = String(name || 'Someone').slice(0, 60);
+  const extra = detail ? ` (${String(detail).slice(0, 60)})` : '';
+  return `1P hot lead: ${kind}. ${who}${extra}. ${APP_BASE_URL}${hotLeadLink(contactId, linkCompanyId)}`;
+}
+
+/** The contact's page. A lead routed to another company's CRM names it. */
+function hotLeadLink(contactId, linkCompanyId) {
+  return `/contact.html?id=${encodeURIComponent(contactId)}`
+    + (linkCompanyId ? `&companyId=${encodeURIComponent(linkCompanyId)}` : '');
+}
+
+/**
+ * Tell the company's admins about a hot lead: bell, push, and a text when it
+ * is switched on and it is not the middle of the night. Returns what
+ * happened, for the log and the tests. Never throws.
+ */
+async function alertOwnerOfHotLead(db, companyId, { kind, name, detail, contactId, linkCompanyId }, nowMs = Date.now()) {
+  const out = { bell: 0, push: 0, text: 'off' };
+  try {
+    if (!companyId || !contactId || !kind) return out;
+    const coSnap = await db.collection('companies').doc(String(companyId)).get();
+    const company = coSnap.exists ? coSnap.data() : {};
+    const who = String(name || 'Someone').slice(0, 80);
+    const link = hotLeadLink(contactId, linkCompanyId);
+    const key = String(kind).toLowerCase().replace(/[^a-z0-9]+/g, '-');
+    const uids = (Array.isArray(company.adminUids) ? company.adminUids : []).filter(Boolean).slice(0, 5);
+    for (const uid of uids) {
+      try {
+        const fresh = await notifyUser(db, uid, {
+          id: `hotlead_${contactId}_${key}`.slice(0, 200),
+          type: 'hot_lead',
+          title: `${kind}: ${who}`,
+          fromName: 'CRM',
+          preview: String(detail || '').slice(0, 140),
+          link
+        });
+        if (fresh) out.bell++;
+        const r = await pushToUser(db, uid, {
+          title: `Hot lead: ${kind}`,
+          body: [who, detail].filter(Boolean).join(' · ').slice(0, 160),
+          data: { url: `${APP_BASE_URL}${link}`, type: 'hot_lead' }
+        });
+        out.push += r.sent || 0;
+      } catch (e) {
+        console.warn('[hot lead] bell/push failed:', e && e.message);
+      }
+    }
+
+    const text = hotLeadTextSettings(company);
+    if (!text.on) { out.text = text.wanted ? 'no valid number' : 'off'; return out; }
+    if (!telnyxSmsConfig().ok) { out.text = 'texting is not set up'; return out; }
+    // The owner's night is quiet too. The email and the bell still arrive.
+    if (smsQuietUntil(nowMs, sequenceQuietHours(company)) !== null) { out.text = 'held: quiet hours'; return out; }
+    try {
+      await sendTelnyxSms({ to: text.to, body: hotLeadTextBody({ kind, name, detail, contactId, linkCompanyId }) });
+      out.text = 'sent';
+    } catch (e) {
+      out.text = 'failed';
+      console.warn('[hot lead] text failed:', e && e.message);
+    }
+  } catch (e) {
+    console.warn('[hot lead] alert skipped:', e && e.message);
+  }
+  return out;
+}
+
+/**
+ * testHotLeadText({ companyId }): an admin sends themselves the test text, to
+ * confirm the number and the texting setup before relying on it. It goes to
+ * the saved number only, never one passed in.
+ */
+exports.testHotLeadText = onCall(async (request) => {
+  const db = admin.firestore();
+  const { companyId } = request.data || {};
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  await assertCompanyAdmin(db, companyId, request);
+  await rateLimitCaller(db, request, { action: 'testHotLeadText', max: 5, windowSec: 600 });
+  const snap = await db.collection('companies').doc(String(companyId)).get();
+  const text = hotLeadTextSettings(snap.exists ? snap.data() : {});
+  if (!text.to) throw new HttpsError('failed-precondition', 'Save a mobile number first, with the country code, such as +14055551234.');
+  if (!telnyxSmsConfig().ok) throw new HttpsError('failed-precondition', 'Texting is not set up on this account yet.');
+  try {
+    await sendTelnyxSms({ to: text.to, body: '1P CRM test: hot lead texts will arrive at this number.' });
+  } catch (e) {
+    throw new HttpsError('unavailable', 'The text did not send: ' + String((e && e.message) || e).slice(0, 160));
+  }
+  return { ok: true, to: text.to.replace(/\d(?=\d{4})/g, '•') };
+});
 
 /** Minimal HTML escaping for values interpolated into notification email. */
 function escapeHtmlBasic(s) {
@@ -17050,8 +18792,13 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
   const companyId = await resolveAcademyCompanyId(db);
   if (!companyId) throw new HttpsError('internal', 'Lead routing is not configured yet.');
 
+  // How they arrived, as their browser remembered it. Cleaned here: a public
+  // form can send anything.
+  const attribution = cleanAttribution(data.attribution);
+
   const tags = form.tags.slice();
   if (consent) tags.push('Opt-In: Calls/SMS/Email');
+  if (campaignTag(attribution)) tags.push(campaignTag(attribution));
   // A leader pricing their team's Focus Tax is a corporate lead: the same
   // buyer-input math the annual program conversation starts from.
   if (formType === 'focus-tax' && fields.mode === 'team') tags.push('Corporate', 'Focus Tax: Team');
@@ -17067,9 +18814,14 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
     if (fields.stage === 'finish') tags.push('Preview Finished');
     if (fields.book_title) tags.push(`Preview: ${String(fields.book_title).slice(0, 60)}`);
   }
+  // The audit form asks for the organization. It used to live only in the
+  // activity text, so a corporate lead showed in the list with no company.
+  const companyName = formType === 'alignment-audit' && fields.organization
+    ? fields.organization.slice(0, 120) : undefined;
   const ref = await upsertCrmContact(db, companyId, {
-    name, email, phone, source: form.source, tags, publicForm: true
+    name, email, phone, companyName, source: form.source, tags, publicForm: true
   });
+  await recordFirstTouch(ref, attribution);
   await recordFormConsent(db, ref, {
     phone,
     parsed: parsedConsent, source: form.source, channel: formType,
@@ -17100,7 +18852,7 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
     description: `${form.source} form${summary ? ': ' + summary.slice(0, 200) : ''}`,
     actorUid: 'system', actorName: `${form.source} form`,
     createdAt: FV.serverTimestamp(),
-    meta: { formType, fields }
+    meta: { formType, fields, attribution: storedAttribution(attribution) }
   });
 
   // Tell the owner. The lead is already saved, so this is best-effort and
@@ -17111,9 +18863,22 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
     // The role title comes from the server's own list, never from the form.
     source: awRecruit ? `Aligned Wealth RECRUIT (${ALIGNED_WEALTH_ROLES[fields.role_key]})` : form.source,
     name, email, phone,
-    fields: awRecruit ? Object.assign({ 'Lead type': 'Recruit (wants to join the team)' }, fields) : fields,
+    fields: Object.assign(
+      awRecruit ? { 'Lead type': 'Recruit (wants to join the team)' } : {},
+      fields,
+      { 'Came from': describeAttribution(attribution) }
+    ),
     contactUrl: `${APP_BASE_URL}/contact.html?id=${encodeURIComponent(ref.id)}`
   });
+
+  // The ones worth interrupting for also ring the bell, push, and text the
+  // owner when that is switched on. Best-effort, like the email above.
+  const hotKind = hotLeadKind(formType, fields);
+  if (hotKind) {
+    await alertOwnerOfHotLead(db, companyId, {
+      kind: hotKind, name, detail: companyName || fields.organization || fields.company || '', contactId: ref.id
+    });
+  }
 
   // The calculator promised a report, so send it. Recomputed here from the
   // submitted inputs (clamped by computeFocusTax), never from totals the page
@@ -17310,6 +19075,9 @@ function parseAssessmentPayload(data) {
 
   return {
     meta,
+    // The first touch for the CRM contact. Older pages send only the three
+    // campaign tags; newer ones send the referring site and landing page too.
+    attribution: cleanAttribution(data.attribution) || cleanAttribution(utm),
     // Only ever emailed back to the address that asked for it.
     oneLine: short(data.oneLine, 200),
     result: {
@@ -17373,7 +19141,7 @@ async function recordAssessmentProgress(db, uid, result) {
 // Saves a result to users/{uid}/assessments/{slug} and mirrors it into the
 // CRM (tags, activity, and an owner email for a priority lead). The result
 // is saved even if the CRM step fails. Returns { priority, crm }.
-async function recordAssessment(db, uid, { meta, result }, { authEmail, source } = {}) {
+async function recordAssessment(db, uid, { meta, result, attribution }, { authEmail, source } = {}) {
   const FV = admin.firestore.FieldValue;
   const resultRef = db.collection('users').doc(uid).collection('assessments').doc(result.slug);
   const prior = await resultRef.get();
@@ -17441,6 +19209,7 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
       if (priority) tags.push('Priority Lead');
       if (utm.campaign) tags.push(`Campaign: ${utm.campaign}`);
       await crm.ref.set({ tags: FV.arrayUnion(...tags), lastActivityAt: FV.serverTimestamp() }, { merge: true });
+      await recordFirstTouch(crm.ref, attribution || null);
       if (priority) {
         await notifyOwnerOfLead({
           source: `Assessment (${meta.title})`,
@@ -17452,9 +19221,16 @@ async function recordAssessment(db, uid, { meta, result }, { authEmail, source }
             Score: scored ? String(result.score) : 'not scored (type result)',
             Role: role ? ASSESSMENT_ROLES[role] : 'not given',
             Leads: teamSize ? `${teamSize} people` : 'not given',
-            Campaign: utm.campaign || utm.source || 'direct'
+            Campaign: utm.campaign || utm.source || 'direct',
+            'Came from': describeAttribution(attribution || null)
           },
           contactUrl: `${APP_BASE_URL}/contact.html?id=${encodeURIComponent(crm.contactId)}`
+        });
+        await alertOwnerOfHotLead(db, await resolveAcademyCompanyId(db), {
+          kind: 'Priority Lead',
+          name: user.displayName || user.email || null,
+          detail: [meta.title, role ? ASSESSMENT_ROLES[role] : null, teamSize ? `leads ${teamSize}` : null].filter(Boolean).join(', '),
+          contactId: crm.contactId
         });
       }
     }
@@ -18108,6 +19884,10 @@ function planReminderHtml(msg) {
  * goal is stamped either way so it is not looked at again. Returns 'sent' or
  * why it was skipped.
  */
+// The id scripts/seed-lead-sequences.js gives the Priority Lead sequence.
+// tests/lead-sequences.test.cjs fails if the two drift.
+const PRIORITY_LEAD_SEQUENCE_ID = 'lead-priority';
+
 async function sendAuditNudge(db, goalRef, g, today) {
   const FV = admin.firestore.FieldValue;
   const userRef = goalRef.parent.parent;
@@ -18133,6 +19913,15 @@ async function sendAuditNudge(db, goalRef, g, today) {
   // Already asked for an Audit: the note would be noise. Keep the claim so
   // it is never sent later either.
   if (Array.isArray(contact.tags) && contact.tags.includes('Alignment Audit')) return stamp('audit-requested');
+  // The Priority Lead sequence makes the same invitation over its own three
+  // emails. Anyone it has ever enrolled has had the ask (or answered it), so
+  // this note would be a fourth. While that sequence is off it enrolls nobody
+  // and this note carries on exactly as before.
+  try {
+    const inSeq = await db.collection('companies').doc(user.crmCompanyId).collection('enrollments')
+      .where('contactId', '==', contact.id).where('sequenceId', '==', PRIORITY_LEAD_SEQUENCE_ID).limit(1).get();
+    if (!inSeq.empty) return stamp('in-sequence');
+  } catch (e) { console.warn('[plan] audit note sequence check failed:', e && e.message); }
   if (isEmailSuppressed(contact)) return stamp('unsubscribed');
   if (!emailConfigured()) { await release(); return 'email-not-configured'; }
 
@@ -19023,6 +20812,13 @@ async function handleMembershipCheckout(db, stripe, session) {
 
   const email = (session.customer_details && session.customer_details.email) || session.customer_email;
   await tagMemberInCrm(db, { email, name: session.customer_details && session.customer_details.name, tags: ['Member', `Member: ${membershipCore.PLANS[plan].label}`] });
+  // The first payment makes them a customer. Renewals are not counted here.
+  await recordCrmPurchase(db, {
+    uid, email, name: session.customer_details && session.customer_details.name,
+    label: `Membership (${membershipCore.PLANS[plan].label}, ${billing === 'year' ? 'yearly' : 'monthly'})`,
+    kind: 'membership', amount: (session.amount_total || 0) / 100,
+    ref: 'stripe_' + session.id, via: 'Stripe'
+  });
   if (email && emailConfigured()) {
     try {
       const url = `${APP_BASE_URL}/membership`;
@@ -19765,6 +21561,8 @@ exports.manageHandSale = onCall({ secrets: [sendgridKey] }, async (request) => {
         order.companyId = companyId;
         order.contactId = contactRef.id;
         await handSaleActivity(db, order, `Ordered ${handSales.itemSummary(order)} via ${handSales.labelFor(handSales.CHANNELS, order.channel)}: ${order.invoiceNumber}, ${handSales.formatMoney(order.amountTotal)}`);
+        // Paid on the spot (cash at a table): a customer from the start.
+        await recordHandSalePurchase(db, order);
       } catch (e) { console.warn('[handSales] contact failed:', e && e.message); }
     }
     order.tasks = await syncHandSaleTasks(db, order, settings);
@@ -19886,7 +21684,10 @@ exports.manageHandSale = onCall({ secrets: [sendgridKey] }, async (request) => {
   }
 
   const order = await applyHandSale(db, id, mutate, { byUid, what });
-  if (action === 'pay') await handSaleActivity(db, order, `Paid ${handSales.formatMoney(order.amountTotal)} for ${order.invoiceNumber} (${handSales.labelFor(handSales.PAYMENT_METHODS, order.payment.method)})`);
+  if (action === 'pay') {
+    await handSaleActivity(db, order, `Paid ${handSales.formatMoney(order.amountTotal)} for ${order.invoiceNumber} (${handSales.labelFor(handSales.PAYMENT_METHODS, order.payment.method)})`);
+    await recordHandSalePurchase(db, order);
+  }
   if (action === 'ship') await handSaleActivity(db, order, `${order.invoiceNumber} shipped${order.tracking && order.tracking.number ? `: ${order.tracking.number}` : ''}`);
   if (action === 'cancel') await handSaleActivity(db, order, `${order.invoiceNumber} cancelled`);
   return handSaleResult(order);
@@ -20040,6 +21841,7 @@ async function handleInvoiceCheckout(db, session) {
     }
   }), { what: 'paid (card, invoice link)' });
   await handSaleActivity(db, order, `Paid ${handSales.formatMoney(order.amountTotal)} by card for ${order.invoiceNumber}`);
+  await recordHandSalePurchase(db, order);
   if (emailConfigured()) {
     try {
       const lines = handSales.addressLines(order.shipping);
@@ -20178,6 +21980,8 @@ exports.indeedApplicantIntake = onRequest({ cors: false, invoker: 'public', time
 Object.assign(exports, require('./mcp')({
   admin, sendEmail, emailConfigured, timingSafeEqualStr, sendgridKey,
   notifyEmail: NOTIFY_EMAIL, fromEmail: FROM_EMAIL,
+  // The Monday digest's pipeline section reads the academy's own CRM.
+  getCompanyId: resolveAcademyCompanyId,
   // The portal's own write paths, so the connector's edit tools change data
   // the same way the admin screens do.
   editHelpers: {

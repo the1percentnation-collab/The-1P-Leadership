@@ -10,14 +10,14 @@
 // the reader — it should not appear if the capture failed.
 
 import { functions, firebaseReady } from './firebase.js';
-import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { sendLead } from './lead-submit.js';
 
 window.__1pBookBonusLead = async ({ firstName, lastName, email }) => {
   if (!firebaseReady) {
     throw new Error('The form is unavailable right now. Please refresh and try again.');
   }
   const name = [firstName, lastName].filter(Boolean).join(' ').trim();
-  await httpsCallable(functions, 'submitLeadForm')({
+  await sendLead(functions)({
     formType: 'book-bonus',
     name,
     email,

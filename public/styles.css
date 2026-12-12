@@ -11013,6 +11013,14 @@ body.has-call-dock .crm-content { padding-bottom: 190px; }
 .rep-table { width: 100%; }
 .rep-table th, .rep-table td { padding: 8px 16px; }
 .rep-warn { color: var(--red); }
+/* The lead report: two pickers above the table, a total row, a plain footnote. */
+.rep-controls { display: flex; flex-wrap: wrap; gap: 12px 18px; padding: 12px 16px; border-bottom: 1px solid var(--border); }
+.rep-pick { display: flex; align-items: center; gap: 8px; font-family: var(--font-mono); font-size: 11px; color: var(--gray-mid); }
+.rep-pick .crm-select { width: auto; min-width: 170px; margin: 0; padding-top: 6px; padding-bottom: 6px; font-size: 13px; }
+.rep-pct { font-family: var(--font-mono); font-size: 11px; color: var(--gray-mid); margin-left: 4px; }
+.rep-total td { font-weight: 600; color: var(--white); border-top: 1px solid var(--border); }
+.rep-empty { padding: 18px 16px; font-size: 13px; color: var(--gray-light); }
+.rep-foot { padding: 10px 16px 14px; font-size: 12px; line-height: 1.5; color: var(--gray-mid); border-top: 1px solid var(--border); }
 
 @media (max-width: 720px) {
   /* The bar is the first thing to go: the label and the count carry the

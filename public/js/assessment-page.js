@@ -15,6 +15,7 @@ import {
 import { onAuthReady, signOut } from './auth.js';
 import { db, functions, firebaseReady } from './firebase.js';
 import { markVisited } from './assessment-prompt-core.js';
+import { leadAttribution } from './attribution.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
 import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
@@ -469,7 +470,8 @@ function payloadFor(r) {
     lowest: r.lowest,
     profile: cleanProfile(state.profile),
     answers: def.questions.map((_, i) => Number(state.answers[i]) || 0),
-    utm: utm()
+    utm: utm(),
+    attribution: leadAttribution()
   };
 }
 

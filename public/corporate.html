@@ -262,6 +262,15 @@
     .form-success .fs-mark { font-size: 40px; margin-bottom: 12px; }
     .form-success .fs-t { font-family: var(--font-display); font-size: 30px; letter-spacing: 0.03em; margin-bottom: 10px; }
     .form-success .fs-d { font-size: 14px; font-weight: 300; color: var(--gray-400); line-height: 1.65; }
+    /* The calendar needs more room than a 440px form column. Once the request
+       is in, the card takes the full width and moves above the copy, and the
+       frame runs to the card's edges (the card's side padding is 28px). */
+    .audit-grid.booking { grid-template-columns: 1fr; }
+    .audit-grid.booking .form-card { order: -1; width: 100%; max-width: 860px; margin-inline: auto; }
+    .form-success .fs-sched { margin: 22px -28px 0; overflow: hidden; background: #fff; }
+    .form-success .fs-sched iframe { display: block; width: 100%; height: 720px; border: 0; background: #fff; }
+    .form-success .fs-alt { margin-top: 16px; font-size: 12.5px; font-weight: 300; color: var(--gray-600); line-height: 1.7; }
+    .form-success .fs-alt a { color: var(--white); text-decoration: underline; }
 
     footer { border-top: 1px solid var(--border); padding-block: 40px; text-align: center; position: relative; z-index: 1; }
     .foot-logo { font-family: var(--font-display); font-size: 18px; letter-spacing: 0.08em; color: var(--gray-600); margin-bottom: 14px; }
@@ -300,6 +309,7 @@
   .nav-cta { white-space: nowrap; padding: 9px 12px; letter-spacing: .08em; }
 }
 </style>
+  <script type="module" src="/js/attribution.js"></script>
 </head>
 <body>
 
@@ -635,7 +645,14 @@
         <div class="form-success" id="audit-success">
           <div class="fs-mark">✓</div>
           <div class="fs-t">REQUEST <span style="color:var(--red);">RECEIVED.</span></div>
-          <div class="fs-d">Anthony will be in touch within one business day with session times that fit his calendar and the module he'd run for you.</div>
+          <div class="fs-d">Now choose your time. Pick a slot below and the Zoom link lands in your inbox the moment you book. Use the same email you just entered so your request and your session stay together.</div>
+          <div class="fs-sched">
+            <iframe id="audit-scheduler" title="Choose a time for your Alignment Audit" src="" allow="clipboard-write"></iframe>
+          </div>
+          <div class="fs-alt">
+            Calendar not loading? <a id="audit-scheduler-link" href="" target="_blank" rel="noopener">Open it in a new tab →</a><br>
+            Would you rather wait? Anthony will be in touch within one business day with times that fit and the module he'd run for you.
+          </div>
         </div>
 
         <form id="audit-form" novalidate>
@@ -733,5 +750,6 @@
 </footer>
 
 <script type="module" src="/js/corporate.js"></script>
+<script src="/js/consent-banner.js" defer></script>
 </body>
 </html>

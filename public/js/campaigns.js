@@ -640,6 +640,17 @@ async function openCampaignModal() {
       $('cf-err').style.display = 'block';
       return null;
     }
+    // "By stage", "By tag" or "Assigned to admin" with nothing chosen is an
+    // unfinished audience, not a request to mail every contact.
+    const unpicked = (filter.mode === 'stages' && !filter.stages.length) ? 'Tick at least one stage, or choose All CRM contacts.'
+      : (filter.mode === 'tags' && !filter.tags.length) ? 'Tick at least one tag, or choose All CRM contacts.'
+      : (filter.mode === 'owner' && !filter.ownerUid) ? 'Choose an admin, or choose All CRM contacts.'
+      : '';
+    if (unpicked) {
+      $('cf-err').textContent = unpicked;
+      $('cf-err').style.display = 'block';
+      return null;
+    }
     const bodyHtml = bodyText
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/\n/g, '<br/>');

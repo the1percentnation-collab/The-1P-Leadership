@@ -81,7 +81,13 @@ await write('companies/academy', { name: 'Academy', adminUids: [] });
 const reader = await account('reader@e2e.test', 'Jordan Reader');
 const second = await account('second@e2e.test', 'Sam Second');
 const late = await account('late@e2e.test', 'Lee Late');
-const anyEmailTo = (to) => emails.filter((m) => JSON.stringify(m.to || '').includes(to));
+// A new account also gets the portal's general welcome from onUserCreated,
+// as it does on the live page (which writes the profile before it claims).
+// That one is not the advance copy flow's email, so it is left out of every
+// count below: these checks pin what requestArcLink and claimArcCopy send.
+const isMemberWelcome = (m) => !!(m && m.metadata && m.metadata.type === 'welcome');
+const memberWelcomesTo = (to) => emails.filter((m) => isMemberWelcome(m) && JSON.stringify(m.to || '').includes(to));
+const anyEmailTo = (to) => emails.filter((m) => !isMemberWelcome(m) && JSON.stringify(m.to || '').includes(to));
 
 await t('signed out: no copy', async () => {
   const r = await call('claimArcCopy', { agreesToReview: true });
@@ -227,6 +233,15 @@ await t('a returning reader gets a fresh link that opens the book again', async 
   assert(again.uid === linkReader.uid, 'the fresh link made a second account');
   const c = await call('claimArcCopy', {}, again.token);
   assert(c.result && c.result.already === true, JSON.stringify(c));
+});
+
+await t('a new reader is one CRM contact, and the portal welcome goes out once', async () => {
+  for (let i = 0; i < 20 && !memberWelcomesTo('link@e2e.test').length; i++) await sleep(250);
+  assert(memberWelcomesTo('link@e2e.test').length === 1, `got ${memberWelcomesTo('link@e2e.test').length} portal welcomes`);
+  const contacts = await admin(async (db) => (await getDocs(collection(db, 'companies/academy/contacts'))).docs.map((d) => d.data()));
+  const mine = contacts.filter((x) => x.email === 'link@e2e.test');
+  assert(mine.length === 1, `the reader is ${mine.length} contacts`);
+  assert((mine[0].tags || []).includes('ARC Reader') && (mine[0].tags || []).includes('Member'), JSON.stringify(mine[0].tags));
 });
 
 await t('a fresh link for an unknown email sends nothing and answers the same', async () => {

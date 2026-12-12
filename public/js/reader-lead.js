@@ -26,7 +26,7 @@
 // Firebase connection opens the book rather than holding it hostage.
 
 import { functions, firebaseReady } from './firebase.js';
-import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { sendLead } from './lead-submit.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -62,7 +62,7 @@ export function hasBypass(params) {
 async function capture({ firstName, lastName, email, book, bookId, stage }) {
   if (!firebaseReady) throw new Error('The form is unavailable right now. Please refresh and try again.');
   const name = [firstName, lastName].filter(Boolean).join(' ').trim();
-  await httpsCallable(functions, 'submitLeadForm')({
+  await sendLead(functions)({
     formType: 'chapter-preview',
     name,
     email,

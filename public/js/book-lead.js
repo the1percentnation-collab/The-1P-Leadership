@@ -4,13 +4,13 @@
 // inline form handler on book.html.
 
 import { functions, firebaseReady } from './firebase.js';
-import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { sendLead } from './lead-submit.js';
 
 window.__1pSubmitBookingLead = async ({ name, email, phone, fields, consent }) => {
   if (!firebaseReady) {
     throw new Error('The form is unavailable right now. Please refresh and try again.');
   }
-  await httpsCallable(functions, 'submitLeadForm')({
+  await sendLead(functions)({
     formType: 'speaking', name, email, phone, fields, consent
   });
 };

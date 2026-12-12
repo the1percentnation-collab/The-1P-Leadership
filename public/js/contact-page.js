@@ -34,14 +34,16 @@ import {
   listCalls, setDoNotCall, recordSmsConsent, smsConsentSummary, dispositionMeta, callBlockReason,
   getGoogleCalendarStatus, getEmailSettings, listSequences, listEnrollments, enrollContact, stopEnrollment,
   escapeHtml, fmtDateTime, fmtDate, fmtMoney, toDate, listContacts,
-  listSources, sourceOptionsHtml, wireSourcePicker
+  listSources, sourceOptionsHtml, wireSourcePicker, setRecruitStage
 } from './crm.js';
+import { RECRUIT_TRACKS, RECRUIT_TRACK_IDS, recruitStages } from './recruiting-data.js';
 import { storedContactOrder, neighbours } from './crm-nav.js';
 import { signatureBlockHtml, DEFAULT_SIGNATURE } from './email-layout-core.js';
 import { dialer, onDialerEvent } from './dialer-core.js';
 import { mountTemplatePicker } from './merge-fields.js';
 import { resolveCrmCompany } from './company-resolver.js';
 import { PAGE, mayHaveMore, nextCap } from './paging-core.js';
+import { describeFirstTouch } from './lead-report-core.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -142,6 +144,12 @@ function renderContactHeader() {
 
   $('ct-stage').innerHTML = STAGES.map((s) =>
     `<option value="${s.id}" ${s.id === c.stage ? 'selected' : ''}>${escapeHtml(s.label)}</option>`).join('');
+  // Where they are in the recruiting pipeline, if they are in it. Picking a
+  // stage is the same move as dragging their card on /recruiting.
+  const here = recruitStages(c.recruitTrack).some((st) => st.id === c.recruitStage) ? `${c.recruitTrack}:${c.recruitStage}` : '';
+  $('ct-recruit').innerHTML = (here ? '' : '<option value="" selected>Not a recruit</option>')
+    + RECRUIT_TRACK_IDS.map((t) => `<optgroup label="${escapeHtml(RECRUIT_TRACKS[t].label)}">${RECRUIT_TRACKS[t].stages.map((st) =>
+      `<option value="${t}:${st.id}" ${here === `${t}:${st.id}` ? 'selected' : ''}>${escapeHtml(st.label)}</option>`).join('')}</optgroup>`).join('');
   const opts = state.admins.length ? state.admins.map((a) =>
     `<option value="${a.uid}" ${a.uid === c.ownerUid ? 'selected' : ''}>${escapeHtml(a.displayName || a.email || 'Unnamed admin')}</option>`)
     : [`<option value="${c.ownerUid || state.uid}">Me</option>`];
@@ -160,6 +168,10 @@ function renderContactHeader() {
   $('ct-phone').value = c.phone || '';
   $('ct-company').value = c.companyName || '';
   $('ct-source-detail').value = c.sourceDetail || '';
+  // Recorded once by the site when they first arrived; read-only here.
+  const cameFrom = describeFirstTouch(c.attribution);
+  $('ct-came-from').hidden = !cameFrom;
+  $('ct-came-from-text').textContent = cameFrom;
   $('ct-company').title = c.companyName || '';
 
   const dnc = $('ct-dnc');
@@ -654,6 +666,7 @@ function titleForActivity(a) {
     case 'manual_call': return 'Call logged';
     case 'manual_meeting': return 'Meeting logged';
     case 'voicemail_received': return 'Voicemail';
+    case 'purchase': return 'Purchase';
     default: return '';
   }
 }
@@ -668,12 +681,14 @@ function iconForActivity(type) {
     case 'import': return '⬆';
     case 'sequence_enrolled': return '⇶';
     case 'sequence_stopped': return '⏹';
+    case 'sequence_skipped': return '⚠';
     case 'dnc_added': return '⛔';
     case 'dnc_removed': return '✅';
     case 'sms_opt_out': return '⛔';
     case 'sms_opt_in': return '✅';
     case 'deal_created': return '◆';
     case 'deal_won': return '★';
+    case 'purchase': return '$';
     case 'voicemail_received': return '📨';
     case 'campaign': return '❏';
     case 'email_event': return '👁';
@@ -1306,7 +1321,7 @@ async function openSequenceModal() {
         <div class="crm-mini-row">
           <div class="crm-mini-main">
             <div class="crm-mini-title">${escapeHtml(e.sequenceName || e.sequenceId)}</div>
-            <div class="crm-mini-sub">Step ${(Number(e.currentStep) || 0) + 1} · next ${fmtDateTime(e.nextRunAt)}</div>
+            <div class="crm-mini-sub">Step ${(Number(e.currentStep) || 0) + 1} · next ${fmtDateTime(e.nextRunAt)}${Number(e.skippedCount) ? ` · ${Number(e.skippedCount)} not sent${e.lastSkipReason ? ': ' + escapeHtml(e.lastSkipReason) : ''}` : ''}</div>
           </div>
           <button class="crm-chip" data-seq-stop="${escapeHtml(e.id)}" data-seq-name="${escapeHtml(e.sequenceName || '')}">Stop</button>
         </div>`).join('')}` : ''}
@@ -1383,6 +1398,17 @@ function wire() {
       await Promise.all([refreshContact(), refreshTimeline()]);
       setStatus('Stage updated', 'ok');
     } catch (err) { e.target.value = from; setStatus('Error: ' + (err.message || err), 'err'); }
+  });
+  $('ct-recruit').addEventListener('change', async (e) => {
+    const [track, stage] = String(e.target.value || '').split(':');
+    if (!track || !stage) return;
+    try {
+      await setRecruitStage(state.companyId, state.contactId, track, stage);
+      // The server writes the timeline line a moment later.
+      await refreshContact();
+      setTimeout(() => { refreshTimeline().catch(() => {}); }, 1500);
+      setStatus('Recruiting stage updated', 'ok');
+    } catch (err) { setStatus('Error: ' + (err.message || err), 'err'); await refreshContact(); }
   });
   // Source saves on pick, like stage and owner, including a brand-new one.
   wireSourcePicker($('ct-source'), state.companyId, {

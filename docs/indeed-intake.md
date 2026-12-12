@@ -34,3 +34,4 @@ Nothing is texted or emailed to applicants.
 
 - Applicants go to the 1P CRM. To send them to another company, add `indeed-applicants` to `config/leadRouting`.
 - If you have a CRM sequence that starts on the **Recruiting** or **Indeed applicant** tag, new applicants enroll in it automatically.
+- A sequence step set to 0 hours goes out the moment the applicant is added, so check the first step's copy before you switch such a sequence on. `backfillLast60Days` adds everyone at once: the first 40 get that step straight away and the rest follow over the next few clock runs.
