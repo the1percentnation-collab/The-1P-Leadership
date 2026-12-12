@@ -78,22 +78,98 @@ t('opted-out is refused even with consent on record', /opted out/.test(smsSendBl
 t('a missing contact is refused', smsSendBlockReason(null) !== null);
 t('consent recorded manually (recordSmsConsent shape) is allowed',
   smsSendBlockReason({ phone: '+1', smsConsent: true, smsConsentText: 'Consent recorded by Anthony: asked on call' }) === null);
-t('an inbound texter (webhook shape) is allowed',
-  smsSendBlockReason({ phone: '+1', source: 'SMS', smsConsent: true, smsConsentText: 'Texted us first from +14055550102' }) === null);
+
+// ── 3b. Texting first is permission to answer, and nothing more ──
+const texter = { phone: '+1', source: 'SMS', smsConversationalAt: new Date(), smsConversationalText: 'Texted us first from +14055550102' };
+t('someone who texted first can be answered one to one', smsSendBlockReason(texter, 'reply') === null);
+t('…but gets no automated text about an inquiry', /texted first/.test(smsSendBlockReason(texter, 'follow-up') || ''), String(smsSendBlockReason(texter, 'follow-up')));
+t('…and no marketing text', /texted first/.test(smsSendBlockReason(texter, 'marketing') || ''));
+t('…and an unnamed purpose is held to the form-consent rule', smsSendBlockReason(texter) !== null);
+// Records written before this rule kept it in the consent fields.
+const legacyTexter = { phone: '+1', source: 'SMS', smsConsent: true, smsConsentText: 'Texted us first from +14055550102' };
+t('an older texted-first record can still be answered', smsSendBlockReason(legacyTexter, 'reply') === null);
+t('…and is not read as a ticked box', smsSendBlockReason(legacyTexter, 'follow-up') !== null && smsSendBlockReason(legacyTexter, 'marketing') !== null && smsSendBlockReason(legacyTexter) !== null);
+t('a texter who replied STOP cannot be answered', /opted out/.test(smsSendBlockReason({ ...texter, smsOptedOut: true }, 'reply') || ''));
+t('a phone number alone is never consent, even for a reply',
+  smsSendBlockReason({ phone: '+14055550100' }, 'reply') !== null && smsSendBlockReason({ phone: '+14055550100' }, 'marketing') !== null);
+t('a declined box is not opened by the reply purpose', /declined SMS consent/.test(smsSendBlockReason({ phone: '+1', smsConsent: false }, 'reply') || ''));
+
+// ── 3c. A marketing text needs the second box as well as the first ──
+const mktLabelText = 'By checking this box, you agree to receive marketing and promotional text messages from The One Percent Nation, including special offers, discounts, and new program updates.';
+const bothBoxes = { ...viaFinancial, marketingConsent: true, marketingConsentAt: new Date(), marketingConsentText: mktLabelText };
+t('first box only: a follow-up text is allowed', smsSendBlockReason(viaFinancial, 'follow-up') === null);
+t('first box only: a marketing text is refused', /second consent box/.test(smsSendBlockReason(viaFinancial, 'marketing') || ''), String(smsSendBlockReason(viaFinancial, 'marketing')));
+t('both boxes: a marketing text is allowed', smsSendBlockReason(bothBoxes, 'marketing') === null);
+t('the earlier wording of the second box counts too',
+  smsSendBlockReason({ ...bothBoxes, marketingConsentText: 'By checking this box, you agree to receive marketing and promotional messages from The One Percent Nation.' }, 'marketing') === null);
+t('second box only, first box not ticked: refused',
+  smsSendBlockReason({ phone: '+1', smsConsent: false, marketingConsent: true, marketingConsentText: mktLabelText }, 'marketing') !== null);
+t('email marketing opt-in from a form with no SMS box is not the second box',
+  /second consent box/.test(smsSendBlockReason({ ...viaFinancial, marketingConsent: true, marketingConsentText: 'Opted in via product interest form' }, 'marketing') || ''));
+t('the Academy signup box is not the second box',
+  /second consent box/.test(smsSendBlockReason({ ...viaFinancial, marketingConsent: true, marketingConsentText: 'I agree to receive calls, text messages (SMS), and emails from The One Percent Nation' }, 'marketing') || ''));
+t('the second box survives a later form rewriting the email wording',
+  smsSendBlockReason({ ...viaFinancial, marketingConsent: true, marketingConsentText: 'Opted in via early-access form', smsMarketingConsent: true }, 'marketing') === null);
+t('both boxes and a STOP: refused', /opted out/.test(smsSendBlockReason({ ...bothBoxes, smsOptedOut: true }, 'marketing') || ''));
+t('a texter with the second box on an old form still gets no marketing text',
+  smsSendBlockReason({ ...texter, marketingConsent: true, marketingConsentText: mktLabelText }, 'marketing') !== null);
 
 // ── 4. Both send paths use the one gate ──
 const sendSms = slice(src, 'exports.sendSms = onCall(', 'exports.telnyxInboundWebhook');
-t('sendSms calls smsSendBlockReason', /smsSendBlockReason\(cSnap\.data\(\)\)/.test(sendSms));
+t('sendSms calls smsSendBlockReason as a reply', /smsSendBlockReason\(cSnap\.data\(\), 'reply'\)/.test(sendSms));
 t('sendSms has no inline consent check of its own', !/smsConsent ===|smsConsent !==|smsOptedOut ===/.test(sendSms));
 const seq = slice(src, "if (step.channel === 'sms')", "if (step.channel === 'email')");
-t('sequence sender calls smsSendBlockReason', /smsSendBlockReason\(contact\)/.test(seq));
+t('sequence sender calls smsSendBlockReason, marketing by default',
+  /smsSendBlockReason\(contact, seq\.smsPurpose === 'inquiry' \? 'follow-up' : 'marketing'\)/.test(seq));
+t('only the reply path may use the reply purpose', (src.match(/smsSendBlockReason\(.*, 'reply'\)/g) || []).length === 1);
+t('every send through Telnyx goes through the one helper that adds the brand',
+  (src.match(/telnyx\('POST', '\/messages'/g) || []).length === 1 && /withSmsBrand\(body\)/.test(grab('sendTelnyxSms')));
 t('sequence sender has no inline consent check of its own', !/smsConsent ===|smsConsent !==|smsOptedOut ===/.test(seq));
 t('the gate itself requires smsConsent === true', /smsConsent !== true/.test(grab('smsSendBlockReason')));
 
-// ── 5. The inbound webhook records consent to reply, never on a STOP ──
+// ── 5. An inbound text is conversational consent only ──
 const inbound = slice(src, 'exports.telnyxInboundWebhook = onRequest(', 'exports.telnyxStatusWebhook');
-t('inbound webhook records smsConsent for a first-time texter', /Texted us first from/.test(inbound) && /smsConsent: true/.test(inbound));
-t('inbound webhook does not record consent on a STOP keyword', /!STOP_WORDS\.includes\(kw\) && contactDoc\.data\(\)\.smsConsent !== true/.test(inbound));
+t('inbound webhook records a texter in the conversational fields', /Texted us first from/.test(inbound) && /smsConversationalAt: FV\.serverTimestamp\(\)/.test(inbound));
+t('inbound webhook never writes the form consent fields',
+  !/smsConsent:|smsConsentAt|smsConsentText|marketingConsent|smsMarketingConsent/.test(inbound.replace(/meta: \{[^\n]*\}/g, '')));
+t('inbound webhook records nothing conversational on a STOP keyword', /!STOP_WORDS\.includes\(kw\) && contactDoc\.data\(\)\.smsOptedOut !== true/.test(inbound));
+t('a first-time texter is created with automations held', /_automationSuppressed: true/.test(inbound) && /createdHere \? \{ _automationSuppressed: FV\.delete\(\) \}/.test(inbound));
+t('inbound webhook starts no sequence', !/autoEnroll\(/.test(inbound));
+
+// ── 6. HELP is answered with the filed message, or not at all ──
+const help = slice(src, 'function smsHelpReply(', 'exports.telnyxInboundWebhook = onRequest(');
+t('the HELP message comes from configuration, not from code', /process\.env\.SMS_HELP_REPLY/.test(help) && !/the1pnation\.com|@/.test(help.replace(/\/\*\*[\s\S]*?\*\//g, '')));
+t('unset means silent', /if \(!reply\) return 'not configured'/.test(help));
+t('the HELP reply is sent word for word', /sendTelnyxSms\(\{ to, body: reply, exact: true \}\)/.test(help));
+t('the HELP reply is capped per number', /action: 'smsHelpReply'/.test(help) && /max: 3/.test(help));
+t('HELP grants no consent', !/smsConsent|marketingConsent/.test(help));
+const wf = rd('.github/workflows/firebase-deploy-backend.yml');
+t('the deploy passes the HELP message through', /SMS_HELP_REPLY: \$\{\{ secrets\.SMS_HELP_REPLY \}\}/.test(wf) && /TELNYX_MESSAGING_PROFILE_ID SMS_HELP_REPLY/.test(wf));
+
+// ── 7. The second box has fields of its own, written once ──
+const rfc = grab('recordFormConsent');
+t('the second box is stored in its own fields', /consentPatch\.smsMarketingConsent = true/.test(rfc) && /smsMarketingConsentText = consentTextFor\('marketing'\)/.test(rfc));
+t('…only where the two boxes were shown', rfc.indexOf('smsMarketingConsent = true') < rfc.indexOf('} else if (consent) {'));
+t('…and never rewritten once recorded', /const already = prior\.exists && prior\.data\(\)\.smsMarketingConsent === true/.test(rfc) && /!otherNumber && !already/.test(rfc));
+t('the existing consent fields are written as before',
+  /consentPatch\.smsConsentText = consentTextFor\('sms'\) \|\| fallbackText/.test(rfc) && /consentPatch\.marketingConsentText = consentTextFor\('marketing'\) \|\| fallbackText/.test(rfc));
+
+// ── 7b. No browser can write what the gate reads ──
+const rulesSrc = rd('firestore.rules');
+const contactRule = rulesSrc.slice(rulesSrc.indexOf('match /contacts/{contactId}'), rulesSrc.indexOf('match /notes/'));
+for (const f of ['marketingConsent', 'marketingConsentAt', 'marketingConsentText', 'smsMarketingConsent', 'smsMarketingConsentAt',
+  'smsMarketingConsentText', 'smsConversationalAt', 'smsConversationalFirstAt', 'smsConversationalText', 'smsOptedOut', 'smsOptedOutAt', 'smsOptedInAt']) {
+  t(`rules keep ${f} server-written, on create and on update`, (contactRule.match(new RegExp(`'${f}'`, 'g')) || []).length === 2);
+}
+
+// ── 8. The CRM screens follow the same rule, and the editor asks ──
+const crmJs = rd('public/js/crm.js');
+t('the contact card allows a reply to someone who texted first', /export function smsReplyAllowed\(c\)/.test(crmJs) && /c\.smsConsent === true \|\| !!c\.smsConversationalAt/.test(crmJs));
+t('…and never after STOP', /if \(!c \|\| c\.smsOptedOut === true\) return false;/.test(crmJs));
+t('the card says replies only', /Texted you first\. You can reply; sequence and marketing texts are not sent\./.test(crmJs));
+t('a new sequence texts as marketing unless told otherwise', /smsPurpose: data\.smsPurpose === 'inquiry' \? 'inquiry' : 'marketing'/.test(crmJs));
+const seqPage = rd('public/js/sequences-page.js');
+t('the sequence editor asks what its texts are for', /id="seq-sms-purpose"/.test(seqPage) && /ticked both text consent boxes/.test(seqPage));
 
 console.log(fails ? `\n${fails} failed` : '\nall passed');
 process.exit(fails ? 1 : 0);

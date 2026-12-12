@@ -310,10 +310,13 @@ async function telnyx(method, path, body, { raw = false } = {}) {
  * message id goes in the same `twilioSid` field, which is the indexed key the
  * status webhook looks messages up by.
  */
-async function sendTelnyxSms({ to, body }) {
+async function sendTelnyxSms({ to, body, exact = false }) {
   const cfg = telnyxSmsConfig();
   if (!cfg.ok) throw new Error('Telnyx SMS is not configured: missing ' + cfg.missing.join(', '));
-  const payload = { from: cfg.from, to, text: String(body).slice(0, 1600) };
+  // Every text names the sender first, as the carrier campaign's samples do.
+  // `exact` is for the one message that is filed word for word: the HELP reply.
+  const text = (exact ? String(body == null ? '' : body) : withSmsBrand(body)).slice(0, 1600);
+  const payload = { from: cfg.from, to, text };
   if (cfg.profileId) payload.messaging_profile_id = cfg.profileId;
   const data = await telnyx('POST', '/messages', payload);
   const sid = (data && data.id) || ('tx_' + Date.now());
@@ -321,7 +324,17 @@ async function sendTelnyxSms({ to, body }) {
   // arrives later on the status webhook.
   const recipient = data && Array.isArray(data.to) ? data.to[0] : null;
   const status = (recipient && recipient.status) || 'queued';
-  return { sid, status, from: cfg.from };
+  // `text` is what was sent, brand prefix included, so the conversation and
+  // the timeline record the message the person received.
+  return { sid, status, from: cfg.from, text };
+}
+
+// The name every outbound text opens with. One place, so no send path can
+// forget it and none can add it twice.
+const SMS_BRAND_PREFIX = 'The One Percent Nation: ';
+function withSmsBrand(body) {
+  const t = String(body == null ? '' : body).trim();
+  return t.toLowerCase().startsWith(SMS_BRAND_PREFIX.trim().toLowerCase()) ? t : SMS_BRAND_PREFIX + t;
 }
 
 // ────────────────────────────────────────────────────────────────
@@ -10491,15 +10504,44 @@ function reminderHtml(title, lines) {
  * an explicit decline, or no record at all (imports, manual entry) — is a
  * refusal, with a reason that says which. STOP always wins.
  */
-function smsSendBlockReason(contact) {
+function smsSendBlockReason(contact, purpose) {
   if (!contact) return 'Contact not found.';
   if (contact.smsOptedOut === true) {
     return 'This contact has opted out of SMS (replied STOP) and cannot be messaged.';
   }
-  if (contact.smsConsent !== true) {
-    return contact.smsConsent === false
-      ? 'This contact declined SMS consent when they registered. Record consent on their record first.'
-      : 'No SMS consent is on record for this contact. Record consent on their record first.';
+  // What the text is for decides which consent it needs:
+  //   'reply'      one person answering one person, from the CRM
+  //   'follow-up'  an automated text about their inquiry, booking or program
+  //   'marketing'  an automated promotional text
+  // Anything unnamed is held to the follow-up rule, as before.
+  //
+  // Texting us first is permission to answer, and nothing more. Records from
+  // before that rule stored it as smsConsent with this wording; they are read
+  // as conversational here and never rewritten.
+  const textedFirst = /^Texted us first/.test(String(contact.smsConsentText || ''));
+  const conversational = !!contact.smsConversationalAt || (contact.smsConsent === true && textedFirst);
+  const boxOne = contact.smsConsent === true && !textedFirst;
+  if (purpose === 'reply' && (boxOne || conversational)) return null;
+  if (!boxOne) {
+    if (conversational) {
+      return 'This contact texted first and has not given SMS consent on a form. You can reply to them one to one; automated and marketing texts are not sent.';
+    }
+    if (contact.smsConsent !== true) {
+      return contact.smsConsent === false
+        ? 'This contact declined SMS consent when they registered. Record consent on their record first.'
+        : 'No SMS consent is on record for this contact. Record consent on their record first.';
+    }
+  }
+  if (purpose === 'marketing') {
+    // The second box. `marketingConsent` alone is not it: forms with no SMS
+    // box set that field for email. The box is on record when this text field
+    // holds the wording the box showed, or the dedicated flag is set.
+    const boxTwo = contact.smsMarketingConsent === true
+      || (contact.marketingConsent === true
+        && /^By checking this box, you agree to receive marketing and promotional/.test(String(contact.marketingConsentText || '')));
+    if (!boxTwo) {
+      return 'No marketing text consent is on record for this contact (the second consent box). Marketing texts are not sent.';
+    }
   }
   return null;
 }
@@ -10528,7 +10570,8 @@ exports.sendSms = onCall(
     if (!cSnap.exists) throw new HttpsError('not-found', 'Contact not found.');
     const to = normalizePhone(cSnap.data().phone);
     if (!to) throw new HttpsError('failed-precondition', 'Contact has no phone number.');
-    const blocked = smsSendBlockReason(cSnap.data());
+    // A text typed in the CRM is one person answering one person.
+    const blocked = smsSendBlockReason(cSnap.data(), 'reply');
     if (blocked) throw new HttpsError('failed-precondition', blocked);
 
     let msg;
@@ -10537,21 +10580,22 @@ exports.sendSms = onCall(
     } catch (e) {
       throw new HttpsError('internal', 'SMS send failed: ' + (e && e.message));
     }
+    const sent = msg.text || String(body);
 
     const FV = admin.firestore.FieldValue;
     const convRef = db.collection('companies').doc(companyId).collection('conversations').doc(contactId);
     await convRef.set({
       contactId, contactPhone: to, channel: 'sms',
-      lastMessageAt: FV.serverTimestamp(), lastMessageText: String(body).slice(0, 200), lastDirection: 'out',
+      lastMessageAt: FV.serverTimestamp(), lastMessageText: sent.slice(0, 200), lastDirection: 'out',
       updatedAt: FV.serverTimestamp(), createdAt: FV.serverTimestamp()
     }, { merge: true });
     await convRef.collection('messages').doc(msg.sid).set({
-      direction: 'out', body: String(body), fromNumber: from, toNumber: to,
+      direction: 'out', body: sent, fromNumber: from, toNumber: to,
       status: msg.status || 'sent', twilioSid: msg.sid, provider: 'telnyx',
       sentByUid: request.auth.uid, createdAt: FV.serverTimestamp()
     });
     await cRef.collection('activities').add({
-      type: 'manual_sms', description: 'SMS sent: ' + String(body).slice(0, 120),
+      type: 'manual_sms', description: 'SMS sent: ' + sent.slice(0, 120),
       actorUid: request.auth.uid, actorName: 'You', createdAt: FV.serverTimestamp(), meta: { direction: 'out' }
     });
     await cRef.set({
@@ -10712,6 +10756,40 @@ function telnyxMessagePayload(req) {
   };
 }
 
+const SMS_HELP_WORDS = ['HELP', 'INFO'];
+
+/** The HELP reply as filed with the carrier campaign, or '' when not set. */
+function smsHelpReply() {
+  return (process.env.SMS_HELP_REPLY || '').trim();
+}
+
+/**
+ * Answer a HELP keyword. Sent exactly as configured, because the wording is
+ * part of the carrier filing. At most three an hour to one number, so two
+ * auto-responders can never talk to each other. Returns what happened.
+ */
+async function answerSmsHelp(db, companyId, contactRef, convRef, { to, from }) {
+  const reply = smsHelpReply();
+  if (!reply) return 'not configured';
+  if (!telnyxSmsConfig().ok) return 'texting is not set up';
+  try {
+    await enforceRateLimit(db, { action: 'smsHelpReply', key: String(to), max: 3, windowSec: 3600 });
+  } catch (e) { return 'held: hourly limit'; }
+  const FV = admin.firestore.FieldValue;
+  const msg = await sendTelnyxSms({ to, body: reply, exact: true });
+  await convRef.collection('messages').doc(msg.sid).set({
+    direction: 'out', body: msg.text || reply, fromNumber: msg.from || from, toNumber: to,
+    status: msg.status || 'sent', twilioSid: msg.sid, provider: 'telnyx',
+    sentByUid: 'auto-help', createdAt: FV.serverTimestamp()
+  });
+  await contactRef.collection('activities').add({
+    type: 'sms_auto_reply', description: 'Answered HELP with the help message.',
+    actorUid: 'system', actorName: 'Automation', createdAt: FV.serverTimestamp(),
+    meta: { direction: 'out', keyword: 'HELP' }
+  });
+  return 'sent';
+}
+
 exports.telnyxInboundWebhook = onRequest(
   { cors: false, invoker: 'public' },
   async (req, res) => {
@@ -10733,14 +10811,20 @@ exports.telnyxInboundWebhook = onRequest(
         let contactDoc = null;
         const q1 = await contactsRef.where('phone', '==', from).limit(1).get();
         if (!q1.empty) contactDoc = q1.docs[0];
+        let createdHere = false;
         if (!contactDoc) {
+          // A number that texts us out of nowhere has asked for an answer,
+          // not for a sequence. The flag keeps "new contact" automations from
+          // starting; it is cleared at the end of this handler.
           const newRef = await contactsRef.add({
             name: from, email: null, phone: from, companyName: null,
             source: 'SMS', stage: 'new', tags: [], ownerUid: null,
+            _automationSuppressed: true,
             createdAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp(),
             createdBy: 'telnyx', lastActivityAt: FV.serverTimestamp()
           });
           contactDoc = await newRef.get();
+          createdHere = true;
         }
         const contactId = contactDoc.id;
         const convRef = db.collection('companies').doc(cid).collection('conversations').doc(contactId);
@@ -10785,27 +10869,41 @@ exports.telnyxInboundWebhook = onRequest(
           });
         }
 
-        // Someone who texts us first has asked for a reply. Under the strict
-        // send gate that has to be on record or the conversation cannot be
-        // answered. A STOP in the same message wins: smsOptedOut is checked
-        // before consent, and we do not record consent on a STOP.
-        if (!STOP_WORDS.includes(kw) && contactDoc.data().smsConsent !== true
-            && contactDoc.data().smsOptedOut !== true) {
+        // Someone who texts us first has asked for a reply, and only that. It
+        // is recorded as conversational consent in its own fields: the form
+        // consent fields (smsConsent and its wording and time) are never
+        // written here, so a text can never stand in for a ticked box. The
+        // send gate lets a person answer them one to one and refuses every
+        // automated or marketing text. A STOP in the same message wins.
+        if (!STOP_WORDS.includes(kw) && contactDoc.data().smsOptedOut !== true) {
+          const first = !contactDoc.data().smsConversationalAt;
           const inboundText = `Texted us first from ${from}`;
           await contactDoc.ref.set({
-            smsConsent: true, smsConsentAt: FV.serverTimestamp(), smsConsentText: inboundText,
-            smsConsentDeclinedAt: FV.delete()
+            smsConversationalAt: FV.serverTimestamp(),
+            ...(first ? { smsConversationalText: inboundText, smsConversationalFirstAt: FV.serverTimestamp() } : {})
           }, { merge: true });
-          await contactDoc.ref.collection('activities').add({
-            type: 'consent_updated', description: 'SMS consent: ' + inboundText + '.',
-            actorUid: 'telnyx', actorName: from, createdAt: FV.serverTimestamp(),
-            meta: { channel: 'inbound-sms', smsConsent: true, consentText: { sms: inboundText } }
-          });
+          if (first) {
+            await contactDoc.ref.collection('activities').add({
+              type: 'consent_updated',
+              description: 'Texted us first. Replies are allowed; automated and marketing texts are not.',
+              actorUid: 'telnyx', actorName: from, createdAt: FV.serverTimestamp(),
+              meta: { channel: 'inbound-sms', conversational: true, smsConsent: null, consentText: { conversational: inboundText } }
+            });
+          }
+        }
+
+        // HELP is answered with the message filed with the carrier campaign,
+        // word for word, when that message is configured here. Unset means
+        // the carrier side answers it and this stays silent.
+        if (SMS_HELP_WORDS.includes(kw)) {
+          try { await answerSmsHelp(db, cid, contactDoc.ref, convRef, { to: from, from: to }); }
+          catch (e) { console.warn('[telnyxInbound] HELP reply failed:', e && e.message); }
         }
 
         await contactDoc.ref.set({
           lastActivityAt: FV.serverTimestamp(),
-          ...lastContactedFields('sms', 'in')
+          ...lastContactedFields('sms', 'in'),
+          ...(createdHere ? { _automationSuppressed: FV.delete() } : {})
         }, { merge: true });
       }
     } catch (e) { console.warn('[telnyxInbound]', e && e.message); }
@@ -12675,7 +12773,11 @@ async function executeSequenceStep(db, companyId, enrollment, step, seq) {
   subject = renderMergeServer(subject, ctx);
 
   if (step.channel === 'sms') {
-    const blocked = smsSendBlockReason(contact);
+    // A sequence's texts are marketing unless the sequence says they are
+    // about the person's own inquiry, booking or program. Marketing needs
+    // both consent boxes; the other needs the first. Someone who only texted
+    // us is never sent either.
+    const blocked = smsSendBlockReason(contact, seq.smsPurpose === 'inquiry' ? 'follow-up' : 'marketing');
     if (blocked) return 'skipped: ' + blocked;
     const to = normalizePhone(contact.phone);
     if (!to) return 'skipped: no phone';
@@ -12688,6 +12790,7 @@ async function executeSequenceStep(db, companyId, enrollment, step, seq) {
     const holdUntil = smsQuietUntil(Date.now(), sequenceQuietHours(coSnap.exists ? coSnap.data() : null));
     if (holdUntil) return { deferUntil: holdUntil, outcome: 'waiting: quiet hours' };
     const msg = await sendTelnyxSms({ to, body });
+    body = msg.text || body; // what was sent, brand prefix included
     const convRef = db.collection('companies').doc(companyId).collection('conversations').doc(contact.id);
     await convRef.set({
       contactId: contact.id, contactPhone: to, channel: 'sms',
@@ -18734,6 +18837,19 @@ async function recordFormConsent(db, ref, { parsed, source, channel, fallbackTex
       consentPatch.marketingConsent = true;
       consentPatch.marketingConsentAt = FV.serverTimestamp();
       consentPatch.marketingConsentText = consentTextFor('marketing') || fallbackText;
+      // The second SMS box, in fields of its own. `marketingConsent` is also
+      // set by forms that show no SMS box, for email, and a later one of
+      // those rewrites its wording. These three are written only here, when
+      // the box was shown and ticked, and are what a marketing text checks.
+      // Held, like the first box, when the form's number is not the one on file.
+      // Written once: the first time the box was ticked is the record.
+      const otherNumber = !!(phone !== undefined && onFile && digits(phone) !== onFile);
+      const already = prior.exists && prior.data().smsMarketingConsent === true;
+      if (!otherNumber && !already) {
+        consentPatch.smsMarketingConsent = true;
+        consentPatch.smsMarketingConsentAt = FV.serverTimestamp();
+        consentPatch.smsMarketingConsentText = consentTextFor('marketing') || fallbackText;
+      }
     }
   } else if (consent) {
     consentPatch.marketingConsent = true;

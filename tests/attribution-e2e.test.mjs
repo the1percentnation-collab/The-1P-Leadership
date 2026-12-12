@@ -260,7 +260,7 @@ await t('switched on with a real number, a hot lead sends one text with the link
   const sms = texts[0];
   assert(sms.to === ALERT_NUMBER, 'sent to ' + sms.to);
   assert(sms.from === '+14055550100', 'sent from ' + sms.from);
-  assert(sms.text === `1P hot lead: Speaking request. Planner Six (Plains Credit Union). https://the1pnation.com/contact.html?id=${six.id}`, sms.text);
+  assert(sms.text === `The One Percent Nation: 1P hot lead: Speaking request. Planner Six (Plains Credit Union). https://the1pnation.com/contact.html?id=${six.id}`, sms.text);
   assert(await until(async () => (await bell()).some((n) => n.id === `hotlead_${six.id}_speaking-request`)), 'the bell did not ring as well');
   await sleep(1500);
   assert(texts.length === 1, 'the same lead was texted twice');
@@ -314,7 +314,7 @@ await t('an admin\'s test text goes to the saved number, never one passed in', a
   assert(texts.length === before + 1, 'texts sent: ' + (texts.length - before));
   const sms = texts[texts.length - 1];
   assert(sms.to === ALERT_NUMBER, 'sent to ' + sms.to);
-  assert(sms.text === '1P CRM test: hot lead texts will arrive at this number.', sms.text);
+  assert(sms.text === 'The One Percent Nation: 1P CRM test: hot lead texts will arrive at this number.', sms.text);
   assert(j.result.to.endsWith('0111') && !j.result.to.includes('405555'), 'the number came back unmasked: ' + j.result.to);
 });
 
@@ -360,7 +360,7 @@ await t('an executive\'s assessment is recorded with its source and alerts the o
   assert(c.attribution.channel === 'Paid social' && c.attribution.campaign === 'team-assessment' && c.attribution.landing === '/assessment', JSON.stringify(c.attribution));
   assert(await until(async () => (await bell()).some((n) => n.id === `hotlead_${ten.id}_priority-lead`)), 'no bell for a Priority Lead');
   assert(await until(() => texts.length === before + 1), 'no text for a Priority Lead');
-  assert(texts[texts.length - 1].text.startsWith('1P hot lead: Priority Lead. Exec Ten'), texts[texts.length - 1].text);
+  assert(texts[texts.length - 1].text.startsWith('The One Percent Nation: 1P hot lead: Priority Lead. Exec Ten'), texts[texts.length - 1].text);
   assert(await until(() => emails.some((m) => JSON.stringify(m).includes('ten@lead.test') && JSON.stringify(m).includes('Came from'))), 'the Priority Lead email does not say where they came from');
 });
 
