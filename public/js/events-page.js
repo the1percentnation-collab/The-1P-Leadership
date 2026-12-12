@@ -684,7 +684,7 @@ function openRegisterModal(event) {
         <label class="c-invite-label" for="c-reg-email">Email</label>
         <input id="c-reg-email" class="c-ch-input" type="email" maxlength="200" value="${escapeHtml(meEmail)}">
 
-        <label class="c-invite-label" for="c-reg-phone">Phone</label>
+        <label class="c-invite-label" for="c-reg-phone">Phone (optional)</label>
         <input id="c-reg-phone" class="c-ch-input" type="tel" maxlength="40" placeholder="+1 (555) 000-0000">
 
         <label class="c-invite-label" for="c-reg-address">Address</label>
@@ -695,7 +695,7 @@ function openRegisterModal(event) {
 
         <label class="c-reg-consent">
           <input id="c-reg-consent" type="checkbox">
-          <span>I want to register for this event and agree to receive updates from The One Percent Nation.</span>
+          <span>I want to register for this event and agree to receive emails about it from The One Percent Nation.</span>
         </label>
 
         <div class="c-invite-actions">
