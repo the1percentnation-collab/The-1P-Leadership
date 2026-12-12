@@ -15,7 +15,7 @@ import { sendLead } from './lead-submit.js';
 
 window.__1pContactLead = async ({ name, email, phone, topic, message }) => {
   if (!firebaseReady) {
-    throw new Error('The form is unavailable right now. Please refresh and try again, or email the1percentnation@gmail.com.');
+    throw new Error('The form is unavailable right now. Please refresh and try again, or email anthonybrown@the1pnation.com.');
   }
   await sendLead(functions)({
     formType: 'contact',
