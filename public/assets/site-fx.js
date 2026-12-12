@@ -96,7 +96,7 @@
       } catch (err) {
         var em = String((err && err.message) || '').trim();
         var shown = /^functions\/(invalid-argument|resource-exhausted|failed-precondition)$/.test(String((err && err.code) || '')) && em && !/^internal$/i.test(em);
-        say(shown ? em : 'We could not sign you up just now. Email the1percentnation@gmail.com and we will add you.', 'error');
+        say(shown ? em : 'We could not sign you up just now. Email anthonybrown@the1pnation.com and we will add you.', 'error');
       } finally {
         nlBtn.disabled = false;
       }
