@@ -50,6 +50,26 @@ ok('insurance is live: no "coming soon", no waitlist, no "licensing in progress"
   assert(/Request a conversation/.test(ins));
 });
 
+ok('the insurance card names the kinds of coverage a life license covers', () => {
+  const list = page.slice(page.indexOf('id="ins-services"'), page.indexOf('</ul>', page.indexOf('id="ins-services"')));
+  const names = [...list.matchAll(/<strong>([^<]+)<\/strong>/g)].map((m) => m[1]);
+  ['Term life', 'Whole life', 'Indexed universal life (IUL)', 'Final expense', 'Living benefits', 'Business coverage', 'Financial needs analysis']
+    .forEach((n) => assert(names.includes(n), `missing ${n}`));
+  assert(page.indexOf('id="ins-services"') < page.indexOf('id="ins-form"'), 'the list sits above the form');
+});
+
+ok('that list offers nothing outside the license and makes no promise', () => {
+  const start = page.indexOf('id="ins-services"');
+  const list = strip(page.slice(start, page.indexOf('</ul>', start)));
+  // Variable products and investment or retirement-plan help need the
+  // securities license; health and disability need their own license.
+  // Annuities stay off until the Oklahoma annuity training is confirmed done.
+  [/variable/i, /annuit/i, /401\s*\(?k\)?/i, /\bIRA\b/, /invest/i, /securit/i, /health insurance/i, /disability/i, /medicare/i,
+    /guarantee/i, /tax.?free|tax.?advantaged/i, /risk.?free/i, /lowest|cheapest|best rate/i, /\$\s?\d/, /returns?\b/i]
+    .forEach((re) => assert(!re.test(list), `services list uses ${re}`));
+  assert(/riders are not part of every policy and may add cost/.test(section('insurance')));
+});
+
 ok('the meta descriptions no longer call insurance coming soon', () => {
   const metas = [...page.matchAll(/(?:name|property)="(?:description|og:description|twitter:description)" content="([^"]*)"/g)].map((m) => m[1]);
   assert.strictEqual(metas.length, 3);
