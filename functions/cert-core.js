@@ -104,6 +104,133 @@ function licenseStanding(expiresAtMs, nowMs, graceDays) {
   return now < exp + grace ? 'grace' : 'lapsed';
 }
 
+// ── Renewal reminders ────────────────────────────────────────────────────
+// A license used to expire in silence: the coach found out when the directory
+// listing disappeared. Three reminders ahead of the date, one notice on the
+// day it passes, one when the grace window closes.
+const DAY_MS = 24 * 60 * 60 * 1000;
+const LICENSE_REMINDER_DAYS = [60, 30, 7];
+// After this long past the grace window, a "your license lapsed" note is old
+// news. It also keeps the day this ships from writing to every coach who
+// lapsed long ago.
+const LICENSE_LAPSED_NOTICE_DAYS = 30;
+
+/**
+ * The renewal reminder due at `nowMs`, or null.
+ *
+ *   { mark: '60' | '30' | '7' | 'expired' | 'lapsed', daysLeft }
+ *
+ * `sent` is the list of marks already sent for THIS expiry date. Only the
+ * tightest mark that applies is ever due: a coach first seen 20 days out gets
+ * the 30-day note once and then the 7-day one, never the 60 and the 30
+ * together. A revoked credential gets nothing.
+ */
+function licenseReminderDue({ expiresAtMs, nowMs, graceDays, sent, status } = {}) {
+  if (status === 'revoked') return null;
+  const exp = Number(expiresAtMs);
+  const now = Number(nowMs);
+  if (!Number.isFinite(exp) || exp <= 0 || !Number.isFinite(now)) return null;
+  const had = new Set((Array.isArray(sent) ? sent : []).map(String));
+  const daysLeft = Math.ceil((exp - now) / DAY_MS);
+  let mark = null;
+  const standing = licenseStanding(exp, now, graceDays);
+  if (standing === 'active') {
+    const tightest = LICENSE_REMINDER_DAYS.filter((d) => daysLeft <= d).pop();
+    mark = tightest ? String(tightest) : null;
+  } else if (standing === 'grace') {
+    mark = 'expired';
+  } else if (standing === 'lapsed') {
+    const grace = Math.max(0, Number(graceDays) || 0) * DAY_MS;
+    if (now < exp + grace + LICENSE_LAPSED_NOTICE_DAYS * DAY_MS) mark = 'lapsed';
+  }
+  if (!mark || had.has(mark)) return null;
+  return { mark, daysLeft };
+}
+
+/** "March 4, 2027", on the Central calendar the rest of the portal uses. */
+function licenseDate(ms, timeZone) {
+  return new Intl.DateTimeFormat('en-US', {
+    timeZone: timeZone || 'America/Chicago', year: 'numeric', month: 'long', day: 'numeric'
+  }).format(new Date(ms));
+}
+
+/**
+ * The words of a renewal reminder. Pure, so the copy can be read and tested
+ * without sending anything.
+ *
+ *   { subject, lines, cta, url, summary }
+ *
+ * `lines` are the paragraphs of the email, in order; `summary` is the one
+ * line the owner sees on the coach's CRM timeline.
+ */
+function licenseReminderMessage({
+  mark, daysLeft, firstName, expiresAtMs, graceDays,
+  hours, hoursNeeded, ce, ceNeeded, feeDollars, renewUrl, hoursUrl, timeZone
+} = {}) {
+  const name = String(firstName || '').trim();
+  const hi = name ? `Hi ${name},` : 'Hello,';
+  const on = licenseDate(expiresAtMs, timeZone);
+  const graceEnds = licenseDate(Number(expiresAtMs) + Math.max(0, Number(graceDays) || 0) * DAY_MS, timeZone);
+  const h = Math.max(0, Math.floor(Number(hours) || 0));
+  const c = Math.max(0, Number(ce) || 0);
+  const ready = h >= hoursNeeded && c >= ceNeeded;
+  const days = Math.max(1, Number(daysLeft) || 0);
+  const inDays = days === 1 ? 'tomorrow' : `in ${days} days`;
+
+  const checklist = [
+    'Renewal has three parts:',
+    `1. Coaching hours: ${h} of ${hoursNeeded} approved this license year.`,
+    `2. Continuing education: ${c} of ${ceNeeded} credits approved this license year.`,
+    `3. The annual renewal fee of $${feeDollars}.`
+  ].join('\n');
+  const next = ready
+    ? 'Your hours and credits are in, so you can renew today.'
+    : `Hours and credits are reviewed before the renewal can be paid, so log what you have now and leave time for the review. Coaching hours go in your certification course (${hoursUrl}). Continuing education goes on your coach dashboard.`;
+
+  const sign = 'Anthony Brown Sr.\nThe One Percent';
+  let subject;
+  let lines;
+  if (mark === 'expired') {
+    subject = 'Your A.L.I.G.N. Practitioner License has expired';
+    lines = [
+      hi,
+      `Your A.L.I.G.N. Practitioner License expired on ${on}. Nothing changes yet: you have until ${graceEnds} to renew, and your directory listing stays up until then.`,
+      checklist,
+      next,
+      'Your certification is yours and does not expire. The license is the yearly right to deliver the A.L.I.G.N. framework commercially, and it is what keeps your listing in the coach directory.',
+      sign
+    ];
+  } else if (mark === 'lapsed') {
+    subject = 'Your A.L.I.G.N. Practitioner License has lapsed';
+    lines = [
+      hi,
+      `Your A.L.I.G.N. Practitioner License expired on ${on} and the renewal window has closed, so your coach directory listing is hidden for now.`,
+      'Your certification is yours and does not expire. The license is the yearly right to deliver the A.L.I.G.N. framework commercially. Renewing restores it and your listing, and the new license year starts the day you renew.',
+      checklist,
+      next,
+      sign
+    ];
+  } else {
+    subject = `Your A.L.I.G.N. Practitioner License is due for renewal ${inDays}`;
+    lines = [
+      hi,
+      `Your A.L.I.G.N. Practitioner License is current through ${on}. That is ${days === 1 ? 'one day' : days + ' days'} from today.`,
+      checklist,
+      next,
+      'Renewing early costs you nothing. The new year is added to your current expiry date, not to the day you pay.',
+      sign
+    ];
+  }
+  const state = mark === 'expired' ? 'has expired' : mark === 'lapsed' ? 'has lapsed' : `expires ${inDays}`;
+  return {
+    subject,
+    lines,
+    cta: 'Open your coach dashboard',
+    url: renewUrl,
+    summary: `License ${state} (${on}). Hours ${h}/${hoursNeeded}, CE ${c}/${ceNeeded}.`
+  };
+}
+
 /**
  * Which course a recorded-session submission belongs to. Submissions made
  * before the Leader Coach course had its own review carry no courseSlug and
@@ -123,5 +250,9 @@ module.exports = {
   cleanScores,
   capstoneVerdict,
   moduleCompletion,
-  licenseStanding
+  licenseStanding,
+  LICENSE_REMINDER_DAYS,
+  LICENSE_LAPSED_NOTICE_DAYS,
+  licenseReminderDue,
+  licenseReminderMessage
 };

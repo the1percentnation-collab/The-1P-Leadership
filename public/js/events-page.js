@@ -17,6 +17,7 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
 import { resolveCrmCompany } from './company-resolver.js';
+import { withArrival, leadSent } from './lead-submit.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -735,7 +736,9 @@ function openRegisterModal(event) {
     btn.textContent = 'Registering…';
     try {
       const call = httpsCallable(functions, 'registerForEvent');
-      const res = await call({ eventId: event.id, name, email, phone, address, notes });
+      const res = await call(withArrival({ eventId: event.id, name, email, phone, address, notes }));
+      // A member registering is not a new lead; a visitor is.
+      if (!state.me) leadSent('event');
       const earnedJoinUrl = res && res.data && res.data.joinUrl;
       // GA4 conversion event — completed event registration.
       if (window.gtag) {

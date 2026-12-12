@@ -55,6 +55,7 @@ function head({ title, description, url, type = 'article', source }) {
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;1,6..72,400&family=Outfit:wght@400;500;600&family=Space+Mono&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/reads.css">
+  <script type="module" src="/js/attribution.js"></script>
 </head>`;
 }
 

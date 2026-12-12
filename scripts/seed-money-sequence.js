@@ -30,9 +30,9 @@
 // title only, no promised return, no other company's name.
 // Brand voice: grounded, clear, no hype, no em dashes.
 //
-// Timing note: the tick is a GitHub Actions cron (.github/workflows/
-// crm-tick.yml) and lands roughly hourly. A step at 0 hours means "on the
-// next tick", not "immediately".
+// Timing note: a first step at 0 hours goes out the moment the reader is
+// enrolled (functions/index.js → onEnrollmentCreated). Every later step is
+// sent by the clock, which runs every 5 minutes (docs/crm-clock.md).
 //
 // Safe to re-run: the doc has a fixed id, so a second run rewrites the copy
 // in place. Contacts already enrolled keep their position and pick up the new

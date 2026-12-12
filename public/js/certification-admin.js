@@ -299,6 +299,62 @@ async function sendPracticeFeedback(i) {
   }
 }
 
+// ── License renewal reminders ────────────────────────────────────────────
+// The switch for the tick step that emails coaches ahead of their expiry
+// date (sendLicenseReminders). It ships off: nothing is sent until someone
+// has read the wording and turned it on here.
+const MARK_LABEL = { 60: '60-day reminder', 30: '30-day reminder', 7: '7-day reminder', expired: 'expiry notice', lapsed: 'lapsed notice' };
+
+function renderReminders(data, note) {
+  const body = $('reminders-body');
+  if (!body) return;
+  const day = (ms) => new Date(ms).toLocaleDateString('en-US', { timeZone: 'America/Chicago', year: 'numeric', month: 'short', day: 'numeric' });
+  const rows = (data.licenses || []).map((l) => `
+    <tr>
+      <td>${escapeHtml(l.name || 'A coach')}</td>
+      <td>${escapeHtml(day(l.expiresAtMs))}</td>
+      <td>${l.standing === 'lapsed' ? 'Lapsed' : (l.standing === 'grace' ? 'Expired, in the renewal window' : 'Current')}</td>
+      <td>${l.dueNow ? escapeHtml(MARK_LABEL[l.dueNow] || l.dueNow) : 'Nothing'}</td>
+    </tr>`).join('');
+  const due = (data.dueNow || []).length;
+  body.innerHTML = `
+    <div style="display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin-bottom:14px;">
+      <span class="${data.on ? 'auth-ok' : ''}" style="font-size:13px;${data.on ? '' : 'color:var(--gray-mid);'}">Reminders are <b>${data.on ? 'on' : 'off'}</b>.</span>
+      <button class="btn ${data.on ? 'btn-ghost' : 'btn-primary'}" id="reminders-toggle" type="button">${data.on ? 'Turn reminders off' : 'Turn reminders on'}</button>
+      <span id="reminders-msg" style="font-size:12px;color:var(--gray-mid);">${escapeHtml(note || '')}</span>
+    </div>
+    <p style="font-size:13px;color:var(--gray-light);margin-bottom:10px;">
+      ${due
+        ? `${due} coach${due === 1 ? ' is' : 'es are'} due a reminder right now. ${data.on ? (due === 1 ? 'It goes' : 'They go') + ' out on the next run of the clock, inside business hours.' : 'Turning reminders on sends ' + (due === 1 ? 'it' : 'them') + ' on the next run of the clock, inside business hours.'}`
+        : 'Nobody is due a reminder right now.'}
+    </p>
+    ${rows
+      ? `<table class="data-table"><thead><tr><th>Coach</th><th>License expires</th><th>Standing</th><th>Due now</th></tr></thead><tbody>${rows}</tbody></table>`
+      : '<p style="font-size:13px;color:var(--gray-mid);">No licensed coaches yet.</p>'}`;
+  $('reminders-toggle').addEventListener('click', async () => {
+    const turnOn = !data.on;
+    if (turnOn && due && !window.confirm(`${due} coach${due === 1 ? '' : 'es'} will be emailed on the next run of the clock. Turn reminders on?`)) return;
+    $('reminders-msg').textContent = 'Saving…';
+    try {
+      const res = await httpsCallable(functions, 'licenseReminderSettings')({ on: turnOn });
+      renderReminders(res.data || {}, 'Saved.');
+    } catch (e) {
+      $('reminders-msg').textContent = (e && e.message) || 'That did not save.';
+    }
+  });
+}
+
+async function loadReminders() {
+  const body = $('reminders-body');
+  if (!body) return;
+  try {
+    const res = await httpsCallable(functions, 'licenseReminderSettings')({});
+    renderReminders(res.data || {});
+  } catch (e) {
+    body.innerHTML = `<div class="auth-error">${escapeHtml((e && e.message) || 'The reminder settings could not be loaded.')}</div>`;
+  }
+}
+
 function reqRow(met, label, detail) {
   return `
     <div style="display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--gray-dark,#222);">
@@ -361,6 +417,7 @@ async function main() {
   }
   $('panel').style.display = 'block';
   $('lookup-form').addEventListener('submit', lookupStatus);
+  loadReminders();
   await refreshQueue();
 }
 

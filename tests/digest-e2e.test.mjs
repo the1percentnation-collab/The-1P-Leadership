@@ -39,7 +39,7 @@ let failSends = false;
 const sendCommunityDigests = new Function('admin', 'crypto', 'process', 'sendEmail', 'emailConfigured', [
   ...['APP_BASE_URL', 'NOTIF_TRUNCATE', 'DIGEST_TIMEZONE', 'DIGEST_HOUR', 'DIGEST_LOOKBACK_MS', 'DIGEST_MAX_THREADS',
     'FROM_EMAIL', 'FROM_NAME_DEFAULT', 'REPLY_TO'].map(constLine),
-  ...['clampPreview', 'communityPostUrl', 'canReadThread', 'commitmentLocalClock', 'isEmailSuppressed', 'digestEligible',
+  ...['clampPreview', 'communityPostUrl', 'canReadThread', 'commitmentLocalClock', 'isEmailSuppressed', 'digestSinceMs', 'digestEligible',
     'digestThreadsFor', 'digestUnsubToken', 'digestUnsubscribeUrl', 'communityDigestMessage', 'loadDigestThreads',
     'sendCommunityDigests'].map(grab)
 ].join('\n') + '\nreturn sendCommunityDigests;')(

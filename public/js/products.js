@@ -8,6 +8,7 @@ import {
   collection, query, where, orderBy, getDocs, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import { withArrival, leadSent } from './lead-submit.js';
 import {
   getStorage, ref as storageRef, uploadBytes, getDownloadURL
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-storage.js';
@@ -197,12 +198,14 @@ export async function listInterests(productId) {
 // Public callables.
 export async function registerInterest(productId, { name, email, phone, consent }) {
   const call = httpsCallable(functions, 'registerProductInterest');
-  const res = await call({ productId, name, email, phone, consent });
+  const res = await call(withArrival({ productId, name, email, phone, consent }));
+  leadSent('product-interest');
   return res.data || { ok: true };
 }
 export async function joinEarlyAccess({ name, email, consent }) {
   const call = httpsCallable(functions, 'joinEarlyAccess');
-  const res = await call({ name, email, consent });
+  const res = await call(withArrival({ name, email, consent }));
+  leadSent('early-access');
   return res.data || { ok: true };
 }
 export async function notifyLaunch(productId) {

@@ -16,15 +16,18 @@ import { renderCrmShell } from './crm-shell.js';
 import { collection, getDocs, query, where, limit } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { resolveCrmCompany, mountCrmCompanySwitcher } from './company-resolver.js';
 import {
-  ensureDefaultPipeline, listOpportunities, listTasks, listContacts, listCompanyAdmins,
+  ensureDefaultPipeline, listOpportunities, listTasks, listContacts, listCompanyAdmins, listAppointments,
   contactFreshness, CONTACT_FRESHNESS, taskBucket, STAGES,
   escapeHtml, fmtMoney, fmtDate, toDate
 } from './crm.js';
+import { leadReport, periodStart, pct, PERIODS, VIEWS, NOT_RECORDED } from './lead-report-core.js';
 
 const $ = (id) => document.getElementById(id);
 const state = {
   uid: null, companyId: null,
-  contacts: [], opps: [], tasks: [], admins: [],
+  contacts: [], opps: [], tasks: [], admins: [], appts: [],
+  // The lead report's two controls: what to group by, and which arrivals.
+  report: { view: 'source', period: 'all' },
   // Which report row is expanded. Reports answer "how many"; the drill-down
   // answers "who", which is the question you actually act on.
   open: null
@@ -242,33 +245,51 @@ function ownerReport() {
 
 /** Which sources actually produce customers, not just contacts. */
 function sourceReport() {
-  const sources = [...new Set(state.contacts.map((c) => c.source || 'Unknown'))];
-  const rows = sources.map((src) => {
-    const mine = state.contacts.filter((c) => (c.source || 'Unknown') === src);
-    const customers = mine.filter((c) => c.stage === 'customer').length;
-    const ids = new Set(mine.map((c) => c.id));
-    const revenue = state.opps
-      .filter((o) => o.status === 'won' && ids.has(o.contactId))
-      .reduce((n, o) => n + Number(o.amountPaid || o.value || 0), 0);
-    return {
-      src, count: mine.length, customers, revenue,
-      rate: mine.length ? Math.round((customers / mine.length) * 100) : 0
-    };
-  }).sort((a, b) => b.revenue - a.revenue || b.count - a.count);
+  const { view, period } = state.report;
+  const { rows, totals } = leadReport({
+    contacts: state.contacts, opps: state.opps, appts: state.appts,
+    view, sinceMs: periodStart(period)
+  });
+  const head = (VIEWS.find((v) => v.id === view) || VIEWS[0]).head;
+  const pick = (id, list, current, label) => `<label class="rep-pick">
+      <span>${label}</span>
+      <select class="c-input crm-select" id="${id}">${list.map((o) =>
+        `<option value="${o.id}" ${o.id === current ? 'selected' : ''}>${escapeHtml(o.label)}</option>`).join('')}</select>
+    </label>`;
+  const line = (r, strong) => `<tr${strong ? ' class="rep-total"' : ''}>
+      <td>${escapeHtml(r.key)}</td>
+      <td>${r.leads}</td>
+      <td>${r.booked} <span class="rep-pct">${pct(r.booked, r.leads)}</span></td>
+      <td>${r.customers} <span class="rep-pct">${pct(r.customers, r.leads)}</span></td>
+      <td>${fmtMoney(r.revenue)}</td>
+    </tr>`;
+
+  let note = '';
+  if (view === 'channel') {
+    const blank = rows.find((r) => r.key === NOT_RECORDED);
+    if (blank) note = `${blank.leads} of ${totals.leads} arrived before the site began recording this, or were added by hand or by import.`;
+  } else if (view === 'campaign') {
+    note = 'Only leads whose link named a campaign (utm_campaign) appear here.';
+  }
+  const empty = view === 'campaign'
+    ? 'No lead in this period arrived on a link that named a campaign.'
+    : 'No leads arrived in this period.';
 
   return reportCard(
-    'Lead sources',
-    'which ones turn into customers',
-    `<table class="data-table rep-table">
-      <thead><tr><th>Source</th><th>Leads</th><th>Customers</th><th>Rate</th><th>Revenue</th></tr></thead>
-      <tbody>${rows.map((r) => `<tr>
-        <td>${escapeHtml(r.src)}</td>
-        <td>${r.count}</td>
-        <td>${r.customers}</td>
-        <td>${r.rate}%</td>
-        <td>${fmtMoney(r.revenue)}</td>
-      </tr>`).join('')}</tbody>
-    </table>`
+    'Where leads come from',
+    'of the leads who arrived in the period: who booked, who bought',
+    `<div class="rep-controls">
+      ${pick('rep-view', VIEWS, view, 'Group by')}
+      ${pick('rep-period', PERIODS, period, 'Arrived')}
+    </div>
+    ${rows.length ? `<table class="data-table rep-table">
+      <thead><tr><th>${head}</th><th>Leads</th><th>Booked a call</th><th>Customers</th><th>Revenue</th></tr></thead>
+      <tbody>${rows.map((r) => line(r)).join('')}${rows.length > 1 ? line({ key: 'Total', ...totals }, true) : ''}</tbody>
+    </table>` : `<div class="rep-empty">${empty}</div>`}
+    <div class="rep-foot">
+      ${note ? escapeHtml(note) + ' ' : ''}Booked means an appointment on the calendar that was not cancelled.
+      Revenue is recorded purchases or deals marked won, whichever is larger for each person, so one sale is never counted twice.
+    </div>`
   );
 }
 
@@ -316,6 +337,10 @@ function renderReports() {
     state.open = state.open === k ? null : k;
     renderReports();
   }));
+  [['rep-view', 'view'], ['rep-period', 'period']].forEach(([id, key]) => {
+    const el = $(id);
+    if (el) el.addEventListener('change', () => { state.report[key] = el.value; renderReports(); });
+  });
 }
 
 async function main() {
@@ -346,11 +371,11 @@ async function main() {
   content.innerHTML = `<div class="crm-section-sub">Crunching numbers…</div>`;
 
   await ensureDefaultPipeline(companyId);
-  const [opps, tasks, contacts, admins] = await Promise.all([
+  const [opps, tasks, contacts, admins, appts] = await Promise.all([
     listOpportunities(companyId, {}), listTasks(companyId, {}),
-    listContacts(companyId), listCompanyAdmins(companyId)
+    listContacts(companyId), listCompanyAdmins(companyId), listAppointments(companyId)
   ]);
-  state.opps = opps; state.tasks = tasks; state.contacts = contacts; state.admins = admins;
+  state.opps = opps; state.tasks = tasks; state.contacts = contacts; state.admins = admins; state.appts = appts;
 
   // Pipeline metrics
   let openValue = 0, weighted = 0, wonAll = 0, wonMonth = 0, wonCount = 0, lostCount = 0;

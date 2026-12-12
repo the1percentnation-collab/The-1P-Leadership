@@ -1,40 +1,34 @@
 // Book-a-call page — embeds Anthony's Zoom Scheduler booking page.
 //
-// The scheduler URL is read from config/booking (world-readable by rules) so
-// it can be swapped without a deploy; the hardcoded default keeps the page
-// working before that doc exists or when Firestore is unreachable.
+// The scheduler URL and the embed live in booking-embed.js, which the
+// Alignment Audit form's thank-you screen shares.
 
-import { db, firebaseReady } from './firebase.js';
+import { firebaseReady } from './firebase.js';
 import { onAuthReady, currentUser } from './auth.js';
 import { renderTopbarEarly } from './topbar.js';
-import { doc, getDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
-
-const DEFAULT_SCHEDULER_URL =
-  'https://scheduler.zoom.us/anthony-brown--the-one-percent-3sfu6w/the-1p-nation';
-
-async function schedulerUrl() {
-  if (!firebaseReady) return DEFAULT_SCHEDULER_URL;
-  try {
-    const snap = await getDoc(doc(db, 'config', 'booking'));
-    const url = snap.exists() ? snap.data().schedulerUrl : null;
-    if (url && /^https:\/\/(scheduler\.)?zoom\.us\//.test(url)) return url;
-  } catch (e) { /* fall through to default */ }
-  return DEFAULT_SCHEDULER_URL;
-}
+import { mountScheduler } from './booking-embed.js';
 
 async function main() {
   try { if (firebaseReady) await onAuthReady(); } catch (e) {}
   renderTopbarEarly({ user: currentUser(), currentPage: null, links: [] });
 
-  const url = await schedulerUrl();
-  const frame = document.getElementById('scheduler-frame');
-  const fallback = document.getElementById('scheduler-fallback');
-  if (frame) {
-    const embed = new URL(url);
-    embed.searchParams.set('embed', 'true');
-    frame.src = embed.toString();
+  // /book-a-call?for=audit is the link the Alignment Audit follow-up emails
+  // use: it opens the audit's own 45-minute calendar when one is set, the
+  // same one the form's thank-you screen shows.
+  const forAudit = new URLSearchParams(location.search).get('for') === 'audit';
+  if (forAudit) {
+    const h1 = document.querySelector('h1');
+    if (h1) h1.textContent = 'Book Your Alignment Audit';
+    const lead = document.getElementById('book-lead');
+    if (lead) lead.textContent = 'Forty-five minutes on Zoom, with your team or one-on-one. Your one-page written scorecard follows within 48 hours. Use the email you sent your request from so the two stay together.';
+    document.title = 'Book Your Alignment Audit | The One Percent';
   }
-  if (fallback) fallback.href = url;
+
+  await mountScheduler({
+    frame: document.getElementById('scheduler-frame'),
+    fallback: document.getElementById('scheduler-fallback'),
+    keys: forAudit ? ['auditSchedulerUrl', 'schedulerUrl'] : ['schedulerUrl']
+  });
 }
 
 main();

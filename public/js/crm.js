@@ -12,6 +12,9 @@ import {
   serverTimestamp, arrayUnion, arrayRemove
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
+import {
+  RECRUIT_TRACKS, RECRUIT_TRACK_IDS, RECRUIT_SORT_ROLES, RECRUIT_TAGS, recruitStages, recruitTrackForTags
+} from './recruiting-data.js';
 
 export const STAGES = [
   { id: 'new',         label: 'New',         color: '#A0A0A0' },
@@ -314,6 +317,105 @@ export async function addTag(companyId, contactId, tag) {
       meta: { tag: t }
     });
   } catch (e) {}
+}
+
+// ── Recruiting pipeline ──────────────────────────────────────────────────
+// A recruit's track and stage live on the contact (recruiting-data.js). The
+// page only writes the two fields. The server sees the write and does the
+// rest in one place: stamps the date, adds the timeline line, ends the
+// follow-up for the stage they left and starts any sequence waiting for the
+// new one (followRecruitStage in functions/index.js).
+
+/** Every contact in the recruiting pipeline, newest stage move first. */
+export async function listRecruits(companyId) {
+  if (!firebaseReady || !companyId) return [];
+  const snap = await getDocs(query(contactsCol(companyId), where('recruitTrack', 'in', RECRUIT_TRACK_IDS)));
+  const at = (c) => (c.recruitStageAt && c.recruitStageAt.toMillis ? c.recruitStageAt.toMillis() : 0);
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => at(b) - at(a));
+}
+
+/**
+ * Contacts tagged as recruits that are not on the board: the ones who were
+ * in the CRM before the pipeline existed. Each comes back with the team its
+ * tags point to. New recruits never show here, the server places them.
+ */
+export async function listUnplacedRecruits(companyId) {
+  if (!firebaseReady || !companyId) return [];
+  const snap = await getDocs(query(contactsCol(companyId), where('tags', 'array-contains-any', RECRUIT_TAGS)));
+  return snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+    .filter((c) => !RECRUIT_TRACK_IDS.includes(c.recruitTrack))
+    .map((c) => ({ id: c.id, track: recruitTrackForTags(c.tags), createdAt: c.createdAt || null }))
+    .filter((c) => c.track);
+}
+
+/**
+ * File those recruits at Applied. This is filing, not a move: recruitStageSeen
+ * is written with the stage, so the server takes it as already handled. No
+ * timeline line, no sequence, no email. The date is the day they entered the
+ * CRM, so someone who has waited a month shows as waiting a month.
+ */
+export async function placeExistingRecruits(companyId, recruits) {
+  let failed = 0;
+  for (const r of recruits || []) {
+    if (!r || !RECRUIT_TRACK_IDS.includes(r.track)) continue;
+    try {
+      await updateDoc(contactRef(companyId, r.id), {
+        recruitTrack: r.track,
+        recruitStage: 'applied',
+        recruitStageSeen: `${r.track}:applied`,
+        recruitStageAt: r.createdAt || serverTimestamp()
+      });
+    } catch (e) { failed++; }
+  }
+  if (failed) throw new Error(`${failed} could not be saved. Reload and try again.`);
+}
+
+/** Move a recruit to a stage of a track. Both must be real. */
+export async function setRecruitStage(companyId, contactId, track, stage) {
+  if (!recruitStages(track).some((s) => s.id === stage)) throw new Error('That is not a recruiting stage.');
+  await updateDoc(contactRef(companyId, contactId), {
+    recruitTrack: track,
+    recruitStage: stage,
+    updatedAt: serverTimestamp(),
+    lastActivityAt: serverTimestamp()
+  });
+}
+
+/**
+ * Sort a recruit whose role was not known onto a team. The role's tags go on
+ * in the same write, so the role's own follow-up sequence starts the way it
+ * would have from the Join the Team form. A stage the new team does not have
+ * falls back to Applied.
+ */
+export async function sortRecruit(companyId, contactId, roleKey, currentStage) {
+  const role = RECRUIT_SORT_ROLES.find((r) => r.key === roleKey);
+  if (!role) throw new Error('That role is not on the list.');
+  const stage = recruitStages(role.track).some((s) => s.id === currentStage) ? currentStage : 'applied';
+  await updateDoc(contactRef(companyId, contactId), {
+    tags: arrayUnion('Recruiting', ...role.tags),
+    recruitTrack: role.track,
+    recruitStage: stage,
+    updatedAt: serverTimestamp(),
+    lastActivityAt: serverTimestamp()
+  });
+  try {
+    await logActivity(companyId, contactId, {
+      type: 'tag_added',
+      description: `Sorted into ${RECRUIT_TRACKS[role.track].label} as ${role.label}`,
+      meta: { tags: role.tags }
+    });
+  } catch (e) { /* best-effort */ }
+}
+
+/** Put a contact into the recruiting pipeline by hand, at Applied. */
+export async function addToRecruiting(companyId, contactId, track) {
+  if (!RECRUIT_TRACK_IDS.includes(track)) throw new Error('That team is not on the list.');
+  await updateDoc(contactRef(companyId, contactId), {
+    recruitTrack: track,
+    recruitStage: 'applied',
+    updatedAt: serverTimestamp(),
+    lastActivityAt: serverTimestamp()
+  });
 }
 
 export async function removeTag(companyId, contactId, tag) {
@@ -1248,6 +1350,59 @@ export async function updateEmailSettings(companyId, patch = {}) {
   await updateDoc(doc(db, 'companies', companyId), clean);
 }
 
+// ── Owner alerts ─────────────────────────────────────────────────
+// A hot lead (Alignment Audit, speaking request, contact form, a team's
+// Focus Tax report, a Priority Lead) always rings the bell and sends a push.
+// The text to the owner's phone is an extra, off until it is switched on here
+// with a number. Stored on the company as alerts.{hotLeadText, hotLeadPhone}.
+export const DEFAULT_ALERT_SETTINGS = { hotLeadText: false, hotLeadPhone: '' };
+
+/** "+14055551234" from however a US or international number was typed, or ''. */
+export function normalizeAlertPhone(raw) {
+  const t = String(raw || '').trim();
+  if (!t) return '';
+  const digits = t.replace(/\D/g, '');
+  let out = '';
+  if (t.startsWith('+')) out = '+' + digits;
+  else if (digits.length === 10) out = '+1' + digits;
+  else if (digits.length === 11 && digits.startsWith('1')) out = '+' + digits;
+  return /^\+[1-9]\d{9,14}$/.test(out) ? out : '';
+}
+
+export async function getAlertSettings(companyId) {
+  if (!firebaseReady || !companyId) return { ...DEFAULT_ALERT_SETTINGS };
+  try {
+    const snap = await getDoc(doc(db, 'companies', companyId));
+    const d = snap.exists() ? (snap.data().alerts || {}) : {};
+    return { hotLeadText: d.hotLeadText === true, hotLeadPhone: String(d.hotLeadPhone || '') };
+  } catch (e) { return { ...DEFAULT_ALERT_SETTINGS }; }
+}
+
+export async function updateAlertSettings(companyId, { hotLeadText, hotLeadPhone } = {}) {
+  await updateDoc(doc(db, 'companies', companyId), {
+    'alerts.hotLeadText': hotLeadText === true,
+    'alerts.hotLeadPhone': String(hotLeadPhone || '')
+  });
+}
+
+/** Sends the test text to the saved number. Resolves to the masked number. */
+export async function sendHotLeadTestText(companyId) {
+  if (!firebaseReady) throw new Error('Offline');
+  const res = await httpsCallable(functions, 'testHotLeadText')({ companyId });
+  return (res.data && res.data.to) || '';
+}
+
+/**
+ * Class and mastermind sign-ups (/matrix, /class) that arrived before the CRM
+ * kept them. dryRun counts them and changes nothing. Returns
+ * { classes, signups, synced, skipped, failed, dryRun }.
+ */
+export async function syncClassSignups(companyId, { dryRun = false } = {}) {
+  if (!firebaseReady) throw new Error('Offline');
+  const res = await httpsCallable(functions, 'syncClassSignupsToCrm', { timeout: 300000 })({ companyId, dryRun });
+  return res.data || {};
+}
+
 // ════════════════════════════════════════════════════════════════
 // CALLS — dialer call logs. A call doc is created client-side the moment
 // dialing starts (the softphone knows the state before any webhook fires)
@@ -1770,7 +1925,40 @@ export const SEQUENCE_TRIGGERS = [
   { id: 'manual',       label: 'Manual only' },
   { id: 'stage_change', label: 'Contact enters a stage' },
   { id: 'disposition',  label: 'Call logged with an outcome' },
-  { id: 'tag_added',    label: 'Tag added' }
+  { id: 'tag_added',    label: 'Tag added' },
+  { id: 'appointment_booked', label: 'Books an appointment' },
+  { id: 'purchase',     label: 'Makes a purchase' },
+  { id: 'recruit_stage', label: 'Recruit reaches a recruiting stage' },
+  // The only trigger that is a silence, not an event. The clock looks once a
+  // day (functions/index.js enrollQuietLeads, rules in functions/quiet-leads.js).
+  { id: 'went_quiet', label: 'Lead goes quiet (no contact for N days)' }
+];
+
+// "Lead goes quiet": the days of silence it waits for, and how long after
+// that mark a lead still qualifies. The server holds the same numbers
+// (functions/quiet-leads.js); a test compares them.
+export const QUIET_DAYS_DEFAULT = 30;
+export const QUIET_WINDOW_DAYS = 14;
+
+/** "Alignment Audit, Priority Lead" -> ['Alignment Audit', 'Priority Lead']. */
+export function parseTagList(text) {
+  const seen = new Set();
+  return String(Array.isArray(text) ? text.join(',') : (text || '')).split(',')
+    .map((t) => t.trim().replace(/^#/, '')).filter((t) => {
+      const k = t.toLowerCase();
+      if (!t || seen.has(k)) return false;
+      seen.add(k); return true;
+    }).slice(0, 20);
+}
+
+// What a "Makes a purchase" sequence can be narrowed to. The ids are the
+// kinds recordCrmPurchase reports (functions/index.js PURCHASE_KINDS).
+export const PURCHASE_KINDS = [
+  { id: 'course',          label: 'A course or certification' },
+  { id: 'product',         label: 'A store product (book, audiobook)' },
+  { id: 'membership',      label: 'The membership' },
+  { id: 'license-renewal', label: 'A license renewal' },
+  { id: 'hand-sale',       label: 'A book sold by hand' }
 ];
 
 export async function listSequences(companyId) {
@@ -1811,6 +1999,13 @@ export async function createSequence(companyId, data = {}) {
     },
     steps: cleanSteps(data.steps),
     stopOnReply: data.stopOnReply !== false,
+    // Read by stopEnrollmentsForContact: false keeps this sequence running
+    // when the contact books or buys.
+    stopOnBooking: data.stopOnBooking !== false,
+    stopOnPurchase: data.stopOnPurchase !== false,
+    // Read by autoEnroll: with tags named, only contacts carrying one of
+    // them are enrolled.
+    onlyIfTagged: parseTagList(data.onlyIfTagged),
     enrolledCount: 0,
     createdBy: user.uid,
     createdAt: serverTimestamp(),
@@ -1827,8 +2022,22 @@ export async function updateSequence(companyId, sequenceId, patch = {}) {
   if (patch.trigger !== undefined) clean.trigger = { type: patch.trigger.type || 'manual', value: patch.trigger.value || null };
   if (patch.steps !== undefined) clean.steps = cleanSteps(patch.steps);
   if (patch.stopOnReply !== undefined) clean.stopOnReply = !!patch.stopOnReply;
+  if (patch.stopOnBooking !== undefined) clean.stopOnBooking = !!patch.stopOnBooking;
+  if (patch.stopOnPurchase !== undefined) clean.stopOnPurchase = !!patch.stopOnPurchase;
+  if (patch.onlyIfTagged !== undefined) clean.onlyIfTagged = parseTagList(patch.onlyIfTagged);
   clean.updatedAt = serverTimestamp();
   await updateDoc(doc(db, 'companies', companyId, 'sequences', sequenceId), clean);
+}
+
+/**
+ * How many leads a saved "Lead goes quiet" sequence would reach today.
+ * Reads only: nobody is enrolled. Resolves to
+ * { days, windowDays, dailyCap, qualify, today, names, skipped }.
+ */
+export async function previewQuietLeads(companyId, sequenceId) {
+  if (!firebaseReady) throw new Error('Offline');
+  const res = await httpsCallable(functions, 'previewQuietLeads')({ companyId, sequenceId });
+  return res.data || {};
 }
 
 export async function deleteSequence(companyId, sequenceId) {
@@ -1912,4 +2121,38 @@ export async function runAutomationNow(companyId) {
     const res = await call({ companyId });
     return res.data;
   } catch (e) { return null; }
+}
+
+/** When the automation clock last ran: { lastFinishedAt, minutesAgo, lastOk }, or null if unknown. */
+export async function getAutomationClock(companyId) {
+  if (!firebaseReady) return null;
+  try {
+    const call = httpsCallable(functions, 'getAutomationClock');
+    const res = await call({ companyId });
+    return res.data;
+  } catch (e) { return null; }
+}
+
+/**
+ * What has to be in place before a sequence is switched on: the clock, email
+ * sending, where replies go, the calendar and texts. Facts only; the page
+ * turns them into a list (sequence-results-core.js). null when unreachable.
+ */
+export async function getSequenceReadiness(companyId) {
+  if (!firebaseReady || !companyId) return null;
+  try {
+    const call = httpsCallable(functions, 'getSequenceReadiness');
+    const res = await call({ companyId });
+    return res.data;
+  } catch (e) { return null; }
+}
+
+/**
+ * Send every message of a saved sequence to the signed-in admin's own inbox.
+ * Nobody is enrolled and nothing is recorded. Throws with the server's reason.
+ */
+export async function sendSequenceTest(companyId, sequenceId) {
+  const call = httpsCallable(functions, 'sendSequenceTest');
+  const res = await call({ companyId, sequenceId });
+  return res.data;
 }
