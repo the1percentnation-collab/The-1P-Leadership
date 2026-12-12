@@ -1,0 +1,236 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- Google Analytics 4 -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-RBH536HRZE"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag("js", new Date());
+    gtag("config", "G-RBH536HRZE");
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Aligned Wealth | Protect your family</title>
+  <meta name="description" content="Life insurance that fits your real needs and budget. Tell Aligned Wealth what you want to protect and request a conversation with a Licensed Financial Services Professional.">
+  <link rel="canonical" href="https://the1pnation.com/aligned-wealth">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Aligned Wealth">
+  <meta property="og:title" content="Aligned Wealth | Protect your family">
+  <meta property="og:description" content="Life insurance that fits your real needs and budget. Request a conversation with a Licensed Financial Services Professional.">
+  <meta property="og:url" content="https://the1pnation.com/aligned-wealth">
+  <meta property="og:image" content="https://the1pnation.com/assets/aligned-wealth/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Aligned Wealth | Protect your family">
+  <meta name="twitter:description" content="Life insurance that fits your real needs and budget. Request a conversation with a Licensed Financial Services Professional.">
+  <meta name="twitter:image" content="https://the1pnation.com/assets/aligned-wealth/share.jpg">
+  <meta name="theme-color" content="#ffffff">
+  <link rel="icon" type="image/png" sizes="48x48" href="/assets/aligned-wealth/icon-48.png">
+  <link rel="apple-touch-icon" href="/assets/aligned-wealth/icon-180.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
+  <style>
+    /* The Aligned Wealth client page: the one link on the business card.
+       It is its own brand, so it does not load the site stylesheet or the
+       site header. White page, the logo's black and red, one form. Written
+       for a phone first; the wide layout is the exception at the bottom. */
+    :root {
+      --ink: #111111;
+      --body: #3D3D3D;
+      --muted: #666666;
+      --line: #E4E4E4;
+      --wash: #F6F6F6;
+      --red: #E10101;
+      --red-dark: #B80000;
+      --display: 'Montserrat', 'Helvetica Neue', Arial, sans-serif;
+      --text: 'Outfit', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { -webkit-text-size-adjust: 100%; }
+    body { margin: 0; background: #fff; color: var(--body); font-family: var(--text); font-size: 17px; line-height: 1.6; }
+    img { max-width: 100%; height: auto; display: block; }
+    a { color: var(--red-dark); text-underline-offset: 3px; }
+    a:hover { color: var(--ink); }
+    h1, h2, h3 { font-family: var(--display); color: var(--ink); margin: 0; }
+    p { margin: 0; }
+
+    .aw { max-width: 560px; margin: 0 auto; padding: 0 20px 40px; }
+
+    .aw-top { padding: 22px 0 6px; }
+    .aw-logo { width: 232px; margin: 0 auto; }
+
+    .aw-hero { text-align: center; padding: 14px 0 22px; }
+    .aw-kicker { font-family: var(--display); font-size: 12px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--red-dark); }
+    .aw-hero h1 { font-size: 36px; font-weight: 800; line-height: 1.08; letter-spacing: -0.01em; margin: 8px 0 12px; }
+    .aw-hero p { max-width: 440px; margin: 0 auto; }
+
+    /* THE FORM. One card, one column, fields big enough for a thumb. */
+    .aw-card { border: 1px solid var(--line); border-top: 4px solid var(--red); border-radius: 14px; padding: 22px 18px 20px; background: #fff; box-shadow: 0 10px 30px rgba(0,0,0,0.06); scroll-margin-top: 12px; }
+    .aw-card h2 { font-size: 21px; font-weight: 700; line-height: 1.25; margin-bottom: 16px; }
+    .aw-form { display: grid; gap: 15px; }
+    .aw-field label { display: block; font-size: 15px; font-weight: 500; color: var(--ink); margin-bottom: 6px; }
+    .aw-field label span { font-weight: 400; color: var(--muted); }
+    .aw-field input, .aw-field textarea {
+      display: block; width: 100%; min-height: 52px; padding: 13px 14px;
+      background: #fff; color: var(--ink); border: 1.5px solid #BDBDBD; border-radius: 10px;
+      font-family: var(--text); font-size: 17px; line-height: 1.4; outline: none; -webkit-appearance: none; appearance: none;
+      transition: border-color 0.15s, box-shadow 0.15s;
+    }
+    .aw-field textarea { min-height: 92px; resize: vertical; }
+    .aw-field input::placeholder, .aw-field textarea::placeholder { color: #8A8A8A; }
+    .aw-field input:focus, .aw-field textarea:focus { border-color: var(--ink); box-shadow: 0 0 0 3px rgba(225,1,1,0.22); }
+    .aw-check { display: flex; align-items: flex-start; gap: 12px; font-size: 15px; line-height: 1.45; color: var(--body); cursor: pointer; }
+    .aw-check input { width: 22px; height: 22px; margin: 0; flex: 0 0 auto; accent-color: var(--red); cursor: pointer; }
+    .aw-btn {
+      display: block; width: 100%; min-height: 56px; padding: 15px 24px; border: 0; border-radius: 10px; cursor: pointer;
+      background: var(--red); color: #fff; font-family: var(--display); font-size: 17px; font-weight: 700; letter-spacing: 0.01em;
+      transition: background 0.15s, transform 0.05s;
+    }
+    .aw-btn:hover { background: var(--red-dark); }
+    .aw-btn:active { transform: translateY(1px); }
+    .aw-btn:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+    .aw-btn:disabled { opacity: 0.6; cursor: default; }
+    .aw-msg { font-size: 15px; color: var(--ink); text-align: center; }
+    .aw-msg:empty { display: none; }
+    .aw-legal { font-size: 13px; line-height: 1.55; color: var(--muted); }
+    .aw-legal a { color: inherit; }
+
+    .aw-done { text-align: center; padding: 10px 0 4px; }
+    .aw-done[hidden] { display: none; }
+    .aw-done-mark { width: 52px; height: 52px; margin: 0 auto 12px; border-radius: 50%; background: var(--red); color: #fff; font-size: 28px; font-weight: 700; line-height: 52px; }
+    .aw-done h2 { margin-bottom: 8px; }
+    .aw-done:focus { outline: none; }
+
+    .aw-section { padding: 34px 0 0; }
+    .aw-section > h2 { font-size: 13px; font-weight: 700; letter-spacing: 0.16em; text-transform: uppercase; color: var(--red-dark); margin-bottom: 14px; }
+
+    .aw-steps { list-style: none; margin: 0; padding: 0; display: grid; gap: 14px; counter-reset: step; }
+    .aw-steps li { display: grid; grid-template-columns: 36px 1fr; gap: 12px; align-items: start; counter-increment: step; }
+    .aw-steps li::before { content: counter(step); width: 36px; height: 36px; border-radius: 50%; background: var(--ink); color: #fff; font-family: var(--display); font-weight: 700; font-size: 15px; display: flex; align-items: center; justify-content: center; }
+    .aw-steps strong { display: block; font-family: var(--display); font-size: 16px; font-weight: 700; color: var(--ink); line-height: 1.3; margin-top: 5px; }
+    .aw-steps span { display: block; font-size: 16px; line-height: 1.5; }
+
+    .aw-who { display: grid; grid-template-columns: 84px 1fr; gap: 16px; align-items: center; padding: 18px; border-radius: 14px; background: var(--wash); }
+    .aw-who img { width: 84px; height: 84px; border-radius: 50%; object-fit: cover; }
+    .aw-who-name { font-family: var(--display); font-size: 18px; font-weight: 700; color: var(--ink); line-height: 1.25; }
+    .aw-who-line { font-size: 15px; line-height: 1.45; color: var(--body); }
+    .aw-who-note { margin-top: 14px; font-size: 16px; }
+
+    .aw-foot { margin-top: 36px; padding-top: 22px; border-top: 1px solid var(--line); font-size: 13px; line-height: 1.6; color: var(--muted); }
+    .aw-foot p + p { margin-top: 10px; }
+    .aw-foot a { color: var(--body); }
+
+    @media (min-width: 900px) {
+      .aw { max-width: 1040px; padding: 0 32px 56px; }
+      .aw-top { padding-top: 30px; }
+      .aw-logo { width: 260px; margin: 0; }
+      .aw-main { display: grid; grid-template-columns: 1fr 440px; grid-template-rows: auto 1fr; column-gap: 56px; align-items: start; padding-top: 18px; }
+      .aw-card { grid-column: 2; grid-row: 1 / span 2; }
+      .aw-hero { text-align: left; padding: 26px 0 0; }
+      .aw-hero h1 { font-size: 54px; }
+      .aw-hero p { margin: 0; font-size: 19px; }
+      .aw-card { padding: 28px 26px 24px; }
+    }
+  </style>
+  <script type="module" src="/js/attribution.js"></script>
+</head>
+<body>
+  <div class="aw">
+
+    <header class="aw-top">
+      <img class="aw-logo" src="/assets/aligned-wealth/logo.webp" width="880" height="536" alt="Aligned Wealth. Legacy is built, not left.">
+    </header>
+
+    <main class="aw-main">
+      <div class="aw-side">
+        <section class="aw-hero">
+          <div class="aw-kicker">Life insurance</div>
+          <h1>Protect your family.</h1>
+          <p>
+            Coverage that fits your real needs and your budget. Tell me what
+            you want to protect and I will reach out to set up a conversation.
+          </p>
+        </section>
+      </div>
+
+      <!-- The one thing a client can do here. It posts to the same handler as
+           the insurance form on /financial-services (service 'insurance'), so
+           the lead is tagged "Aligned Wealth: Client" and the owner is alerted
+           the same way. The fields, the contact checkbox and the line under
+           the button are that form's, word for word. Callback only: this is
+           not one of the declared SMS opt-in points (js/consent-labels.js),
+           so it shows no SMS boxes and asserts no SMS consent. -->
+      <div class="aw-card" id="request">
+        <form id="aw-form" class="aw-form">
+          <h2>I want to protect my family</h2>
+          <div class="aw-field"><label for="aw-name">Your name</label><input id="aw-name" type="text" required maxlength="120" autocomplete="name"></div>
+          <div class="aw-field"><label for="aw-email">Email</label><input id="aw-email" type="email" required maxlength="160" autocomplete="email" inputmode="email"></div>
+          <div class="aw-field"><label for="aw-phone">Phone <span>(optional)</span></label><input id="aw-phone" type="tel" maxlength="40" autocomplete="tel"></div>
+          <div class="aw-field"><label for="aw-notes">What would you like to protect?</label><textarea id="aw-notes" maxlength="500" rows="3" placeholder="My family, my income, my business..."></textarea></div>
+          <label class="aw-check">
+            <input id="aw-consent" type="checkbox"> It is okay to contact me by phone or email about this request.
+          </label>
+          <button class="aw-btn" type="submit">Request a conversation</button>
+          <span id="aw-msg" class="aw-msg" role="status" aria-live="polite"></span>
+          <p class="aw-legal">By submitting, you agree to our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.</p>
+        </form>
+        <div class="aw-done" id="aw-done" tabindex="-1" hidden>
+          <div class="aw-done-mark" aria-hidden="true">&#10003;</div>
+          <h2>Received.</h2>
+          <p>I will be in touch to set up a conversation.</p>
+        </div>
+      </div>
+
+      <div class="aw-side">
+        <section class="aw-section" aria-labelledby="aw-next">
+          <h2 id="aw-next">What happens next</h2>
+          <ol class="aw-steps">
+            <li><div><strong>You send the request</strong><span>Four short questions. That is all it takes to start.</span></div></li>
+            <li><div><strong>We talk</strong><span>I reach out to set a time, and we go over what you want to protect.</span></div></li>
+            <li><div><strong>You decide</strong><span>You see coverage that fits your needs and budget. The choice is yours.</span></div></li>
+          </ol>
+        </section>
+
+        <section class="aw-section" aria-labelledby="aw-who">
+          <h2 id="aw-who">Who you will talk to</h2>
+          <div class="aw-who">
+            <img src="/assets/founder-headshot-square.jpg" width="500" height="500" alt="Anthony Brown Sr.">
+            <div>
+              <div class="aw-who-name">Anthony Brown Sr.</div>
+              <div class="aw-who-line">Licensed Financial Services Professional</div>
+              <div class="aw-who-line">Life insurance license: Oklahoma</div>
+            </div>
+          </div>
+          <p class="aw-who-note">
+            I am based in the Oklahoma City area. Aligned Wealth exists to help
+            families protect the people who depend on them.
+          </p>
+        </section>
+      </div>
+    </main>
+
+    <footer class="aw-foot">
+      <p>
+        Insurance is offered by a Licensed Financial Services Professional
+        through Aligned Wealth. Products and availability vary by state.
+        Coverage is subject to underwriting and approval. Sending the form is
+        a request for a conversation, not an application for coverage, and
+        nothing on this page is tax, legal or investment advice.
+      </p>
+      <p>
+        Questions? <a href="mailto:alignedwealth@the1pnation.com">alignedwealth@the1pnation.com</a>
+      </p>
+      <p>
+        <a href="/privacy">Privacy Policy</a> &middot; <a href="/terms">Terms of Service</a> &middot; &copy; 2026 Aligned Wealth
+      </p>
+    </footer>
+
+  </div>
+
+  <script type="module" src="/js/aligned-wealth.js"></script>
+<script src="/js/consent-banner.js" defer></script>
+</body>
+</html>
