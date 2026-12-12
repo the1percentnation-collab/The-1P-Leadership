@@ -17,12 +17,15 @@ const page = rd('public/financial-services.html');
 const js = rd('public/js/financial-services.js');
 const fn = rd('functions/index.js');
 const text = strip(page);
-const section = (id) => {
-  const start = page.indexOf(`id="${id}"`);
-  assert(start >= 0, `section ${id} missing`);
-  const end = page.indexOf('<div class="card"', start + 1);
-  return strip(page.slice(start, end < 0 ? page.length : end));
+// Each service is its own <section id="...">, with its form inside it.
+const sectionHtml = (id) => {
+  const start = page.indexOf(`<section class="section`, page.lastIndexOf('<section', page.indexOf(` id="${id}"`)));
+  assert(page.includes(` id="${id}"`) && start >= 0, `section ${id} missing`);
+  const end = page.indexOf('</section>', start);
+  assert(end > start, `section ${id} is not closed`);
+  return page.slice(start, end);
 };
+const section = (id) => strip(sectionHtml(id));
 
 let passed = 0;
 function ok(name, run) {
@@ -61,6 +64,7 @@ ok('the meta descriptions no longer call insurance coming soon', () => {
 
 ok('investment planning is still a waitlist that offers nothing', () => {
   const inv = section('investments');
+  assert(!/Request a conversation/.test(inv), 'the waitlist must not read as an inquiry');
   assert(/Coming soon/.test(inv) && /Licensing is in progress/.test(inv));
   assert(/No investment products or services are being offered, recommended, or sold/.test(inv));
 });
@@ -92,8 +96,49 @@ ok('the code comment no longer says the insurance license is not held', () => {
 });
 
 ok('clients and recruits each have their own way in from the top of the page', () => {
-  const nav = page.slice(page.indexOf('class="aw-paths"'), page.indexOf('</nav>'));
-  assert(/href="#insurance"/.test(nav) && /href="#join-team"/.test(nav));
+  const at = page.indexOf('class="aw-paths');
+  assert(at >= 0 && at < page.indexOf('id="insurance"'), 'the chooser is not above the first section');
+  const nav = page.slice(at, page.indexOf('</nav>', at));
+  ['#insurance', '#join-team', '#bookkeeping', '#investments'].forEach((h) => assert(nav.includes(`href="${h}"`), `no way in to ${h}`));
+});
+
+ok('each service has its own form inside its own section, and no other', () => {
+  const formsIn = (id) => [...sectionHtml(id).matchAll(/<form id="([^"]+)"/g)].map((m) => m[1]);
+  assert.deepStrictEqual(formsIn('insurance'), ['ins-form']);
+  assert.deepStrictEqual(formsIn('bookkeeping'), ['bk-form']);
+  assert.deepStrictEqual(formsIn('investments'), ['wl-form']);
+  assert.deepStrictEqual(formsIn('join-team'), []);
+});
+
+ok('the request button in the header and hero lands on the insurance form', () => {
+  assert(/<div class="fs-formcol[^"]*" id="request">\s*<div class="fs-card">[\s\S]*?<form id="ins-form"/.test(sectionHtml('insurance')));
+  assert((page.match(/href="#request"/g) || []).length >= 3);
+});
+
+ok('a request to be contacted carries permission to be contacted', () => {
+  // The insurance follow-up emails go only to people who tick this box, so a
+  // request sent without it would never be answered by them.
+  assert(/<input id="ins-consent" type="checkbox" required>/.test(page));
+  assert(/<input id="wl-consent" type="checkbox" required>/.test(page));
+});
+
+ok('the tap-to-answer pills are sent as part of the note, not dropped', () => {
+  assert(/name="ins-protect"/.test(page) && /name="bk-need"/.test(page));
+  assert(/notes: notesFrom\(\{ picks: 'ins-protect'/.test(js) && /notes: notesFrom\(\{ picks: 'bk-need'/.test(js));
+  // The server keeps 500 characters; the pills need room beside the text box.
+  [...page.matchAll(/<textarea id="(?:ins|bk)-notes" maxlength="(\d+)"/g)].forEach((m) => assert(Number(m[1]) <= 400, m[0]));
+});
+
+ok('the page is on the public site shell, not the member console', () => {
+  assert(page.includes('<link rel="stylesheet" href="/assets/site.css">'));
+  assert(!/console-shell|console-topbar|href="styles\.css"/.test(page));
+  assert(!/topbar\.js|auth\.js/.test(js));
+});
+
+ok('what the first conversation is matches what the follow-up emails say', () => {
+  const ins = section('insurance');
+  assert(/[Aa]bout thirty minutes/.test(ins) && /by phone or on Zoom/.test(ins));
+  assert(/You will not be asked to decide anything on that call/.test(ins));
 });
 
 ok('the Join the Team card sends recruits to /join with the financial role chosen', () => {
