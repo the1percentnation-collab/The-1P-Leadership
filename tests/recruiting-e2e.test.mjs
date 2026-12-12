@@ -50,7 +50,12 @@ async function t(name, fn) {
 const assert = (c, m) => { if (!c) throw new Error(m || 'assertion failed'); };
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 async function until(check, { tries = 80, gap = 250 } = {}) {
-  for (let i = 0; i < tries; i++) { if (await check()) return true; await sleep(gap); }
+  for (let i = 0; i < tries; i++) {
+    // A read that comes back momentarily empty makes a check throw on a
+    // missing row. That is "not yet", not a failure: ask again.
+    try { if (await check()) return true; } catch (e) { /* not yet */ }
+    await sleep(gap);
+  }
   return false;
 }
 
