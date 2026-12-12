@@ -10,113 +10,188 @@
     gtag("js", new Date());
     gtag("config", "G-RBH536HRZE");
   </script>
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Financial Services | The One Percent</title>
-  <meta name="description" content="Bookkeeping through our partner Royal Balance Bookkeeping, and insurance with a Licensed Financial Services Professional. Investment planning coming soon.">
+  <meta name="description" content="Insurance with a Licensed Financial Services Professional through Aligned Wealth, and bookkeeping through our partner Royal Balance Bookkeeping. Investment planning coming soon.">
   <link rel="canonical" href="https://the1pnation.com/financial-services">
   <meta property="og:type" content="website">
   <meta property="og:site_name" content="The One Percent Nation">
   <meta property="og:title" content="Financial Services | The One Percent">
-  <meta property="og:description" content="Bookkeeping through our partner Royal Balance Bookkeeping, and insurance with a Licensed Financial Services Professional. Investment planning coming soon.">
+  <meta property="og:description" content="Insurance with a Licensed Financial Services Professional through Aligned Wealth, and bookkeeping through our partner Royal Balance Bookkeeping. Investment planning coming soon.">
   <meta property="og:url" content="https://the1pnation.com/financial-services">
   <meta property="og:image" content="https://the1pnation.com/assets/og-default.jpg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="Financial Services | The One Percent">
-  <meta name="twitter:description" content="Bookkeeping through our partner Royal Balance Bookkeeping, and insurance with a Licensed Financial Services Professional. Investment planning coming soon.">
+  <meta name="twitter:description" content="Insurance with a Licensed Financial Services Professional through Aligned Wealth, and bookkeeping through our partner Royal Balance Bookkeeping. Investment planning coming soon.">
   <meta name="twitter:image" content="https://the1pnation.com/assets/og-default.jpg">
+  <meta name="theme-color" content="#080808">
+  <link rel="icon" type="image/jpeg" href="/assets/favicon.jpg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="icon" type="image/png" sizes="512x512" href="/assets/brand-icon-512.png">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css">
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/site.css">
+  <script>
+    /* Arm the reveal animations for motion-OK visitors. site-fx.js confirms by
+       setting window.__1pFx; if it never loads, nothing stays hidden. */
+    (function () {
+      try {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
+        var d = document.documentElement;
+        d.classList.add('anim');
+        setTimeout(function () { if (!window.__1pFx) d.classList.remove('anim'); }, 3000);
+      } catch (e) {}
+    })();
+  </script>
   <style>
-    /* This is a public page that used the admin console's form styles
-       (.inline-form): 10px uppercase monospace labels, 13px copy and fields
-       that wrapped wherever they fit. Everything below is scoped to .fs so the
-       page gets its own readable type and one predictable form layout. */
-    .fs { max-width: 760px; margin: 0 auto; font-size: 16px; line-height: 1.6; color: #D6D6D6; }
-    .fs a { color: #FF4B4E; text-underline-offset: 3px; }
-    .fs a:hover { color: #fff; }
+    /* This page sits on the shared marketing shell (assets/site.css): the same
+       nav, type, buttons, sections and footer as the homepage. Everything
+       below is the page's own layout, all prefixed fs-.
 
-    .fs-hero { text-align: center; padding: 28px 0 8px; }
-    .fs-hero h1 { font-family: var(--font-display); font-weight: 400; font-size: 52px; line-height: 1; letter-spacing: 0.03em; color: #fff; margin-bottom: 14px; }
-    .fs-hero p { max-width: 600px; margin: 0 auto; font-size: 17px; }
+       How the page is laid out: the hero says what is here and sends each
+       visitor to their own section. Each service is one section with its own
+       form beside it, so nobody reads about one thing and fills in a form for
+       another. On a phone the form comes right after the section's opening
+       lines, and the detail follows it. */
 
-    /* Aligned Wealth chooser: two ways in, so a client and a recruit each
-       start on their own path and every lead arrives labeled. */
-    .aw-paths { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 28px 0 12px; }
-    .fs .aw-path {
-      display: block; padding: 20px; border-radius: 12px; text-decoration: none; color: #D6D6D6;
-      background: var(--surface); border: 1px solid rgba(255,255,255,0.12);
-      transition: border-color 0.15s, background 0.15s;
+    .fs-alt { background: var(--black-2); }
+    /* A little tighter than the homepage: this page has more sections, and
+       each one has a form in it. */
+    .fs-page .section { padding-block: clamp(52px, 7vw, 88px); }
+    .fs-page .section--tight { padding-block: clamp(48px, 6vw, 72px); }
+    .fs-h2 { margin: 18px 0 16px; }
+    .fs-h2 .red { display: block; }
+    .fs-page a.fs-link { color: var(--white); text-decoration: underline; text-decoration-color: var(--red); text-underline-offset: 4px; }
+    .fs-page a.fs-link:hover { color: #FF4B4E; }
+
+    /* Live or not: one mark, used everywhere a service is named. */
+    .fs-status { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--white); white-space: nowrap; }
+    .fs-status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: #2FBF71; flex: 0 0 auto; }
+    .fs-status.soon { color: var(--gray-400); }
+    .fs-status.soon::before { background: transparent; border: 1.5px solid var(--gray-400); }
+    .fs-kicker { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 16px; }
+
+    /* ── Nav: this page's own links, and the request button stays in reach ── */
+    .fs-page-nav .nav-right .btn-cta-nav { display: inline-block; }
+    @media (max-width: 640px) {
+      .fs-page-nav .nav-right .btn-cta-nav { padding: 11px 12px; font-size: 11px; letter-spacing: 0.08em; }
     }
-    .fs .aw-path:hover, .fs .aw-path:focus-visible { border-color: var(--red); background: #1F1F1F; }
-    .aw-path-k, .fs-kicker { display: block; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #FF4B4E; }
-    .aw-path-t { font-size: 20px; font-weight: 600; line-height: 1.3; color: #fff; margin: 6px 0 4px; }
-    .aw-path-d { font-size: 15px; line-height: 1.5; color: #B4B4B4; }
+    @media (max-width: 520px) { .fs-page-nav .logo-text { display: none; } }
 
-    /* Jump links to the other services, and which of them is live. */
-    .fs-jump { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin: 0 0 32px; }
-    .fs .fs-jump a {
-      display: block; padding: 16px 18px; border-radius: 12px; text-decoration: none;
-      background: var(--surface); border: 1px solid rgba(255,255,255,0.12); color: #fff;
-      transition: border-color 0.15s, background 0.15s;
+    /* ── Hero ── */
+    .fs-hero .hero-grid { align-items: start; grid-template-columns: 1.1fr 0.9fr; }
+    .fs-hero .hero-title { margin-top: 20px; }
+    .fs-hero .lede { margin-bottom: 30px; }
+    .fs-facts { list-style: none; margin: 34px 0 0; padding: 22px 0 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 8px 36px; }
+    .fs-facts li { font-size: 15px; color: var(--gray-300); }
+    .fs-facts strong { display: block; font-family: var(--font-display); font-weight: 400; font-size: 26px; line-height: 1.05; letter-spacing: 0.02em; color: var(--white); }
+    .fs-facts-label { margin: 0 0 12px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gray-400); grid-column: 1 / -1; }
+
+    /* The chooser: four ways in, each to its own section. */
+    .fs-start { background: rgba(21, 21, 21, 0.92); border: 1px solid var(--line-strong); border-radius: 10px; padding: 22px 22px 10px; }
+    .fs-start-title { margin: 0 0 6px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gray-400); }
+    .fs-start a { display: grid; grid-template-columns: 1fr auto; gap: 2px 16px; align-items: center; padding: 16px 4px; text-decoration: none; border-top: 1px solid var(--line); transition: background .2s; }
+    .fs-start a:first-of-type { border-top: 0; }
+    .fs-start a:hover, .fs-start a:focus-visible { background: var(--red-glow); }
+    .fs-start-k { grid-column: 1; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #FF4B4E; }
+    .fs-start-k.soon { color: var(--gray-400); }
+    .fs-start-t { grid-column: 1; font-size: 19px; font-weight: 600; line-height: 1.3; color: var(--white); }
+    .fs-start-d { grid-column: 1; font-size: 15px; line-height: 1.5; color: var(--gray-300); }
+    .fs-start-go { grid-column: 2; grid-row: 1 / span 3; font-size: 20px; color: var(--red); transition: transform .2s; }
+    .fs-start a:hover .fs-start-go { transform: translateX(4px); }
+
+    /* ── A service section: opening lines, form, detail ── */
+    .fs-split { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 460px); grid-template-areas: "head form" "body form"; grid-template-rows: auto 1fr; column-gap: clamp(32px, 5vw, 72px); row-gap: 40px; align-items: start; }
+    .fs-head { grid-area: head; }
+    .fs-body { grid-area: body; display: grid; gap: 40px; }
+    .fs-formcol { grid-area: form; }
+    @media (min-width: 941px) and (min-height: 860px) {
+      .fs-formcol.is-sticky { position: sticky; top: calc(var(--nav-h) + 20px); }
     }
-    .fs .fs-jump a:hover, .fs .fs-jump a:focus-visible { border-color: var(--red); background: #1F1F1F; }
-    .fs-jump strong { display: block; font-size: 17px; font-weight: 600; line-height: 1.3; margin-top: 6px; }
+    .fs-head .lede + .lede { margin-top: 14px; }
+    .fs-sub { margin: 0 0 16px; font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gray-400); }
 
-    .fs-status { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #fff; }
-    .fs-status::before { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--red); flex: 0 0 auto; }
-    .fs-status.soon { color: #A8A8A8; }
-    .fs-status.soon::before { background: transparent; border: 1.5px solid #A8A8A8; }
+    /* Numbered steps */
+    .fs-steps { list-style: none; margin: 0; padding: 0; counter-reset: fs-step; border-top: 1px solid var(--line-strong); }
+    .fs-steps li { counter-increment: fs-step; display: grid; grid-template-columns: 54px 1fr; gap: 0 14px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+    .fs-steps li::before { content: counter(fs-step, decimal-leading-zero); font-family: var(--font-display); font-size: 34px; line-height: 1; color: var(--red); }
+    .fs-steps h3 { margin: 0 0 4px; font-size: 18px; font-weight: 600; line-height: 1.3; }
+    .fs-steps p { margin: 0; color: var(--gray-300); font-size: 16px; }
 
-    .fs .card { padding: 32px; border-radius: 16px; border-color: rgba(255,255,255,0.12); margin-bottom: 24px; scroll-margin-top: 16px; }
-    .fs .card h2 { font-size: 34px; line-height: 1.05; letter-spacing: 0.03em; font-weight: 400; margin: 10px 0 10px; }
-    .fs .card > p { margin-bottom: 0; }
-    .fs .card > .fs-alt { font-size: 15px; margin-top: 18px; }
-    .fs a.btn { color: #fff; }
-    .fs .card > .btn { margin-top: 22px; min-height: 52px; padding: 14px 28px; font-size: 16px; justify-content: center; }
+    /* Questions to think about first */
+    .fs-qs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; counter-reset: fs-q; }
+    .fs-qs li { counter-increment: fs-q; display: grid; grid-template-columns: 30px 1fr; gap: 0 12px; padding: 16px 18px; background: var(--charcoal); border: 1px solid var(--line); border-radius: 8px; font-size: 16.5px; line-height: 1.5; color: var(--white); }
+    .fs-qs li::before { content: counter(fs-q) '.'; font-family: var(--font-mono); font-size: 14px; color: var(--red); padding-top: 2px; }
+    .fs-aside { margin: 14px 0 0; font-size: 15px; color: var(--gray-300); }
 
-    .fs-partner { display: flex; align-items: center; gap: 20px; margin-top: 22px; padding: 18px 20px; border-radius: 12px; background: var(--black-2, #0F0F0F); border: 1px solid rgba(255,255,255,0.1); }
-    .fs-partner img { width: 150px; height: auto; flex: 0 0 auto; }
-    .fs-partner-name { font-size: 18px; font-weight: 600; color: #fff; line-height: 1.3; }
-    .fs-partner-tag { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #FF4B4E; margin: 2px 0 6px; }
-    .fs-partner p { font-size: 15px; line-height: 1.5; margin: 0 0 8px; }
-    .fs-partner a { font-size: 15px; font-weight: 500; }
+    /* Who you talk to */
+    .fs-who { display: flex; align-items: center; gap: 16px; padding: 16px 18px; border: 1px solid var(--line); border-radius: 8px; background: var(--charcoal); }
+    .fs-who img { width: 64px; height: 64px; border-radius: 50%; object-fit: cover; flex: 0 0 auto; border: 1px solid var(--line-strong); }
+    .fs-who-k { font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gray-400); }
+    .fs-who-n { font-size: 18px; font-weight: 600; line-height: 1.3; margin-top: 2px; }
+    .fs-who-r { font-size: 15px; color: var(--gray-300); }
 
-    /* FORMS — one grid, two columns on a wide screen, one on a phone. */
-    .fs-form { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 16px; margin-top: 26px; padding-top: 26px; border-top: 1px solid rgba(255,255,255,0.1); }
+    /* Plain tick list */
+    .fs-list { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px 24px; }
+    .fs-list li { position: relative; padding-left: 20px; font-size: 16px; color: var(--gray-300); line-height: 1.5; }
+    .fs-list li::before { content: ''; position: absolute; left: 0; top: 0.62em; width: 7px; height: 7px; border-radius: 50%; background: var(--red); }
+    .fs-list strong { display: block; color: var(--white); font-weight: 600; }
+
+    /* Fine print */
+    .fs-note { margin: 0; font-size: 13.5px; line-height: 1.6; color: var(--gray-400); max-width: 72ch; }
+    .fs-note a { color: inherit; }
+
+    /* ── Form card ── */
+    .fs-card { background: var(--charcoal); border: 1px solid var(--line-strong); border-top: 2px solid var(--red); border-radius: 10px; padding: 28px; }
+    .fs-card-title { margin: 0; font-family: var(--font-display); font-weight: 400; font-size: 32px; line-height: 1; letter-spacing: 0.02em; }
+    .fs-card-sub { margin: 8px 0 0; font-size: 15px; line-height: 1.5; color: var(--gray-300); }
+    .fs-under { margin: 16px 0 0; font-size: 15px; color: var(--gray-300); }
+
+    .fs-form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 14px; margin-top: 22px; }
+    .fs-form[hidden] { display: none; }
     .fs-form > * { min-width: 0; }
     .fs-form .wide { grid-column: 1 / -1; }
-    .fs-form .field label { display: block; font-size: 14px; font-weight: 500; color: #fff; margin-bottom: 7px; }
-    .fs-form .field label span { font-weight: 400; color: #A8A8A8; }
+    .fs-form .field label, .fs-chips legend { display: block; padding: 0; font-size: 14px; font-weight: 500; color: var(--white); margin-bottom: 7px; }
+    .fs-form .field label span, .fs-chips legend span { font-weight: 400; color: var(--gray-400); }
     .fs-form .field input, .fs-form .field textarea {
       display: block; width: 100%; min-height: 50px; padding: 12px 14px;
-      background: #0F0F0F; color: #fff; border: 1px solid rgba(255,255,255,0.22); border-radius: 10px;
+      background: var(--black-2); color: var(--white); border: 1px solid rgba(255,255,255,0.24); border-radius: 8px;
       font-family: var(--font-body); font-size: 16px; line-height: 1.4; outline: none;
       transition: border-color 0.15s, box-shadow 0.15s;
     }
-    .fs-form .field textarea { min-height: 96px; resize: vertical; }
+    .fs-form .field textarea { min-height: 84px; resize: vertical; }
     .fs-form .field input::placeholder, .fs-form .field textarea::placeholder { color: #7C7C7C; }
     .fs-form .field input:focus, .fs-form .field textarea:focus { border-color: var(--red); box-shadow: 0 0 0 3px rgba(230,3,6,0.25); }
-    .fs-form .btn { justify-content: center; min-height: 52px; padding: 14px 28px; font-size: 16px; justify-self: start; }
-    .fs-form .btn:disabled { opacity: 0.6; cursor: default; transform: none; box-shadow: none; }
-    .fs-msg { align-self: center; font-size: 15px; color: #fff; }
+    .fs-form .btn { width: 100%; min-height: 54px; font-size: 16px; }
+    .fs-form .btn:disabled { opacity: 0.6; cursor: default; }
+    .fs-msg { font-size: 15px; color: var(--white); text-align: center; }
     .fs-msg:empty { display: none; }
-    .fs-legal, .fs-note { font-size: 13px; line-height: 1.55; color: #A8A8A8; }
-    .fs-form .fs-legal { margin-top: -4px; }
-    .fs .fs-legal a { color: inherit; }
-    .fs .card > .fs-note { margin-top: 20px; padding-top: 18px; border-top: 1px solid rgba(255,255,255,0.1); }
+    .fs-msg.is-error { color: #FF8A8C; }
+    .fs-legal { margin: -4px 0 0; font-size: 13px; line-height: 1.55; color: var(--gray-400); text-align: center; }
+    .fs-legal a { color: inherit; }
 
-    /* A plain yes/no checkbox (insurance, waitlist). */
-    .fs-check { display: flex; align-items: flex-start; gap: 12px; font-size: 15px; line-height: 1.45; color: #D6D6D6; cursor: pointer; }
+    /* Tap to answer: real checkboxes, shown as pills. */
+    .fs-chips { border: 0; margin: 0; padding: 0; }
+    .fs-chips-row { display: flex; flex-wrap: wrap; gap: 8px; }
+    .fs-chip { position: relative; cursor: pointer; }
+    .fs-chip input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
+    .fs-chip span { display: inline-flex; align-items: center; min-height: 40px; padding: 8px 14px; border: 1px solid rgba(255,255,255,0.24); border-radius: 999px; font-size: 15px; line-height: 1.2; color: var(--gray-300); background: var(--black-2); transition: border-color .15s, background .15s, color .15s; }
+    .fs-chip:hover span { border-color: rgba(255,255,255,0.5); color: var(--white); }
+    .fs-chip input:checked + span { border-color: var(--red); background: rgba(230,3,6,0.18); color: var(--white); }
+    .fs-chip input:checked + span::before { content: '✓'; margin-right: 7px; font-size: 13px; font-weight: 700; color: #FF4B4E; }
+    .fs-chip input:focus-visible + span { outline: 2px solid var(--red); outline-offset: 2px; }
+
+    /* A plain yes box (insurance, waitlist). */
+    .fs-check { display: flex; align-items: flex-start; gap: 12px; font-size: 15px; line-height: 1.45; color: var(--gray-300); cursor: pointer; }
     .fs-check input { width: 20px; height: 20px; margin: 1px 0 0; flex: 0 0 auto; accent-color: var(--red); cursor: pointer; }
 
     /* CONSENT — mirrors /webinar. A real checkbox, visually hidden rather than
        display:none so it stays focusable; the styled box beside it mirrors it. */
-    #bk-form .consent-block { display: flex; flex-direction: column; gap: 14px; padding: 16px 18px; border-radius: 12px; background: var(--black-2, #0F0F0F); border: 1px solid rgba(255,255,255,0.1); }
-    #bk-form .consent-title { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #A8A8A8; }
+    #bk-form .consent-block { display: flex; flex-direction: column; gap: 14px; padding: 16px 18px; border-radius: 8px; background: var(--black-2); border: 1px solid var(--line); }
+    #bk-form .consent-title { font-size: 13px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: var(--gray-400); }
     #bk-form .consent-item { position: relative; display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
     #bk-form .consent-input { position: absolute; opacity: 0; width: 1px; height: 1px; margin: 0; pointer-events: none; }
     #bk-form .consent-box {
@@ -128,221 +203,556 @@
     #bk-form .consent-input:checked + .consent-box { border-color: var(--red, #E60306); background: var(--red, #E60306); }
     #bk-form .consent-input:checked + .consent-box::after { content: '✓'; color: var(--white, #fff); font-size: 14px; font-weight: 700; }
     #bk-form .consent-input:focus-visible + .consent-box { outline: 2px solid var(--red, #E60306); outline-offset: 2px; }
-    #bk-form .consent-text { font-size: 13.5px; font-weight: 400; color: #B4B4B4; line-height: 1.55; }
+    #bk-form .consent-text { font-size: 13.5px; font-weight: 400; color: var(--gray-300); line-height: 1.55; }
     #bk-form .consent-text strong { color: var(--white, #fff); font-weight: 600; }
+    #bk-form .consent-links { margin: 0 0 0 34px; }
+    #bk-form .consent-links a { color: var(--gray-400); text-decoration: underline; }
 
-    @media (max-width: 720px) {
-      .fs-hero { padding-top: 12px; }
-      .fs-hero h1 { font-size: 42px; }
-      .fs-hero p { font-size: 16px; }
-      .aw-paths { grid-template-columns: 1fr; gap: 8px; margin: 22px 0 8px; }
-      .fs .aw-path { padding: 16px; }
-      .fs-jump { grid-template-columns: 1fr; gap: 8px; margin: 0 0 24px; }
-      .fs .card > .btn { width: 100%; }
-      .fs .fs-jump a { display: flex; flex-direction: row-reverse; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 16px; }
-      .fs-jump strong { margin-top: 0; }
-      .fs .card { padding: 22px 18px; margin-bottom: 16px; }
-      .fs .card h2 { font-size: 30px; }
-      .fs-partner { flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; }
-      .fs-form { grid-template-columns: 1fr; gap: 16px; margin-top: 22px; padding-top: 22px; }
-      .fs-form .btn { width: 100%; justify-self: stretch; }
-      .fs-msg { text-align: center; }
+    /* What a sent form turns into. */
+    .fs-done { margin-top: 22px; padding: 24px; border: 1px solid rgba(47,191,113,0.4); border-radius: 8px; background: rgba(47,191,113,0.08); outline: none; }
+    .fs-done[hidden] { display: none; }
+    .fs-done-mark { width: 40px; height: 40px; border-radius: 50%; display: flex; align-items: center; justify-content: center; background: #2FBF71; color: #04130A; font-size: 20px; font-weight: 700; margin-bottom: 14px; }
+    .fs-done h3 { margin: 0 0 8px; font-family: var(--font-display); font-weight: 400; font-size: 30px; line-height: 1; letter-spacing: 0.02em; }
+    .fs-done p { margin: 0; font-size: 16px; color: var(--gray-300); }
+    .fs-done p + p { margin-top: 12px; }
+
+    /* ── Join the team ── */
+    .fs-join { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(32px, 5vw, 72px); align-items: start; }
+    .fs-tags { display: flex; flex-wrap: wrap; gap: 8px; margin: 22px 0 28px; padding: 0; list-style: none; }
+    .fs-tags li { font-size: 14px; border: 1px solid var(--line-strong); padding: 6px 12px; border-radius: 999px; color: var(--gray-300); }
+    .fs-join .fs-note { margin-top: 26px; }
+
+    /* ── Bookkeeping partner ── */
+    .fs-partner { display: flex; align-items: center; gap: 22px; padding: 20px 22px; border-radius: 8px; background: var(--charcoal); border: 1px solid var(--line); }
+    .fs-partner img { width: 160px; height: auto; flex: 0 0 auto; }
+    .fs-partner-name { font-size: 18px; font-weight: 600; color: var(--white); line-height: 1.3; }
+    .fs-partner-tag { font-size: 12px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: #FF4B4E; margin: 2px 0 6px; }
+    .fs-partner p { font-size: 15px; line-height: 1.5; margin: 0 0 8px; color: var(--gray-300); }
+    .fs-partner a { font-size: 15px; font-weight: 500; }
+
+    /* ── Investment planning: one line of copy, one short form ── */
+    .fs-wait { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 460px); gap: clamp(32px, 5vw, 72px); align-items: start; }
+    .fs-wait .fs-note { margin-top: 18px; }
+
+    /* ── Questions: heading on the left, answers on the right ── */
+    .fs-faq { display: grid; grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr); gap: clamp(32px, 5vw, 72px); align-items: start; }
+    .fs-faq .faq { max-width: none; }
+    .fs-faq .faq summary { padding: 20px 0; }
+
+    /* ── Phones and small tablets ── */
+    @media (max-width: 940px) {
+      .fs-split, .fs-wait { grid-template-columns: minmax(0, 1fr); grid-template-areas: "head" "form" "body"; row-gap: 28px; }
+      .fs-join, .fs-faq { grid-template-columns: minmax(0, 1fr); }
+      .fs-faq { gap: 8px; }
+      .fs-formcol, .fs-wait > :last-child { max-width: 560px; }
     }
-    /* The shared header shrinks this link to a bare arrow on a phone. This page
-       has room for the words, and an unlabeled arrow reads as a browser back. */
+    @media (max-width: 860px) {
+      .fs-hero .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+    }
     @media (max-width: 600px) {
-      .console-topbar .back-to-main { font-size: 10px; letter-spacing: 0.1em; padding: 8px 12px; }
-      .console-topbar .back-to-main::before { content: none; }
+      .fs-facts { display: flex; flex-wrap: wrap; gap: 4px 18px; margin-top: 26px; padding-top: 18px; }
+      .fs-facts-label { flex: 0 0 100%; margin-bottom: 4px; }
+      .fs-facts li span { display: none; }
+      .fs-facts strong { display: inline; font-size: 20px; }
+      .fs-start { padding: 18px 16px 6px; }
+      .fs-start-t { font-size: 18px; }
+      .fs-card { padding: 22px 18px; }
+      .fs-form { grid-template-columns: minmax(0, 1fr); }
+      .fs-list { grid-template-columns: 1fr; }
+      .fs-steps li { grid-template-columns: 44px 1fr; }
+      .fs-partner { flex-direction: column; align-items: flex-start; gap: 12px; padding: 16px; }
+      .fs-who { padding: 14px; }
+      .fs-hero .hero-actions .btn { width: 100%; }
     }
   </style>
   <script type="module" src="/js/attribution.js"></script>
 </head>
-<body style="display:block; height:auto; overflow:auto;">
-  <div class="console-shell">
-    <div class="console-topbar">
-      <div class="console-topbar-left">
-        <a class="console-brand" href="/" aria-label="The One Percent Academy">
-          <img src="/assets/academy-logo.png" alt="" class="console-brand-mark">
-        </a>
-        <a class="back-to-main" href="https://the1pnation.com">&larr; Main Site</a>
-      </div>
-      <div class="user-chip" id="user-chip"></div>
-    </div>
-    <div class="console-body">
-      <main class="fs">
+<body class="fs-page">
+<div id="page-sweep" class="cover" aria-hidden="true"></div>
 
-        <header class="fs-hero">
-          <h1>Financial Services</h1>
-          <p>
-            Aligned growth includes your money. The One Percent partners with
-            established professionals so the numbers behind your life and
-            business get the same intention as everything else you build.
-          </p>
-        </header>
-
-        <!-- Two ways in. Clients and recruits each get their own path, and
-             the server labels the lead by the form it came through
-             (functions/index.js FIN_SERVICES, functions/careers.js). -->
-        <nav class="aw-paths" aria-label="Aligned Wealth: choose your path">
-          <a class="aw-path" href="#insurance">
-            <div class="aw-path-k">Aligned Wealth clients</div>
-            <div class="aw-path-t">I want to protect my family</div>
-            <div class="aw-path-d">Ask for a conversation about coverage that fits your needs and budget.</div>
-          </a>
-          <a class="aw-path" href="#join-team">
-            <div class="aw-path-k">Aligned Wealth team</div>
-            <div class="aw-path-t">I want to join the team</div>
-            <div class="aw-path-d">See the Financial Representative role and how getting licensed works.</div>
-          </a>
-        </nav>
-
-        <nav class="fs-jump" aria-label="Other services on this page">
-          <a href="#investments"><span class="fs-status soon">Coming soon</span><strong>Investment planning</strong></a>
-          <a href="#bookkeeping"><span class="fs-status">Available now</span><strong>Bookkeeping</strong></a>
-        </nav>
-
-        <div class="card" id="insurance">
-          <span class="fs-status">Available now</span>
-          <h2>Insurance</h2>
-          <p>
-            Protect what you are building. Talk with a Licensed Financial
-            Services Professional about coverage that fits your real needs
-            and budget. Tell us what you want to protect and we will reach out
-            to set up a conversation.
-          </p>
-          <form id="ins-form" class="fs-form">
-            <div class="field"><label for="ins-name">Your name</label><input id="ins-name" type="text" required maxlength="120" autocomplete="name"></div>
-            <div class="field"><label for="ins-email">Email</label><input id="ins-email" type="email" required maxlength="160" autocomplete="email"></div>
-            <div class="field wide"><label for="ins-phone">Phone <span>(optional)</span></label><input id="ins-phone" type="tel" maxlength="40" autocomplete="tel"></div>
-            <div class="field wide"><label for="ins-notes">What would you like to protect?</label><textarea id="ins-notes" maxlength="500" rows="3" placeholder="My family, my income, my business..."></textarea></div>
-            <!-- Callback only. This form is not one of the declared SMS opt-in
-                 points (js/consent-labels.js), so it shows no SMS boxes and
-                 asserts no SMS consent. -->
-            <label class="fs-check wide">
-              <input id="ins-consent" type="checkbox"> It is okay to contact me by phone or email about this request.
-            </label>
-            <button class="btn btn-primary" type="submit">Request a conversation</button>
-            <span id="ins-msg" class="fs-msg" role="status" aria-live="polite"></span>
-            <p class="fs-legal wide">By submitting, you agree to our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.</p>
-          </form>
-          <p class="fs-alt">
-            Here to join the team instead? <a href="#join-team">Start here</a>.
-          </p>
-          <p class="fs-note">
-            Insurance is offered by a Licensed Financial Services Professional
-            through Aligned Wealth, a separate company from The One Percent
-            Nation. Products and availability vary by state. Sending this form
-            is a request for a conversation, not an application for coverage,
-            and nothing on this page is tax, legal or investment advice.
-          </p>
-        </div>
-
-        <!-- Recruits go to /join, where the role is preselected. That form
-             tags the contact "Recruiting" and "Aligned Wealth: Recruit", so a
-             recruit never lands in the client pipeline. No pay or income
-             language here (tests/careers.test.mjs holds /join to the same). -->
-        <div class="card" id="join-team">
-          <span class="fs-kicker">Aligned Wealth team</span>
-          <h2>Join the Aligned Wealth team</h2>
-          <p>
-            Looking to build a career, not buy coverage? We are growing a team
-            of financial representatives who help families protect the people
-            who depend on them. You do not need a background in finance. You
-            need to be coachable, consistent, and willing to earn your life
-            license with the team's help.
-          </p>
-          <a class="btn btn-primary" href="/join?role=life-insurance#team-financial">See the role and inquire &rarr;</a>
-          <p class="fs-note">
-            Financial representatives are independent contractors. Aligned
-            Wealth is a separate company from The One Percent Nation. This is
-            not an offer of employment or a contract.
-          </p>
-        </div>
-
-        <div class="card" id="investments">
-          <span class="fs-status soon">Coming soon</span>
-          <h2>Investment planning</h2>
-          <p>
-            Coming soon. Licensing is in progress, so nothing is offered or sold
-            here today. Join the list and you will be the first to know when
-            this service opens.
-          </p>
-          <form id="wl-form" class="fs-form">
-            <div class="field"><label for="wl-name">Your name</label><input id="wl-name" type="text" required maxlength="120" autocomplete="name"></div>
-            <div class="field"><label for="wl-email">Email</label><input id="wl-email" type="email" required maxlength="160" autocomplete="email"></div>
-            <label class="fs-check wide">
-              <input id="wl-consent" type="checkbox"> It is okay to contact me by email about this list.
-            </label>
-            <button class="btn btn-primary" type="submit">Join the list</button>
-            <span id="wl-msg" class="fs-msg" role="status" aria-live="polite"></span>
-          </form>
-          <p class="fs-note">
-            No investment products or services are being offered, recommended,
-            or sold on this page. Joining the list is a request for future
-            information only.
-          </p>
-        </div>
-
-        <div class="card" id="bookkeeping">
-          <span class="fs-status">Available now</span>
-          <h2>Bookkeeping</h2>
-          <p>
-            Clean, current books through our partner,
-            <a href="/royal-balance-bookkeeping">Royal Balance Bookkeeping</a>:
-            monthly bookkeeping, reconciliation, and reporting you can actually
-            make decisions from. Tell us about your business and the team will
-            reach out.
-          </p>
-
-          <!-- Partner brand block. The partner keeps their own identity; 1P is
-               the "in partnership with" line. -->
-          <div class="fs-partner">
-            <img src="/assets/partners/royal-balance-logo.webp" alt="Royal Balance Bookkeeping logo" width="1200" height="374">
-            <div>
-              <div class="fs-partner-name" id="partner-name">Royal Balance Bookkeeping</div>
-              <div class="fs-partner-tag">In partnership with The One Percent</div>
-              <p id="partner-blurb">
-                An independent virtual bookkeeping firm serving small
-                businesses: monthly books, payroll and sales tax filing, tax
-                help, and QuickBooks Online support.
-              </p>
-              <a href="/royal-balance-bookkeeping">Services, plans and how it works &rarr;</a>
-            </div>
-          </div>
-
-          <form id="bk-form" class="fs-form">
-            <div class="field"><label for="bk-name">Your name</label><input id="bk-name" type="text" required maxlength="120" autocomplete="name"></div>
-            <div class="field"><label for="bk-email">Email</label><input id="bk-email" type="email" required maxlength="160" autocomplete="email"></div>
-            <div class="field"><label for="bk-phone">Phone <span>(optional)</span></label><input id="bk-phone" type="tel" maxlength="40" autocomplete="tel"></div>
-            <div class="field"><label for="bk-business">Business name <span>(optional)</span></label><input id="bk-business" type="text" maxlength="120" autocomplete="organization"></div>
-            <div class="field wide"><label for="bk-notes">What do you need help with?</label><textarea id="bk-notes" maxlength="500" rows="3" placeholder="Monthly books, catch-up, payroll..."></textarea></div>
-            <!-- SMS consent: the same two boxes as /webinar, byte-identical wording
-                 (tests/consent-labels.test.cjs enforces it). Both unchecked, neither
-                 required: consent is not a condition of asking. -->
-            <div class="consent-block wide">
-              <div class="consent-title">Text messages (optional)</div>
-              <label class="consent-item" for="bk-sms">
-                <input type="checkbox" id="bk-sms" name="smsConsent" class="consent-input">
-                <span class="consent-box" aria-hidden="true"></span>
-                <span class="consent-text">By checking this box, you agree to receive text messages from <strong>The One Percent Nation</strong> related to your inquiry, bookings, or program updates. Message frequency may vary. Message and data rates may apply. Reply <strong>HELP</strong> for assistance or <strong>STOP</strong> to opt out. Consent is not a condition of purchase.</span>
-              </label>
-              <label class="consent-item" for="bk-mkt">
-                <input type="checkbox" id="bk-mkt" name="marketingConsent" class="consent-input">
-                <span class="consent-box" aria-hidden="true"></span>
-                <span class="consent-text">By checking this box, you agree to receive marketing and promotional messages from <strong>The One Percent Nation</strong>, including special offers, discounts, and new program updates. Message frequency may vary. Message and data rates may apply. Reply <strong>HELP</strong> for assistance or <strong>STOP</strong> to opt out at any time.</span>
-              </label>
-            </div>
-            <button class="btn btn-primary" type="submit">Request a conversation</button>
-            <span id="bk-msg" class="fs-msg" role="status" aria-live="polite"></span>
-            <p class="fs-legal wide">By submitting, you agree to our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.</p>
-          </form>
-        </div>
-
-      </main>
+<header class="nav band fs-page-nav" id="nav">
+  <div class="wrap nav-bar">
+    <a class="logo" href="/" aria-label="The One Percent Nation home">
+      <img src="/assets/favicon.jpg" alt="" width="38" height="38">
+      <span class="logo-text"><span class="l1">THE ONE PERCENT</span><span class="l2">FINANCIAL SERVICES</span></span>
+    </a>
+    <ul class="nav-links">
+      <li><a href="#insurance">Insurance</a></li>
+      <li><a href="#join-team">Join the Team</a></li>
+      <li><a href="#bookkeeping">Bookkeeping</a></li>
+      <li><a href="#investments">Investment Planning</a></li>
+      <li><a href="#questions">Questions</a></li>
+    </ul>
+    <div class="nav-right">
+      <a class="btn-cta-nav" href="#request">Request a conversation</a>
+      <button class="burger" id="burger" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="mobile-menu"><span></span><span></span><span></span></button>
     </div>
   </div>
+  <nav class="mobile-menu" id="mobile-menu" aria-label="Mobile">
+    <a class="m-link" href="#insurance">Insurance</a>
+    <a class="m-link" href="#join-team">Join the Team</a>
+    <a class="m-link" href="#bookkeeping">Bookkeeping</a>
+    <a class="m-link" href="#investments">Investment Planning</a>
+    <a class="m-link" href="#questions">Questions</a>
+    <a class="m-link" href="/">The One Percent Nation home</a>
+    <div class="m-actions">
+      <a class="btn btn-red" href="#request">Request a conversation</a>
+    </div>
+  </nav>
+</header>
 
-  <script type="module" src="js/financial-services.js"></script>
+<main id="top">
+
+<!-- ═══ HERO: what is here, and where each visitor starts ═══ -->
+<section class="hero hero--page band fs-hero">
+  <div class="hero-bg"></div>
+  <div class="hero-gridlines"></div>
+  <div class="hero-spotlight"></div>
+  <div class="wrap">
+    <div class="hero-grid">
+      <div>
+        <div class="hero-eyebrow"><span class="tag">Aligned Wealth &middot; Financial Services</span></div>
+        <h1 class="display hero-title h-lg">
+          <span class="line">Aligned growth</span>
+          <span class="line"><span class="red">includes your money.</span></span>
+        </h1>
+        <span class="hero-title-line"></span>
+        <p class="lede hero-reveal">Coverage for the people who depend on you. Clean books for the business you run. Each one starts with a conversation. Pick where you want to begin.</p>
+        <div class="hero-actions hero-reveal">
+          <a class="btn btn-red btn-lg magnetic" href="#request">Request a conversation &rarr;</a>
+          <a class="btn btn-ghost btn-lg" href="#join-team">Join the team</a>
+        </div>
+        <ul class="fs-facts hero-reveal" aria-label="The first insurance conversation">
+          <li class="fs-facts-label">The first insurance conversation</li>
+          <li><strong>About 30 minutes</strong> <span>start to finish</span></li>
+          <li><strong>Phone or Zoom</strong> <span>from wherever you are</span></li>
+          <li><strong>No decision</strong> <span>on that call</span></li>
+        </ul>
+      </div>
+
+      <!-- Four ways in. Clients and recruits each get their own path, and the
+           server labels the lead by the form it came through
+           (functions/index.js FIN_SERVICES, functions/careers.js). -->
+      <nav class="aw-paths fs-start hero-reveal" aria-label="Choose where to start">
+        <p class="fs-start-title">Where do you want to start?</p>
+        <a href="#insurance">
+          <span class="fs-start-k">Aligned Wealth clients</span>
+          <span class="fs-start-t">I want to protect my family</span>
+          <span class="fs-start-d">Ask for a conversation about coverage that fits your needs and budget.</span>
+          <span class="fs-start-go" aria-hidden="true">&rarr;</span>
+        </a>
+        <a href="#join-team">
+          <span class="fs-start-k">Aligned Wealth team</span>
+          <span class="fs-start-t">I want to join the team</span>
+          <span class="fs-start-d">See the Financial Representative role and how getting licensed works.</span>
+          <span class="fs-start-go" aria-hidden="true">&rarr;</span>
+        </a>
+        <a href="#bookkeeping">
+          <span class="fs-start-k">Business owners</span>
+          <span class="fs-start-t">I need my books handled</span>
+          <span class="fs-start-d">Monthly bookkeeping, payroll and reporting through our partner firm.</span>
+          <span class="fs-start-go" aria-hidden="true">&rarr;</span>
+        </a>
+        <a href="#investments">
+          <span class="fs-start-k soon">Coming soon</span>
+          <span class="fs-start-t">Investment planning</span>
+          <span class="fs-start-d">Not open yet. Leave your email to hear when it is.</span>
+          <span class="fs-start-go" aria-hidden="true">&rarr;</span>
+        </a>
+      </nav>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ INSURANCE: live. A real inquiry, worked like any other lead. ═══ -->
+<section class="section band" id="insurance">
+  <div class="wrap fs-split">
+    <div class="fs-head fade-up">
+      <div class="fs-kicker"><span class="tag">Insurance</span><span class="fs-status">Available now</span></div>
+      <h2 class="display h-md fs-h2">Protect what <span class="red">you are building.</span></h2>
+      <p class="lede">Talk with a Licensed Financial Services Professional about coverage that fits your real needs and budget.</p>
+      <p class="lede">The first conversation is about your situation. The point is to see whether there is a gap, and how large it is, before anyone talks about a product.</p>
+    </div>
+
+    <div class="fs-formcol is-sticky" id="request">
+      <div class="fs-card">
+        <h3 class="fs-card-title">Request a conversation</h3>
+        <p class="fs-card-sub">A request, not an application. We reach out to set a time.</p>
+        <form id="ins-form" class="fs-form">
+          <div class="field"><label for="ins-name">Your name</label><input id="ins-name" type="text" required maxlength="120" autocomplete="name"></div>
+          <div class="field"><label for="ins-email">Email</label><input id="ins-email" type="email" required maxlength="160" autocomplete="email"></div>
+          <div class="field wide"><label for="ins-phone">Phone <span>(optional, if you would like a call)</span></label><input id="ins-phone" type="tel" maxlength="40" autocomplete="tel"></div>
+          <fieldset class="fs-chips wide">
+            <legend>What would you like to protect? <span>(tap any that fit)</span></legend>
+            <div class="fs-chips-row">
+              <label class="fs-chip"><input type="checkbox" name="ins-protect" value="My family"><span>My family</span></label>
+              <label class="fs-chip"><input type="checkbox" name="ins-protect" value="My income"><span>My income</span></label>
+              <label class="fs-chip"><input type="checkbox" name="ins-protect" value="A mortgage or debts"><span>A mortgage or debts</span></label>
+              <label class="fs-chip"><input type="checkbox" name="ins-protect" value="My business"><span>My business</span></label>
+              <label class="fs-chip"><input type="checkbox" name="ins-protect" value="Not sure yet"><span>Not sure yet</span></label>
+            </div>
+          </fieldset>
+          <div class="field wide"><label for="ins-notes">Anything else we should know? <span>(optional)</span></label><textarea id="ins-notes" maxlength="380" rows="2" placeholder="Where you live, a good time to reach you, what you already have in place..."></textarea></div>
+          <!-- Callback only. This form is not one of the declared SMS opt-in
+               points (js/consent-labels.js), so it shows no SMS boxes and
+               asserts no SMS consent. The box is optional and unticked by
+               default, and says nothing about text messages. The follow-up
+               emails go only to people who tick it. -->
+          <label class="fs-check wide">
+            <input id="ins-consent" type="checkbox"> It is okay to contact me by phone or email about this request.
+          </label>
+          <button class="btn btn-red wide" type="submit">Request a conversation</button>
+          <span id="ins-msg" class="fs-msg wide" role="status" aria-live="polite"></span>
+          <p class="fs-legal wide">By submitting, you agree to our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.</p>
+        </form>
+        <div class="fs-done" id="ins-done" hidden tabindex="-1">
+          <div class="fs-done-mark" aria-hidden="true">&#10003;</div>
+          <h3>Your request is in.</h3>
+          <p>We will reach out to set up a conversation: about thirty minutes, by phone or on Zoom. You will not be asked to decide anything on that call.</p>
+          <p>Want a head start? The three questions on this page are the ones we will talk through.</p>
+        </div>
+      </div>
+      <p class="fs-under">Here to join the team instead? <a class="fs-link" href="#join-team">Start here</a>.</p>
+    </div>
+
+    <div class="fs-body">
+      <div class="fade-up">
+        <p class="fs-sub">How it works</p>
+        <ol class="fs-steps">
+          <li><div><h3>Send the request</h3><p>Your name, your email, and what you want to protect. That is all it takes.</p></div></li>
+          <li><div><h3>We set a time</h3><p>We reach out to schedule the conversation, by phone or on Zoom, at a time that suits you.</p></div></li>
+          <li><div><h3>We talk it through</h3><p>About thirty minutes on what you want to protect, what you already have in place, and what a sensible budget looks like. You will not be asked to decide anything on that call.</p></div></li>
+        </ol>
+      </div>
+
+      <div class="fade-up">
+        <p class="fs-sub">Three questions worth thinking about first</p>
+        <ol class="fs-qs">
+          <li>Who relies on your income, and for how long would they need it replaced?</li>
+          <li>What would have to be paid if you were not here to pay it: a mortgage, debts, school, a business obligation?</li>
+          <li>What do you already have, through work or on your own, and when did you last look at it?</li>
+        </ol>
+        <p class="fs-aside">Rough answers are enough. There is nothing to write up.</p>
+      </div>
+
+      <div class="fs-who fade-up">
+        <img src="/assets/founder-headshot-square.jpg" alt="Anthony Brown Sr." width="64" height="64" loading="lazy">
+        <div>
+          <div class="fs-who-k">Who you will talk with</div>
+          <div class="fs-who-n">Anthony Brown Sr.</div>
+          <div class="fs-who-r">Licensed Financial Services Professional, Aligned Wealth</div>
+        </div>
+      </div>
+
+      <p class="fs-note">
+        Insurance is offered by a Licensed Financial Services Professional
+        through Aligned Wealth, a separate company from The One Percent
+        Nation. Products and availability vary by state. Sending this form
+        is a request for a conversation, not an application for coverage,
+        and nothing on this page is tax, legal or investment advice.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ JOIN THE TEAM ═══
+     Recruits go to /join, where the role is preselected. That form tags the
+     contact "Recruiting" and "Aligned Wealth: Recruit", so a recruit never
+     lands in the client pipeline. No pay or earnings language here
+     (tests/careers.test.mjs holds /join to the same). -->
+<section class="section band fs-alt" id="join-team">
+  <div class="wrap fs-join">
+    <div class="fade-up">
+      <span class="tag">Aligned Wealth team</span>
+      <h2 class="display h-md fs-h2">Join the <span class="red">Aligned Wealth team.</span></h2>
+      <p class="lede">Looking to build a career, not buy coverage? We are growing a team of financial representatives who help families protect the people who depend on them.</p>
+      <p class="lede" style="margin-top:14px">You do not need a background in finance. You need to be coachable, consistent, and willing to earn your life license with the team's help.</p>
+      <ul class="fs-tags" aria-label="About the role">
+        <li>Financial Representative</li>
+        <li>Part-time or full-time</li>
+        <li>No finance background needed</li>
+      </ul>
+      <a class="btn btn-red btn-lg magnetic" href="/join?role=life-insurance#team-financial">See the role and inquire &rarr;</a>
+      <p class="fs-note">
+        Financial representatives are independent contractors. Aligned
+        Wealth is a separate company from The One Percent Nation. This is
+        not an offer of employment or a contract.
+      </p>
+    </div>
+    <div class="fade-up">
+      <p class="fs-sub">How you get started</p>
+      <ol class="fs-steps">
+        <li><div><h3>Inquire and talk</h3><p>Tell us about you. If it fits, we sit down and walk through the work, the standard, and how the business runs.</p></div></li>
+        <li><div><h3>Earn your life license</h3><p>An online pre-licensing course, then your state's licensing exam. You study at your own pace, with the team helping you prepare.</p></div></li>
+        <li><div><h3>Train in the field</h3><p>Your first client appointments run alongside a licensed field trainer, until you are ready to run them on your own.</p></div></li>
+        <li><div><h3>Grow into leadership</h3><p>Promotions come from your licensed client work, and from training and developing licensed people on your own team.</p></div></li>
+      </ol>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ BOOKKEEPING: delivered by the partner firm ═══ -->
+<section class="section band" id="bookkeeping">
+  <div class="wrap fs-split">
+    <div class="fs-head fade-up">
+      <div class="fs-kicker"><span class="tag">Bookkeeping</span><span class="fs-status">Available now</span></div>
+      <h2 class="display h-md fs-h2">Clean books. <span class="red">Clear decisions.</span></h2>
+      <p class="lede">
+        Clean, current books through our partner,
+        <a class="fs-link" href="/royal-balance-bookkeeping">Royal Balance Bookkeeping</a>:
+        monthly bookkeeping, reconciliation, and reporting you can actually
+        make decisions from. Tell us about your business and the team will
+        reach out.
+      </p>
+    </div>
+
+    <div class="fs-formcol">
+      <div class="fs-card">
+        <h3 class="fs-card-title">Tell us about your business</h3>
+        <p class="fs-card-sub">We pass your request to Royal Balance and their team reaches out.</p>
+        <form id="bk-form" class="fs-form">
+          <div class="field"><label for="bk-name">Your name</label><input id="bk-name" type="text" required maxlength="120" autocomplete="name"></div>
+          <div class="field"><label for="bk-email">Email</label><input id="bk-email" type="email" required maxlength="160" autocomplete="email"></div>
+          <div class="field"><label for="bk-phone">Phone <span>(optional)</span></label><input id="bk-phone" type="tel" maxlength="40" autocomplete="tel" aria-describedby="bk-msg"></div>
+          <div class="field"><label for="bk-business">Business name <span>(optional)</span></label><input id="bk-business" type="text" maxlength="120" autocomplete="organization"></div>
+          <fieldset class="fs-chips wide">
+            <legend>What do you need help with? <span>(tap any that fit)</span></legend>
+            <div class="fs-chips-row">
+              <label class="fs-chip"><input type="checkbox" name="bk-need" value="Monthly books"><span>Monthly books</span></label>
+              <label class="fs-chip"><input type="checkbox" name="bk-need" value="Catch-up"><span>Catch-up</span></label>
+              <label class="fs-chip"><input type="checkbox" name="bk-need" value="Payroll"><span>Payroll</span></label>
+              <label class="fs-chip"><input type="checkbox" name="bk-need" value="Sales tax"><span>Sales tax</span></label>
+              <label class="fs-chip"><input type="checkbox" name="bk-need" value="Tax help"><span>Tax help</span></label>
+              <label class="fs-chip"><input type="checkbox" name="bk-need" value="QuickBooks Online"><span>QuickBooks Online</span></label>
+            </div>
+          </fieldset>
+          <div class="field wide"><label for="bk-notes">Anything else we should know? <span>(optional)</span></label><textarea id="bk-notes" maxlength="380" rows="2" placeholder="What the business does, how far behind the books are..."></textarea></div>
+          <!-- SMS consent: the same two boxes as /webinar, byte-identical wording
+               (tests/consent-labels.test.cjs enforces it). Both unchecked, neither
+               required: consent is not a condition of asking. A phone number is
+               asked for only when one of them is ticked. -->
+          <div class="consent-block wide">
+            <div class="consent-title">Text messages (optional)</div>
+            <label class="consent-item" for="bk-sms">
+              <input type="checkbox" id="bk-sms" name="smsConsent" class="consent-input">
+              <span class="consent-box" aria-hidden="true"></span>
+              <span class="consent-text">By checking this box, you agree to receive text messages from <strong>The One Percent Nation</strong> related to your inquiry, bookings, or program updates. Message frequency may vary. Message and data rates may apply. Reply <strong>HELP</strong> for assistance or <strong>STOP</strong> to opt out. Consent is not a condition of purchase.</span>
+            </label>
+            <label class="consent-item" for="bk-mkt">
+              <input type="checkbox" id="bk-mkt" name="marketingConsent" class="consent-input">
+              <span class="consent-box" aria-hidden="true"></span>
+              <span class="consent-text">By checking this box, you agree to receive marketing and promotional text messages from <strong>The One Percent Nation</strong>, including special offers, discounts, and new program updates. Message frequency may vary. Message and data rates may apply. Reply <strong>HELP</strong> for assistance or <strong>STOP</strong> to opt out at any time. Consent is not a condition of purchase.</span>
+            </label>
+            <p class="consent-text consent-links">See our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.</p>
+          </div>
+          <button class="btn btn-red wide" type="submit">Request a conversation</button>
+          <span id="bk-msg" class="fs-msg wide" role="status" aria-live="polite"></span>
+          <p class="fs-legal wide">By submitting, you agree to our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.</p>
+        </form>
+        <div class="fs-done" id="bk-done" hidden tabindex="-1">
+          <div class="fs-done-mark" aria-hidden="true">&#10003;</div>
+          <h3>Your request is in.</h3>
+          <p>The Royal Balance team will reach out about your business.</p>
+          <p>In the meantime, see their <a class="fs-link" href="/royal-balance-bookkeeping">services, plans and how it works</a>.</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="fs-body">
+      <!-- Partner brand block. The partner keeps their own identity; 1P is
+           the "in partnership with" line. -->
+      <div class="fs-partner fade-up">
+        <img src="/assets/partners/royal-balance-logo.webp" alt="Royal Balance Bookkeeping logo" width="1200" height="374" loading="lazy">
+        <div>
+          <div class="fs-partner-name" id="partner-name">Royal Balance Bookkeeping</div>
+          <div class="fs-partner-tag">In partnership with The One Percent</div>
+          <p id="partner-blurb">
+            An independent virtual bookkeeping firm serving small
+            businesses: monthly books, payroll and sales tax filing, tax
+            help, and QuickBooks Online support.
+          </p>
+          <a class="fs-link" href="/royal-balance-bookkeeping">Services, plans and how it works &rarr;</a>
+        </div>
+      </div>
+
+      <div class="fade-up">
+        <p class="fs-sub">What Royal Balance handles</p>
+        <ul class="fs-list">
+          <li><strong>Monthly bookkeeping and reporting</strong>Transactions tracked and reconciled, with financial statements every month.</li>
+          <li><strong>Payroll and sales tax filing</strong>Reports filed on time every month and quarter.</li>
+          <li><strong>QuickBooks Online support</strong>Help setting up a subscription and learning to use it.</li>
+          <li><strong>Income tax help</strong>Tax planning meetings and preparation for business and personal returns.</li>
+        </ul>
+      </div>
+
+      <p class="fs-note">
+        Royal Balance Bookkeeping is an independent company. The One Percent
+        does not own or operate it. When you work with Royal Balance, your
+        services, pricing and agreement are directly with them.
+      </p>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ INVESTMENT PLANNING: not live. A waitlist that offers nothing. ═══ -->
+<section class="section section--tight band fs-alt" id="investments">
+  <div class="wrap fs-wait">
+    <div class="fade-up">
+      <div class="fs-kicker"><span class="tag">Investment planning</span><span class="fs-status soon">Coming soon</span></div>
+      <h2 class="display h-md fs-h2">Not open yet. <span class="red">Be first to know.</span></h2>
+      <p class="lede">
+        Coming soon. Licensing is in progress, so nothing is offered or sold
+        here today. Join the list and you will be the first to know when
+        this service opens.
+      </p>
+      <p class="fs-note">
+        No investment products or services are being offered, recommended,
+        or sold on this page. Joining the list is a request for future
+        information only.
+      </p>
+    </div>
+    <div class="fs-card fade-up">
+      <h3 class="fs-card-title">Join the list</h3>
+      <p class="fs-card-sub">Leave your email and you will hear when it opens.</p>
+      <form id="wl-form" class="fs-form">
+        <div class="field wide"><label for="wl-name">Your name</label><input id="wl-name" type="text" required maxlength="120" autocomplete="name"></div>
+        <div class="field wide"><label for="wl-email">Email</label><input id="wl-email" type="email" required maxlength="160" autocomplete="email"></div>
+        <label class="fs-check wide">
+          <input id="wl-consent" type="checkbox"> It is okay to contact me by email about this list.
+        </label>
+        <button class="btn btn-red wide" type="submit">Join the list</button>
+        <span id="wl-msg" class="fs-msg wide" role="status" aria-live="polite"></span>
+      </form>
+      <div class="fs-done" id="wl-done" hidden tabindex="-1">
+        <div class="fs-done-mark" aria-hidden="true">&#10003;</div>
+        <h3>You are on the list.</h3>
+        <p>You will be the first to know when this service opens.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══ QUESTIONS ═══ -->
+<section class="section band" id="questions">
+  <div class="wrap">
+    <div class="fs-faq">
+    <div class="fade-up">
+      <span class="tag">Questions</span>
+      <h2 class="display h-md fs-h2">Before you <span class="red">reach out.</span></h2>
+      <p class="lede">Short answers to what people ask most. Anything else, put it in your request and we will cover it when we talk.</p>
+    </div>
+    <div class="faq fade-up">
+      <details>
+        <summary>Is the request form an application?</summary>
+        <div class="answer">No. Sending the form asks for a conversation. It does not apply for coverage, and it does not commit you to anything.</div>
+      </details>
+      <details>
+        <summary>What happens after I send it?</summary>
+        <div class="answer">We reach out to set a time. The conversation takes about thirty minutes, by phone or on Zoom. We talk about what you want to protect, what you already have in place, and what a sensible budget looks like.</div>
+      </details>
+      <details>
+        <summary>Will I be asked to buy something on the first call?</summary>
+        <div class="answer">No. You will not be asked to decide anything on that call. The point is to see whether there is a gap, and how large it is, before anyone talks about a product.</div>
+      </details>
+      <details>
+        <summary>Is coverage available where I live?</summary>
+        <div class="answer">Products and availability vary by state. Tell us where you live in your request so we can confirm it before we talk.</div>
+      </details>
+      <details>
+        <summary>How is Aligned Wealth related to The One Percent?</summary>
+        <div class="answer">Aligned Wealth is a separate company from The One Percent Nation. Insurance is offered by a Licensed Financial Services Professional through Aligned Wealth. The One Percent is the coaching and leadership side.</div>
+      </details>
+      <details>
+        <summary>Who does the bookkeeping?</summary>
+        <div class="answer">Royal Balance Bookkeeping, an independent firm we partner with. The One Percent does not own or operate it. Your services, pricing and agreement are directly with them. <a href="/royal-balance-bookkeeping">See what they do</a>.</div>
+      </details>
+      <details>
+        <summary>I want to work in this field. Where do I start?</summary>
+        <div class="answer">Read the Financial Representative role and send an inquiry on the <a href="/join?role=life-insurance#team-financial">Join the Team page</a>. You do not need a background in finance.</div>
+      </details>
+      <details>
+        <summary>When does investment planning open?</summary>
+        <div class="answer">Licensing is in progress, so nothing is offered or sold today. <a href="#investments">Leave your email</a> and you will hear when it opens.</div>
+      </details>
+    </div>
+    </div>
+  </div>
+</section>
+
+<section class="final band">
+  <div class="wrap">
+    <div class="final-grid">
+      <div class="fade-up">
+        <h2 class="display">Start with<br>a conversation.</h2>
+        <p>About thirty minutes, by phone or on Zoom, on what you want to protect and what you already have in place.</p>
+      </div>
+      <div class="fade-up fade-up-delay-1">
+        <a class="btn btn-dark btn-lg magnetic" href="#request">Request a conversation &rarr;</a>
+        <p class="alt">Building a career instead? <a href="#join-team">Join the team</a><br>Need your books handled? <a href="#bookkeeping">Talk to our bookkeeping partner</a></p>
+      </div>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<footer class="site-footer band" id="footer">
+  <div class="wrap">
+    <div class="foot-top">
+      <div class="foot-brand">
+        <a class="logo" href="/"><img src="/assets/favicon.jpg" alt="" width="38" height="38"><span class="logo-text"><span class="l1">THE ONE PERCENT</span><span class="l2">NATION</span></span></a>
+        <p>Redefining Success. Realigning Purpose. Releasing Potential. Weekly insights on mindset, leadership, and execution.</p>
+        <form class="nl" id="nl-form" novalidate>
+          <label class="sr-only" for="nl-email">Email address</label>
+          <input id="nl-email" type="email" placeholder="Your email address" autocomplete="email">
+          <button class="btn btn-red" type="submit">Subscribe</button>
+        </form>
+        <div class="nl-msg" id="nl-msg" aria-live="polite">No spam. Unsubscribe anytime.</div>
+        <div class="socials">
+          <a href="https://www.facebook.com/TheOnePercentNation" target="_blank" rel="noopener" aria-label="Facebook">f</a>
+          <a href="https://www.instagram.com/theonepercentnation" target="_blank" rel="noopener" aria-label="Instagram">ig</a>
+          <a href="https://www.linkedin.com/in/anthony-brown-20040a130" target="_blank" rel="noopener" aria-label="LinkedIn">in</a>
+        </div>
+      </div>
+      <div class="foot-col">
+        <h4>Organizations</h4>
+        <a href="/corporate">Corporate Programs</a>
+        <a href="/corporate#programs">Signature Programs</a>
+        <a href="/corporate#audit">Alignment Audit</a>
+        <a href="/coaches">Find a Certified Coach</a>
+      </div>
+      <div class="foot-col">
+        <h4>Individuals</h4>
+        <a class="is-key" href="/login">Member Portal</a>
+        <a href="/membership">Become a Member</a>
+        <a href="/assessments">Free Assessments</a>
+        <a href="/start#courses">Courses</a>
+        <a href="/books">Books</a>
+        <a href="/webinar">Live Webinars</a>
+        <a href="/matrix">The Social Media Matrix</a>
+        <a href="/goal-planning">Goal Planner</a>
+      </div>
+      <div class="foot-col">
+        <h4>Company</h4>
+        <a href="/about">About</a>
+        <a href="/clc">Become a Coach</a>
+        <a href="/join">Join the Team</a>
+        <a href="/book-a-call">Book a Call</a>
+        <a href="/financial-services">Financial Services</a>
+        <a href="/royal-balance-bookkeeping">Bookkeeping Partner</a>
+        <a href="/contact-us">Contact</a>
+      </div>
+    </div>
+    <div class="foot-bottom">
+      <span>&copy; <span id="yr">2026</span> The One Percent Nation. All rights reserved.</span>
+      <nav aria-label="Legal"><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/contact-us">Contact</a></nav>
+    </div>
+  </div>
+</footer>
+<script>document.getElementById("yr").textContent = new Date().getFullYear();</script>
+<script src="/assets/site-fx.js" defer></script>
+<script type="module" src="/js/financial-services.js"></script>
 <script src="/js/consent-banner.js" defer></script>
+<script type="module" src="/js/newsletter-lead.js"></script>
 </body>
 </html>
