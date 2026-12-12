@@ -171,7 +171,8 @@ ok('skipIfTagged and oncePerContact are read by the enrollment check', () => {
   assert.strictEqual(hasAnyTag({ tags: ['Priority Lead'] }, []), false);
   assert.strictEqual(hasAnyTag({}, ['Alignment Audit']), false);
   assert.ok(/if \(hasAnyTag\(contact, seq\.skipIfTagged\)\) continue;/.test(autoEnrollSrc));
-  assert.ok(/if \(seq\.oncePerContact === true && !dupe\.empty\) continue;/.test(autoEnrollSrc));
+  // Inside the transaction that also writes the enrollment (tests/quiet-leads.test.cjs).
+  assert.ok(/if \(seq\.oncePerContact === true && !dupe\.empty\) return false;/.test(autoEnrollSrc));
 });
 ok('asking for an Audit replaces the Priority Lead emails, and is never invited twice', () => {
   assert.strictEqual(byId('lead-audit-request').stopOthersOnEnroll, true);
@@ -240,6 +241,58 @@ ok('a re-run keeps copy the owner edited, and the stop boxes they changed', asyn
   assert.strictEqual(after.stopOnReply, false);
   assert.strictEqual(report.find((r) => r.id === 'recruit-coach').action, 'kept your edits');
   assert.strictEqual(report.find((r) => r.id === 'recruit-indeed').action, 'updated');
+});
+ok('a re-run never switches a trigger the owner changed back on', async () => {
+  const db = fakeDb();
+  const run = () => seedInto(db, { companyId: 'co', ownerUid: 'owner-1', serverTimestamp: NOW });
+  await run();
+  // Switched on, renamed, and set to start by hand so it stops enrolling on the tag.
+  const live = db.docs.get('lead-team-focus-tax');
+  live.active = true;
+  live.name = 'Focus Tax follow-up (mine)';
+  live.trigger = { type: 'manual', value: '' };
+  await run();
+  const after = db.docs.get('lead-team-focus-tax');
+  assert.deepStrictEqual(after.trigger, { type: 'manual', value: '' }, 'the tag trigger came back');
+  assert.strictEqual(after.name, 'Focus Tax follow-up (mine)');
+  assert.strictEqual(after.active, true);
+  // The copy was not touched, so it still follows the script.
+  assert.strictEqual(after.seedFingerprint, copyFingerprint(after.steps));
+  // An untouched sequence still takes the script's trigger and name.
+  const plain = db.docs.get('lead-priority');
+  assert.deepStrictEqual(plain.trigger, byId('lead-priority').trigger);
+  assert.deepStrictEqual(plain.seedTrigger, byId('lead-priority').trigger);
+  assert.strictEqual(plain.seedName, byId('lead-priority').name);
+});
+ok('a sequence seeded before the trigger was recorded keeps a trigger that no longer matches', async () => {
+  const db = fakeDb();
+  const run = () => seedInto(db, { companyId: 'co', ownerUid: 'owner-1', serverTimestamp: NOW });
+  await run();
+  // As the first deploy left them: no seedTrigger, no seedName.
+  for (const d of db.docs.values()) { delete d.seedTrigger; delete d.seedName; }
+  db.docs.get('recruit-indeed').trigger = { type: 'manual', value: '' };
+  db.docs.get('recruit-indeed').name = 'Indeed (mine)';
+  await run();
+  assert.deepStrictEqual(db.docs.get('recruit-indeed').trigger, { type: 'manual', value: '' });
+  assert.strictEqual(db.docs.get('recruit-indeed').name, 'Indeed (mine)');
+  assert.strictEqual(db.docs.get('recruit-indeed').seedTrigger, undefined, 'a changed trigger must not be recorded as the script\'s');
+  // One that still matched is adopted, so a later change by the owner is seen.
+  assert.deepStrictEqual(db.docs.get('recruit-coach').seedTrigger, byId('recruit-coach').trigger);
+  assert.ok(seed.sameTrigger({ value: 'x', type: 'tag_added' }, { type: 'tag_added', value: 'x' }), 'key order is not a change');
+  assert.ok(!seed.ownerRetriggered({}, byId('recruit-coach')) && !seed.ownerRenamed({}, byId('recruit-coach')), 'a new sequence is nobody\'s edit');
+});
+ok('pointing a step at a saved template is an edit, and the re-run keeps it', async () => {
+  const db = fakeDb();
+  const run = () => seedInto(db, { companyId: 'co', ownerUid: 'owner-1', serverTimestamp: NOW });
+  await run();
+  const live = db.docs.get('lead-priority');
+  const before = live.seedFingerprint;
+  assert.strictEqual(copyFingerprint(live.steps), before, 'a step with no template changed its fingerprint');
+  live.steps = live.steps.map((s, i) => (i === 1 ? Object.assign({}, s, { templateId: 'tpl-1' }) : s));
+  assert.strictEqual(ownerEdited(live), true);
+  const report = await run();
+  assert.strictEqual(db.docs.get('lead-priority').steps[1].templateId, 'tpl-1', 'the template was wiped');
+  assert.strictEqual(report.find((r) => r.id === 'lead-priority').action, 'kept your edits');
 });
 ok('opening and saving in the editor without changing the copy is not an edit', () => {
   const steps = storedSteps(byId('lead-priority').steps);

@@ -254,6 +254,32 @@ ok('a saved lead is reported to analytics by form name, and to the pixel only if
   delete globalThis.gtag; delete globalThis.fbq;
 });
 
+ok('a visitor who declined cookies is not reported to analytics as a lead', () => {
+  const seen = [];
+  const was = globalThis.localStorage.getItem('cookieConsent');
+  globalThis.gtag = (...a) => seen.push(a);
+  globalThis.localStorage.setItem('cookieConsent', 'declined');
+  browser.trackLead('alignment-audit');
+  assert.deepStrictEqual(seen, [], 'generate_lead was sent after a decline');
+  globalThis.localStorage.setItem('cookieConsent', 'accepted');
+  browser.trackLead('alignment-audit');
+  assert.strictEqual(seen.length, 1);
+  if (was) globalThis.localStorage.setItem('cookieConsent', was); else globalThis.localStorage.removeItem('cookieConsent');
+  delete globalThis.gtag;
+});
+
+ok('coming back from checkout, sign-in or the scheduler is not a new arrival', () => {
+  for (const host of ['checkout.stripe.com', 'www.paypal.com', 'accounts.google.com', 'scheduler.zoom.us']) {
+    assert(browser.isPassThrough(host.replace(/^www\./, '')), host);
+    const a = browser.readArrival({ search: '', pathname: '/thank-you' }, `https://${host}/c/pay/abc`);
+    assert.strictEqual(a.referrer, '', `${host} was kept as the referring site`);
+    assert.strictEqual(channelOf(cleanAttribution(a)), 'Direct');
+  }
+  // A real referring site is still kept, and a look-alike host is not excused.
+  assert.strictEqual(browser.readArrival({ search: '', pathname: '/' }, 'https://www.linkedin.com/feed').referrer, 'linkedin.com');
+  assert(!browser.isPassThrough('notstripe.com') && !browser.isPassThrough('stripe.com.evil.io'));
+});
+
 // ── No form is a blind spot ──────────────────────────────────────────────
 console.log('attribution: every lead form sends it');
 
@@ -314,6 +340,9 @@ ok('a contact that has one keeps it, and "Direct" never fills an older contact\'
   assert(/const saysNothing = channelOf\(attribution\) === 'Direct';/.test(fn));
   assert(/if \(saysNothing && !\(made && nowMs - made < FIRST_TOUCH_FRESH_MS\)\) return false;/.test(fn));
   assert(/merge: true/.test(fn));
+  // One transaction: two forms a moment apart cannot both write it.
+  assert(/runTransaction\(async \(tx\) => \{\s*\n\s*const cur = await tx\.get\(ref\);/.test(fn), 'the read is outside the transaction');
+  assert(/tx\.set\(ref, \{/.test(fn) && !/await ref\.set\(/.test(fn), 'the write is outside the transaction');
 });
 
 // ── Hot leads ────────────────────────────────────────────────────────────

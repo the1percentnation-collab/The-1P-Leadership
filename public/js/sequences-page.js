@@ -9,7 +9,7 @@ import { getRoleInfo } from './roles.js';
 import { renderCrmShell } from './crm-shell.js';
 import { resolveCrmCompany, mountCrmCompanySwitcher } from './company-resolver.js';
 import {
-  STAGES, CALL_DISPOSITIONS, SEQUENCE_TRIGGERS, PURCHASE_KINDS, QUIET_DAYS_DEFAULT, QUIET_WINDOW_DAYS,
+  STAGES, CALL_DISPOSITIONS, SEQUENCE_TRIGGERS, PURCHASE_KINDS, QUIET_DAYS_DEFAULT, QUIET_WINDOW_DAYS, clampQuietDays,
   listSequences, createSequence, updateSequence, deleteSequence, previewQuietLeads,
   listEnrollments, stopEnrollment, enrollContact, runAutomationNow, getAutomationClock,
   getSequenceReadiness, sendSequenceTest,
@@ -73,7 +73,7 @@ function triggerLabel(seq) {
   if (t.id === 'appointment_booked') return v ? `Books an appointment, tagged #${v}` : 'Books an appointment';
   if (t.id === 'purchase') { const k = PURCHASE_KINDS.find((x) => x.id === v); return `Buys: ${k ? k.label.toLowerCase() : 'anything'}`; }
   if (t.id === 'recruit_stage') { const o = recruitStageOptions().find((x) => x.value === v); return `Recruiting: ${o ? o.label : 'any stage'}`; }
-  if (t.id === 'went_quiet') return `Quiet for ${Number(v) || QUIET_DAYS_DEFAULT} days`;
+  if (t.id === 'went_quiet') return `Quiet for ${clampQuietDays(v)} days`;
   return 'Manual';
 }
 
@@ -137,16 +137,21 @@ function triggerValueHtml(d) {
   if (t === 'tag_added') return `<input class="c-input" id="seq-trigger-value" placeholder="tag name (without #)" value="${escapeHtml(d.trigger.value || '')}" />`;
   if (t === 'appointment_booked') return `<input class="c-input" id="seq-trigger-value" placeholder="any contact, or a tag name (without #)" value="${escapeHtml(d.trigger.value || '')}" />`;
   if (t === 'purchase') return `<select class="c-input crm-select" id="seq-trigger-value"><option value="">Any purchase</option>${PURCHASE_KINDS.map((x) => `<option value="${x.id}" ${d.trigger.value === x.id ? 'selected' : ''}>${escapeHtml(x.label)}</option>`).join('')}</select>`;
-  if (t === 'went_quiet') return `<input class="c-input" id="seq-trigger-value" type="number" min="7" max="365" step="1" style="max-width:120px;" value="${Number(d.trigger.value) || QUIET_DAYS_DEFAULT}" />`;
+  if (t === 'went_quiet') return `<input class="c-input" id="seq-trigger-value" type="number" min="7" max="365" step="1" style="max-width:120px;" value="${clampQuietDays(d.trigger.value)}" />`;
   if (t === 'recruit_stage') return `<select class="c-input crm-select" id="seq-trigger-value"><option value="">Any recruiting stage</option>${recruitStageOptions().map((x) => `<option value="${x.value}" ${d.trigger.value === x.value ? 'selected' : ''}>${escapeHtml(x.label)}</option>`).join('')}</select>`;
   return '';
+}
+
+/** A "Lead goes quiet" sequence that has not been saved yet. */
+function newQuiet(d) {
+  return state.editing === 'new' && !!d && !!d.trigger && d.trigger.type === 'went_quiet';
 }
 
 // "Lead goes quiet" reads a date, so it can reach people nothing else would.
 // The editor says who it takes, asks for the audience, and can count them
 // before the switch is touched.
 function quietHtml(d, isNew) {
-  const days = Number(d.trigger.value) || QUIET_DAYS_DEFAULT;
+  const days = clampQuietDays(d.trigger.value);
   return `
       <div class="crm-field" style="margin-top:10px;">
         <label>Only leads with any of these tags (separate with commas)</label>
@@ -159,7 +164,7 @@ function quietHtml(d, isNew) {
       </div>
       <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px;">
         <button class="btn btn-ghost" id="seq-quiet-preview" type="button" ${isNew ? 'disabled title="Save the sequence first"' : ''} style="white-space:nowrap;">Count who qualifies today</button>
-        <span class="crm-mini-sub" id="seq-quiet-count">${isNew ? 'Save first, then count.' : 'Counts from the saved version. Nobody is enrolled by counting.'}</span>
+        <span class="crm-mini-sub" id="seq-quiet-count">${isNew ? 'Save first, then count. A new one is saved paused, so nobody is enrolled before you have seen the number.' : 'Counts from the saved version. Nobody is enrolled by counting.'}</span>
       </div>`;
 }
 
@@ -214,7 +219,7 @@ function renderEditor() {
       </div>
       ${d.trigger.type === 'went_quiet' ? quietHtml(d, isNew) : ''}
       <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;">
-        <label class="crm-consent-check"><input type="checkbox" id="seq-active" ${d.active ? 'checked' : ''} /> Active</label>
+        <label class="crm-consent-check"><input type="checkbox" id="seq-active" ${d.active && !newQuiet(d) ? 'checked' : ''} ${newQuiet(d) ? 'disabled title="Saved paused. Count who qualifies, then switch it on."' : ''} /> Active</label>
         <label class="crm-consent-check"><input type="checkbox" id="seq-stop" ${d.stopOnReply ? 'checked' : ''} /> Stop when the contact replies or calls</label>
         <label class="crm-consent-check"><input type="checkbox" id="seq-stop-booking" ${d.stopOnBooking ? 'checked' : ''} /> Stop when they book an appointment</label>
         <label class="crm-consent-check"><input type="checkbox" id="seq-stop-purchase" ${d.stopOnPurchase ? 'checked' : ''} /> Stop when they buy</label>
@@ -254,7 +259,12 @@ function syncDraft() {
   const only = $('seq-only-tags');
   // No field on screen means another trigger: the saved audience is kept.
   if (only) d.onlyIfTagged = only.value.split(',').map((t) => t.trim()).filter(Boolean);
-  d.active = $('seq-active').checked;
+  // A typed number the server would clamp is clamped here, so the page and
+  // the server agree on who qualifies.
+  if (d.trigger.type === 'went_quiet') d.trigger.value = String(clampQuietDays(d.trigger.value));
+  // "Lead goes quiet" can only be counted once it is saved, so a new one is
+  // always saved paused: the first tick must not enroll anyone unseen.
+  d.active = newQuiet(d) ? false : $('seq-active').checked;
   d.stopOnReply = $('seq-stop').checked;
   d.stopOnBooking = $('seq-stop-booking').checked;
   d.stopOnPurchase = $('seq-stop-purchase').checked;
@@ -344,7 +354,9 @@ function wireEditor() {
     const empty = d.steps.findIndex((s) => !s.templateId && !(s.body || '').trim());
     if (empty !== -1) { st.textContent = `Step ${empty + 1} has no message.`; st.className = 'crm-save-status err'; return; }
     try {
+      let savedPaused = false;
       if (state.editing === 'new') {
+        savedPaused = newQuiet(d);
         const created = await createSequence(state.companyId, d);
         state.editing = created.id;
       } else {
@@ -352,7 +364,8 @@ function wireEditor() {
       }
       await reload();
       openEditor(state.editing);
-      const s2 = $('seq-status'); if (s2) { s2.textContent = 'Saved'; s2.className = 'crm-save-status ok'; }
+      const s2 = $('seq-status');
+      if (s2) { s2.textContent = savedPaused ? 'Saved paused. Count who qualifies, then tick Active and save.' : 'Saved'; s2.className = 'crm-save-status ok'; }
     } catch (e) {
       st.textContent = 'Error: ' + (e.message || e); st.className = 'crm-save-status err';
     }

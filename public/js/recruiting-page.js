@@ -172,6 +172,9 @@ async function move(id, toStage) {
 // nothing is sent and no stage follow-up starts.
 async function placeExisting() {
   if (state.placing || !state.unplaced.length) return;
+  const n = state.unplaced.length;
+  // One press files every one of them, and there is no bulk way back.
+  if (!window.confirm(`Place ${n} ${n === 1 ? 'recruit' : 'recruits'} on the board? Nothing is sent to them and no follow-up starts.`)) return;
   state.placing = true;
   state.error = '';
   render();
