@@ -42,8 +42,10 @@ const { computeFocusTax, WORK_WEEKS: FOCUS_TAX_WEEKS } = require('./focus-tax.js
 const {
   careerTags, RECRUITING_TAG, ALIGNED_WEALTH_RECRUIT_TAG, ALIGNED_WEALTH_ROLES, isAlignedWealthRole,
   RECRUIT_CLOSED, recruitPlacement, recruitAdvance, recruitStageKey, recruitStageLabel, isRecruitingSequence,
-  COACH_BENCH_COURSE
+  RECRUIT_SEQUENCE_TAGS, COACH_BENCH_COURSE
 } = require('./careers.js');
+// Who a "went quiet" sequence may write to, and when (the tick asks it).
+const quietRules = require('./quiet-leads.js');
 // Where a lead came from: the campaign, referring site and landing page.
 const { cleanAttribution, channelOf, describeAttribution, storedAttribution, campaignTag } = require('./attribution.js');
 const indeedIntake = require('./indeed-intake.js');
@@ -13520,7 +13522,7 @@ function timingSafeEqualStr(a, b) {
  * `ok` is false when any step recorded an error, so a partial failure is
  * visible to the caller instead of hiding inside a 200.
  */
-async function runTick(db, { dryRun = false } = {}) {
+async function runTick(db, { dryRun = false, now = new Date() } = {}) {
   const startedAt = Date.now();
   const step = (name, p) => Promise.resolve(p).catch((e) => {
     console.warn(`[tick] ${name} failed:`, e && e.message);
@@ -13531,8 +13533,11 @@ async function runTick(db, { dryRun = false } = {}) {
   // are one list written three times. They are matched by position, so a step
   // added to the calls alone shifts every later result onto the wrong name
   // and drops the last one. tests/tick-steps.test.cjs fails when they differ.
-  const [sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns] = await Promise.all([
+  const [sequences, quietLeads, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns] = await Promise.all([
     step('sequences', processDueEnrollments(db, { dryRun })),
+    // Leads nobody has reached, and who have not reached us, for a sequence's
+    // number of days. Once a day per sequence; a dry run counts them.
+    step('quietLeads', enrollQuietLeads(db, { dryRun, now })),
     // These only ever renew or send; there is nothing to preview, so a dry
     // run skips them rather than pretending to measure something.
     step('watches', dryRun ? { skipped: 'dryRun' } : renewAllGoogleWatches(db)),
@@ -13554,7 +13559,7 @@ async function runTick(db, { dryRun = false } = {}) {
     step('campaigns', sendDueCampaigns(db, { dryRun }))
   ]);
 
-  const steps = { sequences, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns };
+  const steps = { sequences, quietLeads, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns };
   const failedSteps = Object.keys(steps).filter((k) => steps[k] && steps[k].error);
   const summary = { ok: failedSteps.length === 0, dryRun, ms: Date.now() - startedAt, ...steps };
   if (failedSteps.length) summary.failedSteps = failedSteps;
@@ -13599,9 +13604,14 @@ exports.runAutomationTick = onRequest({ cors: false, invoker: 'public', secrets:
   }
   const dryRun = req.query.dryRun === '1' || req.query.dryRun === 'true';
   const db = admin.firestore();
+  // Emulator only: the quiet-lead step runs on weekdays in working hours, and
+  // a test cannot wait for Monday. `?now=` sets the moment that step judges
+  // by. Ignored everywhere else, so production always uses the real clock.
+  const asked = process.env.FUNCTIONS_EMULATOR === 'true' && req.query.now ? new Date(String(req.query.now)) : null;
+  const now = asked && !Number.isNaN(asked.getTime()) ? asked : new Date();
   // A dry run writes nothing, so it neither takes the lease nor waits on it.
   if (dryRun) {
-    const preview = await runTick(db, { dryRun });
+    const preview = await runTick(db, { dryRun, now });
     res.status(preview.ok ? 200 : 500).json(preview);
     return;
   }
@@ -13612,7 +13622,7 @@ exports.runAutomationTick = onRequest({ cors: false, invoker: 'public', secrets:
   }
   let summary = null;
   try {
-    summary = await runTick(db, { dryRun });
+    summary = await runTick(db, { dryRun, now });
   } finally {
     await releaseTickLease(db, summary);
   }
@@ -13727,7 +13737,7 @@ function hasAnyTag(contact, names) {
   return names.some((n) => have.has(String(n).trim().toLowerCase()));
 }
 
-async function autoEnroll(db, companyId, contact, triggerType, value, source) {
+async function autoEnroll(db, companyId, contact, triggerType, value, source, { onlySequenceId = null } = {}) {
   if (!contact || !contact.id) return 0;
   let seqs;
   try {
@@ -13738,12 +13748,18 @@ async function autoEnroll(db, companyId, contact, triggerType, value, source) {
   let n = 0;
   for (const s of seqs.docs) {
     const seq = s.data();
+    // The quiet-lead step has already chosen the sequence: who qualifies
+    // depends on that sequence's own window, so no other may take them.
+    if (onlySequenceId && s.id !== onlySequenceId) continue;
     const want = (seq.trigger && seq.trigger.value) || null;
     if (!triggerValueMatches(want, value)) continue;
     if (!seq.steps || !seq.steps.length) continue;
     // skipIfTagged: contacts this sequence has nothing to say to. A leader
     // who has already asked for an Alignment Audit is not invited to one.
     if (hasAnyTag(contact, seq.skipIfTagged)) continue;
+    // onlyIfTagged: the reverse. With tags named, a contact carrying none of
+    // them is not this sequence's audience, whatever started it.
+    if (Array.isArray(seq.onlyIfTagged) && seq.onlyIfTagged.length && !hasAnyTag(contact, seq.onlyIfTagged)) continue;
     const dupe = await db.collection('companies').doc(companyId).collection('enrollments')
       .where('contactId', '==', contact.id).where('sequenceId', '==', s.id).get();
     if (dupe.docs.some((d) => d.data().status === 'active')) continue;
@@ -13782,6 +13798,197 @@ async function autoEnroll(db, companyId, contact, triggerType, value, source) {
   }
   return n;
 }
+
+// ── A lead that went quiet ───────────────────────────────────────────────
+// Every other trigger is something happening. This one is nothing happening:
+// no email, text, call or meeting in either direction for N days. Only the
+// clock can notice that, so this is a tick step.
+//
+// A trigger that reads a date could sweep the whole back book the day it is
+// switched on. The rules that prevent it live in functions/quiet-leads.js: a
+// 14-day window after the mark (older leads are left alone), the sequence's
+// audience tags, never a customer, a closed lead, a recruit, an opt-out or
+// someone already in a sequence, and a daily cap. Each sequence looks once a
+// day, on a weekday, between 9am and 5pm on the company's clock.
+
+/** Who one "went quiet" sequence would enroll right now. Reads only. */
+async function findQuietLeads(db, companyRef, seqId, seq, nowMs) {
+  const w = quietRules.quietWindow(seq.trigger && seq.trigger.value, nowMs);
+  const from = admin.firestore.Timestamp.fromMillis(w.fromMs);
+  const to = admin.firestore.Timestamp.fromMillis(w.toMs);
+  const contactsCol = companyRef.collection('contacts');
+  const [touched, arrived, active, had] = await Promise.all([
+    contactsCol.where('lastContactedAt', '>=', from).where('lastContactedAt', '<=', to).limit(1000).get(),
+    // Never written to at all: quiet since the day they arrived.
+    contactsCol.where('createdAt', '>=', from).where('createdAt', '<=', to).limit(1000).get(),
+    companyRef.collection('enrollments').where('status', '==', 'active').get(),
+    companyRef.collection('enrollments').where('sequenceId', '==', seqId).get()
+  ]);
+  const rows = new Map();
+  touched.docs.forEach((d) => rows.set(d.id, { id: d.id, ...d.data() }));
+  arrived.docs.forEach((d) => {
+    const c = d.data() || {};
+    if (!c.lastContactedAt && !rows.has(d.id)) rows.set(d.id, { id: d.id, ...c });
+  });
+  return quietRules.pickQuietLeads([...rows.values()], seq, {
+    nowMs,
+    inSequence: new Set(active.docs.map((d) => d.data().contactId).filter(Boolean)),
+    alreadyHad: new Set(had.docs.map((d) => d.data().contactId).filter(Boolean)),
+    recruitTags: RECRUIT_SEQUENCE_TAGS
+  });
+}
+
+async function enrollQuietLeads(db, { dryRun = false, now = new Date() } = {}) {
+  const FV = admin.firestore.FieldValue;
+  const out = { sequences: 0, ran: 0, enrolled: 0, waiting: 0 };
+  const nowMs = now.getTime();
+  const would = [];
+  const companies = await db.collection('companies').get();
+
+  for (const co of companies.docs) {
+    let seqs;
+    try {
+      // A dry run also counts for a paused sequence, so the number can be
+      // read before the switch is touched.
+      let q = co.ref.collection('sequences').where('trigger.type', '==', 'went_quiet');
+      if (!dryRun) q = q.where('active', '==', true);
+      seqs = await q.get();
+    } catch (e) {
+      console.warn('[tick] quiet-lead sequences query failed:', e && e.message);
+      continue;
+    }
+    if (seqs.empty) continue;
+    const zone = sequenceQuietHours(co.data() || {}).timeZone;
+    const clock = commitmentLocalClock(now, zone) || commitmentLocalClock(now, SEQUENCE_TIME_ZONE_DEFAULT);
+
+    for (const s of seqs.docs) {
+      const seq = s.data() || {};
+      if (!seq.steps || !seq.steps.length) continue;
+      out.sequences++;
+      if (!dryRun && !quietRules.quietRunDue(seq, clock).due) continue;
+
+      const found = await findQuietLeads(db, co.ref, s.id, seq, nowMs);
+      if (dryRun) {
+        would.push({ companyId: co.id, sequenceId: s.id, active: seq.active === true, today: found.picked.length, waiting: found.waiting });
+        continue;
+      }
+
+      // The day is claimed before anyone is enrolled: two ticks that both
+      // found the same leads must not both write to them.
+      let claimed = false;
+      try {
+        claimed = await db.runTransaction(async (tx) => {
+          const cur = await tx.get(s.ref);
+          const live = cur.exists ? (cur.data() || {}) : null;
+          if (!live || live.active !== true) return false;
+          if (!quietRules.quietRunDue(live, clock).due) return false;
+          tx.set(s.ref, { quietRun: { day: clock.date, at: FV.serverTimestamp(), enrolled: 0, waiting: found.waiting } }, { merge: true });
+          return true;
+        });
+      } catch (e) { claimed = false; }
+      if (!claimed) continue;
+      out.ran++;
+
+      const days = quietRules.quietDays(seq.trigger && seq.trigger.value);
+      let n = 0;
+      for (const c of found.picked) {
+        try {
+          n += await autoEnroll(db, co.id, c, 'went_quiet', (seq.trigger && seq.trigger.value) || null,
+            `quiet for ${days} days`, { onlySequenceId: s.id });
+        } catch (e) {
+          console.warn('[tick] quiet-lead enrollment failed:', e && e.message);
+        }
+      }
+      out.enrolled += n;
+      out.waiting += found.waiting;
+      if (n) await s.ref.set({ quietRun: { enrolled: n } }, { merge: true }).catch(() => {});
+    }
+  }
+  if (dryRun) out.would = would;
+  return out;
+}
+
+/**
+ * "How many leads would this reach?" for the sequence editor, so the number
+ * is known before a time-based sequence is switched on. Reads only.
+ */
+exports.previewQuietLeads = onCall(async (request) => {
+  const db = admin.firestore();
+  const { companyId, sequenceId } = request.data || {};
+  if (!companyId || !sequenceId) throw new HttpsError('invalid-argument', 'companyId and sequenceId are required.');
+  await assertCompanyAdmin(db, companyId, request);
+  await rateLimitCaller(db, request, { action: 'previewQuietLeads', max: 20, windowSec: 600 });
+  const coRef = db.collection('companies').doc(String(companyId));
+  const s = await coRef.collection('sequences').doc(String(sequenceId)).get();
+  if (!s.exists) throw new HttpsError('not-found', 'That sequence no longer exists.');
+  const seq = s.data() || {};
+  if (!seq.trigger || seq.trigger.type !== 'went_quiet') {
+    throw new HttpsError('failed-precondition', 'Save the sequence with the "Lead goes quiet" trigger first.');
+  }
+  const found = await findQuietLeads(db, coRef, s.id, seq, Date.now());
+  return {
+    ok: true,
+    days: quietRules.quietDays(seq.trigger.value),
+    windowDays: quietRules.QUIET_WINDOW_DAYS,
+    dailyCap: quietRules.quietDailyCap(seq),
+    qualify: found.picked.length + found.waiting,
+    today: found.picked.length,
+    names: found.picked.slice(0, 10).map((c) => c.name || c.email || 'Unnamed'),
+    skipped: found.skipped
+  };
+});
+
+// ── A delivered scorecard starts the follow-up ───────────────────────────
+// The Alignment Audit ends with a one-page scorecard, and "Mark delivered"
+// on /scorecards is the moment it has been sent. Until now that moment
+// changed nothing on the contact, so the follow-up to the scorecard lived in
+// the owner's memory. The tag written here is an ordinary tag: a sequence set
+// to start on it begins, and the contact can be filtered by it.
+const SCORECARD_DELIVERED_TAG = 'Scorecard Delivered';
+
+/** true on the write that marks a scorecard delivered, and only that one. */
+function scorecardNewlyDelivered(before, after) {
+  if (!after || after.status !== 'delivered') return false;
+  return !(before && before.status === 'delivered');
+}
+
+exports.onScorecardDelivered = onDocumentWritten('auditScorecards/{scorecardId}', async (event) => {
+  const before = event.data && event.data.before && event.data.before.exists ? event.data.before.data() : null;
+  const after = event.data && event.data.after && event.data.after.exists ? event.data.after.data() : null;
+  if (!scorecardNewlyDelivered(before, after)) return;
+
+  const db = admin.firestore();
+  const FV = admin.firestore.FieldValue;
+  const companyId = await resolveAcademyCompanyId(db);
+  if (!companyId) return;
+  const col = db.collection('companies').doc(companyId).collection('contacts');
+
+  // The scorecard names its contact when it was started from an Audit
+  // request. One typed in by hand may carry only the address.
+  let ref = null;
+  if (after.contactId) {
+    const s = await col.doc(String(after.contactId)).get();
+    if (s.exists) ref = s.ref;
+  }
+  if (!ref) {
+    const email = String(after.contactEmail || '').trim().toLowerCase();
+    if (EMAIL_RE.test(email)) {
+      const q = await col.where('email', '==', email).limit(1).get();
+      if (!q.empty) ref = q.docs[0].ref;
+    }
+  }
+  if (!ref) {
+    console.log(`[scorecard] ${event.params.scorecardId} delivered, no CRM contact to tag`);
+    return;
+  }
+  // Sending the scorecard is reaching the lead, so the "last contacted" date
+  // moves with it. arrayUnion: a scorecard reopened and delivered again adds
+  // nothing, so the follow-up never starts twice.
+  await ref.set(Object.assign({
+    tags: FV.arrayUnion(SCORECARD_DELIVERED_TAG),
+    lastActivityAt: FV.serverTimestamp(), updatedAt: FV.serverTimestamp()
+  }, lastContactedFields('email', 'out')), { merge: true });
+});
 
 // ── The recruiting pipeline ──────────────────────────────────────────────
 // A recruit moves through their own stages (functions/careers.js), kept on

@@ -6,6 +6,8 @@ Seven follow-up sequences that take a new lead or a new recruit to a booked conv
 
 The full copy, every email and task in order, is in `docs/crm-lead-sequence-copy.md`. The same copy is in CRM > Sequences once this is merged, where you can edit it.
 
+What happens after these (a delivered scorecard, a speaking request, an insurance inquiry, a new customer, a lead gone quiet) is in `docs/crm-followup-sequences.md`.
+
 ## The seven
 
 | Sequence | Starts when | What it does |

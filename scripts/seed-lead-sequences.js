@@ -639,7 +639,11 @@ async function seedInto(db, { companyId, ownerUid, serverTimestamp, sequences = 
       ...(edited ? {} : { name: s.name, steps, seedFingerprint: copyFingerprint(steps) }),
       // Paused when created. After that the owner's switch is never touched.
       ...(typeof live.active === 'boolean' ? {} : { active: false }),
-      trigger: s.trigger,
+      // What starts it is the script's, except where the sequence says the
+      // owner may retune it (keepOwnerTrigger: the quiet-lead sequence's days
+      // and audience are set in the editor). Those are written once.
+      ...(existing.exists && s.keepOwnerTrigger ? {} : { trigger: s.trigger }),
+      ...(s.onlyIfTagged && !(existing.exists && s.keepOwnerTrigger) ? { onlyIfTagged: s.onlyIfTagged } : {}),
       stopOthersOnEnroll: s.stopOthersOnEnroll,
       oncePerContact: s.oncePerContact,
       skipIfTagged: s.skipIfTagged || [],

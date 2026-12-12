@@ -1917,8 +1917,28 @@ export const SEQUENCE_TRIGGERS = [
   { id: 'tag_added',    label: 'Tag added' },
   { id: 'appointment_booked', label: 'Books an appointment' },
   { id: 'purchase',     label: 'Makes a purchase' },
-  { id: 'recruit_stage', label: 'Recruit reaches a recruiting stage' }
+  { id: 'recruit_stage', label: 'Recruit reaches a recruiting stage' },
+  // The only trigger that is a silence, not an event. The clock looks once a
+  // day (functions/index.js enrollQuietLeads, rules in functions/quiet-leads.js).
+  { id: 'went_quiet', label: 'Lead goes quiet (no contact for N days)' }
 ];
+
+// "Lead goes quiet": the days of silence it waits for, and how long after
+// that mark a lead still qualifies. The server holds the same numbers
+// (functions/quiet-leads.js); a test compares them.
+export const QUIET_DAYS_DEFAULT = 30;
+export const QUIET_WINDOW_DAYS = 14;
+
+/** "Alignment Audit, Priority Lead" -> ['Alignment Audit', 'Priority Lead']. */
+export function parseTagList(text) {
+  const seen = new Set();
+  return String(Array.isArray(text) ? text.join(',') : (text || '')).split(',')
+    .map((t) => t.trim().replace(/^#/, '')).filter((t) => {
+      const k = t.toLowerCase();
+      if (!t || seen.has(k)) return false;
+      seen.add(k); return true;
+    }).slice(0, 20);
+}
 
 // What a "Makes a purchase" sequence can be narrowed to. The ids are the
 // kinds recordCrmPurchase reports (functions/index.js PURCHASE_KINDS).
@@ -1972,6 +1992,9 @@ export async function createSequence(companyId, data = {}) {
     // when the contact books or buys.
     stopOnBooking: data.stopOnBooking !== false,
     stopOnPurchase: data.stopOnPurchase !== false,
+    // Read by autoEnroll: with tags named, only contacts carrying one of
+    // them are enrolled.
+    onlyIfTagged: parseTagList(data.onlyIfTagged),
     enrolledCount: 0,
     createdBy: user.uid,
     createdAt: serverTimestamp(),
@@ -1990,8 +2013,20 @@ export async function updateSequence(companyId, sequenceId, patch = {}) {
   if (patch.stopOnReply !== undefined) clean.stopOnReply = !!patch.stopOnReply;
   if (patch.stopOnBooking !== undefined) clean.stopOnBooking = !!patch.stopOnBooking;
   if (patch.stopOnPurchase !== undefined) clean.stopOnPurchase = !!patch.stopOnPurchase;
+  if (patch.onlyIfTagged !== undefined) clean.onlyIfTagged = parseTagList(patch.onlyIfTagged);
   clean.updatedAt = serverTimestamp();
   await updateDoc(doc(db, 'companies', companyId, 'sequences', sequenceId), clean);
+}
+
+/**
+ * How many leads a saved "Lead goes quiet" sequence would reach today.
+ * Reads only: nobody is enrolled. Resolves to
+ * { days, windowDays, dailyCap, qualify, today, names, skipped }.
+ */
+export async function previewQuietLeads(companyId, sequenceId) {
+  if (!firebaseReady) throw new Error('Offline');
+  const res = await httpsCallable(functions, 'previewQuietLeads')({ companyId, sequenceId });
+  return res.data || {};
 }
 
 export async function deleteSequence(companyId, sequenceId) {

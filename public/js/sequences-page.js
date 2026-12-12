@@ -9,8 +9,8 @@ import { getRoleInfo } from './roles.js';
 import { renderCrmShell } from './crm-shell.js';
 import { resolveCrmCompany, mountCrmCompanySwitcher } from './company-resolver.js';
 import {
-  STAGES, CALL_DISPOSITIONS, SEQUENCE_TRIGGERS, PURCHASE_KINDS,
-  listSequences, createSequence, updateSequence, deleteSequence,
+  STAGES, CALL_DISPOSITIONS, SEQUENCE_TRIGGERS, PURCHASE_KINDS, QUIET_DAYS_DEFAULT, QUIET_WINDOW_DAYS,
+  listSequences, createSequence, updateSequence, deleteSequence, previewQuietLeads,
   listEnrollments, stopEnrollment, enrollContact, runAutomationNow, getAutomationClock,
   listTemplates, listContacts, listSmartLists, ensureDefaultSmartLists, applySmartList, listCalls, listAppointments,
   escapeHtml, fmtDateTime
@@ -30,6 +30,7 @@ function blankDraft() {
   return {
     name: '', active: true, stopOnReply: true, stopOnBooking: true, stopOnPurchase: true,
     trigger: { type: 'manual', value: null },
+    onlyIfTagged: [],
     steps: [{ channel: 'sms', delayHours: 0, templateId: null, subject: '', body: '' }]
   };
 }
@@ -69,6 +70,7 @@ function triggerLabel(seq) {
   if (t.id === 'appointment_booked') return v ? `Books an appointment, tagged #${v}` : 'Books an appointment';
   if (t.id === 'purchase') { const k = PURCHASE_KINDS.find((x) => x.id === v); return `Buys: ${k ? k.label.toLowerCase() : 'anything'}`; }
   if (t.id === 'recruit_stage') { const o = recruitStageOptions().find((x) => x.value === v); return `Recruiting: ${o ? o.label : 'any stage'}`; }
+  if (t.id === 'went_quiet') return `Quiet for ${Number(v) || QUIET_DAYS_DEFAULT} days`;
   return 'Manual';
 }
 
@@ -116,6 +118,7 @@ function openEditor(id) {
       name: s.name || '', active: s.active !== false, stopOnReply: s.stopOnReply !== false,
       stopOnBooking: s.stopOnBooking !== false, stopOnPurchase: s.stopOnPurchase !== false,
       trigger: { type: (s.trigger && s.trigger.type) || 'manual', value: (s.trigger && s.trigger.value) || null },
+      onlyIfTagged: Array.isArray(s.onlyIfTagged) ? s.onlyIfTagged.slice() : [],
       steps: (s.steps || []).map((st) => ({ ...st }))
     };
   }
@@ -130,8 +133,30 @@ function triggerValueHtml(d) {
   if (t === 'tag_added') return `<input class="c-input" id="seq-trigger-value" placeholder="tag name (without #)" value="${escapeHtml(d.trigger.value || '')}" />`;
   if (t === 'appointment_booked') return `<input class="c-input" id="seq-trigger-value" placeholder="any contact, or a tag name (without #)" value="${escapeHtml(d.trigger.value || '')}" />`;
   if (t === 'purchase') return `<select class="c-input crm-select" id="seq-trigger-value"><option value="">Any purchase</option>${PURCHASE_KINDS.map((x) => `<option value="${x.id}" ${d.trigger.value === x.id ? 'selected' : ''}>${escapeHtml(x.label)}</option>`).join('')}</select>`;
+  if (t === 'went_quiet') return `<input class="c-input" id="seq-trigger-value" type="number" min="7" max="365" step="1" style="max-width:120px;" value="${Number(d.trigger.value) || QUIET_DAYS_DEFAULT}" />`;
   if (t === 'recruit_stage') return `<select class="c-input crm-select" id="seq-trigger-value"><option value="">Any recruiting stage</option>${recruitStageOptions().map((x) => `<option value="${x.value}" ${d.trigger.value === x.value ? 'selected' : ''}>${escapeHtml(x.label)}</option>`).join('')}</select>`;
   return '';
+}
+
+// "Lead goes quiet" reads a date, so it can reach people nothing else would.
+// The editor says who it takes, asks for the audience, and can count them
+// before the switch is touched.
+function quietHtml(d, isNew) {
+  const days = Number(d.trigger.value) || QUIET_DAYS_DEFAULT;
+  return `
+      <div class="crm-field" style="margin-top:10px;">
+        <label>Only leads with any of these tags (separate with commas)</label>
+        <input class="c-input" id="seq-only-tags" placeholder="Alignment Audit, Priority Lead, Speaking Request" value="${escapeHtml((d.onlyIfTagged || []).join(', '))}" />
+      </div>
+      <div class="crm-mini-sub" style="margin-top:6px;">
+        Takes a lead between ${days} and ${days + QUIET_WINDOW_DAYS} days after the last contact. Anyone quiet for longer is left alone, so switching this on never sweeps your old list.
+        Customers, closed leads, deals in Negotiating, recruits, unsubscribed contacts and anyone already in a sequence are never taken.
+        It looks once a day, on weekdays between 9am and 5pm, and enrolls up to 20 leads a day. With no tags named, every other lead qualifies.
+      </div>
+      <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px;">
+        <button class="btn btn-ghost" id="seq-quiet-preview" type="button" ${isNew ? 'disabled title="Save the sequence first"' : ''} style="white-space:nowrap;">Count who qualifies today</button>
+        <span class="crm-mini-sub" id="seq-quiet-count">${isNew ? 'Save first, then count.' : 'Counts from the saved version. Nobody is enrolled by counting.'}</span>
+      </div>`;
 }
 
 function stepHtml(st, i, total) {
@@ -181,8 +206,9 @@ function renderEditor() {
           </select></div>
       </div>
       <div class="crm-field" id="seq-trigger-value-wrap" style="margin-top:10px;${d.trigger.type === 'manual' ? 'display:none;' : ''}">
-        <label>${d.trigger.type === 'appointment_booked' ? 'Only contacts with this tag (leave empty for everyone who books)' : 'Which one'}</label>${triggerValueHtml(d)}
+        <label>${d.trigger.type === 'appointment_booked' ? 'Only contacts with this tag (leave empty for everyone who books)' : (d.trigger.type === 'went_quiet' ? 'Days with no email, text, call or meeting in either direction' : 'Which one')}</label>${triggerValueHtml(d)}
       </div>
+      ${d.trigger.type === 'went_quiet' ? quietHtml(d, isNew) : ''}
       <div style="display:flex;gap:18px;flex-wrap:wrap;margin-top:12px;">
         <label class="crm-consent-check"><input type="checkbox" id="seq-active" ${d.active ? 'checked' : ''} /> Active</label>
         <label class="crm-consent-check"><input type="checkbox" id="seq-stop" ${d.stopOnReply ? 'checked' : ''} /> Stop when the contact replies or calls</label>
@@ -211,6 +237,9 @@ function syncDraft() {
   d.trigger.type = $('seq-trigger').value;
   const tv = $('seq-trigger-value');
   d.trigger.value = tv ? (tv.value || null) : null;
+  const only = $('seq-only-tags');
+  // No field on screen means another trigger: the saved audience is kept.
+  if (only) d.onlyIfTagged = only.value.split(',').map((t) => t.trim()).filter(Boolean);
   d.active = $('seq-active').checked;
   d.stopOnReply = $('seq-stop').checked;
   d.stopOnBooking = $('seq-stop-booking').checked;
@@ -224,7 +253,17 @@ function syncDraft() {
 
 function wireEditor() {
   const d = state.draft;
-  $('seq-trigger').addEventListener('change', () => { syncDraft(); d.trigger.value = null; renderEditor(); });
+  $('seq-trigger').addEventListener('change', () => {
+    const was = d.trigger.type;
+    syncDraft();
+    d.trigger.value = null;
+    // The audience box only shows for "Lead goes quiet". Left behind on
+    // another trigger it would be a filter nobody can see.
+    if (was === 'went_quiet' && d.trigger.type !== 'went_quiet') d.onlyIfTagged = [];
+    renderEditor();
+  });
+  const quietDaysInput = d.trigger.type === 'went_quiet' ? $('seq-trigger-value') : null;
+  if (quietDaysInput) quietDaysInput.addEventListener('change', () => { syncDraft(); renderEditor(); });
   $('seq-add-step').addEventListener('click', () => {
     syncDraft();
     d.steps.push({ channel: 'sms', delayHours: 48, templateId: null, subject: '', body: '' });
@@ -241,6 +280,23 @@ function wireEditor() {
   document.querySelectorAll('[data-step-down]').forEach((b) => b.addEventListener('click', () => {
     syncDraft(); const i = Number(b.dataset.stepDown); [d.steps[i + 1], d.steps[i]] = [d.steps[i], d.steps[i + 1]]; renderEditor();
   }));
+  const count = $('seq-quiet-preview');
+  if (count) count.addEventListener('click', async () => {
+    const line = $('seq-quiet-count');
+    count.disabled = true;
+    line.textContent = 'Counting…';
+    try {
+      const r = await previewQuietLeads(state.companyId, state.editing);
+      const n = Number(r.qualify) || 0;
+      const names = (r.names || []).slice(0, 5).map((x) => escapeHtml(x)).join(', ');
+      line.innerHTML = n === 0
+        ? 'Nobody qualifies today.'
+        : `<strong>${n}</strong> ${n === 1 ? 'lead qualifies' : 'leads qualify'} today${n > Number(r.today) ? `; ${Number(r.today)} would start today and the rest on the following days` : ''}${names ? `. First: ${names}${n > 5 ? ' and others' : ''}` : ''}.`;
+    } catch (e) {
+      line.textContent = 'Could not count: ' + (e.message || e);
+    }
+    count.disabled = false;
+  });
   $('seq-cancel').addEventListener('click', () => { state.editing = null; state.draft = null; renderList(); renderEditor(); });
   const del = $('seq-delete');
   if (del) del.addEventListener('click', async () => {
