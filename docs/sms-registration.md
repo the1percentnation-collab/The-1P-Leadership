@@ -135,10 +135,11 @@ The two boxes on `/webinar`, quoted for the submission:
 > frequency may vary. Message and data rates may apply. Reply HELP for
 > assistance or STOP to opt out. Consent is not a condition of purchase.
 
-> By checking this box, you agree to receive marketing and promotional messages
-> from The One Percent Nation, including special offers, discounts, and new
-> program updates. Message frequency may vary. Message and data rates may
-> apply. Reply HELP for assistance or STOP to opt out at any time.
+> By checking this box, you agree to receive marketing and promotional text
+> messages from The One Percent Nation, including special offers, discounts,
+> and new program updates. Message frequency may vary. Message and data rates
+> may apply. Reply HELP for assistance or STOP to opt out at any time. Consent
+> is not a condition of purchase.
 
 Splitting transactional from marketing consent like this is exactly what
 reviewers want to see, so say so in the workflow description below.
