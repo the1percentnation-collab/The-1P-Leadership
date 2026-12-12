@@ -80,7 +80,11 @@ set('users/optedout', { email: 'optedout@e2e.test', crmCompanyId: 'acme', crmCon
 set('companies/acme/contacts/c1', { emailOptOut: true });
 set('posts/today1', post({ text: 'Closed the deal', commentCount: 3 }));
 set('posts/today2', post({ text: 'Booked a keynote', createdAt: ago(1) }));
-set('posts/stale', post({ text: 'Old news', createdAt: ago(30) }));
+// The lookback is 48 hours (DIGEST_LOOKBACK_MS), not one day: a member's
+// first digest catches them up on the last two days. So a thread from
+// yesterday is listed, and only one past the 48-hour line is left out.
+set('posts/yesterday', post({ text: 'Win from yesterday', createdAt: ago(30) }));
+set('posts/stale', post({ text: 'Old news', createdAt: ago(50) }));
 set('posts/acmeonly', post({ text: 'Acme only', companyId: 'acme' }));
 set('channels/secret/posts/s1', post({ text: 'Members only', category: 'secret' }));
 await batch.commit();
@@ -98,12 +102,15 @@ await t('a dry run counts recipients without sending or claiming the day', async
 
 const run = await sendCommunityDigests(db, { now: EVENING });
 
-await t('members without push get today\'s threads, liveliest first', async () => {
+await t('members without push get the last two days of threads, liveliest first', async () => {
   const [m] = to('reader@e2e.test');
   assert(m, 'no digest for reader: ' + JSON.stringify(run));
-  assert(m.subject === '2 new threads in the community', m.subject);
+  assert(m.subject === '3 new threads in the community', m.subject);
   assert(m.html.indexOf('Closed the deal') < m.html.indexOf('Booked a keynote'), 'wrong order');
-  assert(!m.html.includes('Old news'), 'a thread older than the lookback was listed');
+  // Same heat, so the newer of the two comes first.
+  assert(m.html.indexOf('Booked a keynote') < m.html.indexOf('Win from yesterday'), 'yesterday\'s thread is missing or out of order');
+  assert(!m.html.includes('Old news'), 'a thread older than the 48-hour lookback was listed');
+  assert(m.html.includes('3 new threads in the last two days.'), 'a first digest did not say it covers two days');
   assert(m.headers['List-Unsubscribe-Post'] === 'List-Unsubscribe=One-Click', 'no one-click unsubscribe');
 });
 
@@ -137,6 +144,9 @@ await t('the next evening lists only what is new since the last digest', async (
   assert(mail.length === 2, `reader got ${mail.length} digests`);
   assert(mail[1].subject === 'Dana posted in Wins' && mail[1].html.includes('Fresh win'), mail[1].subject);
   assert(!mail[1].html.includes('Closed the deal'), 'a thread was sent twice');
+  // Still inside 48 hours, but already sent: "since the last digest" wins.
+  assert(!mail[1].html.includes('Booked a keynote'), 'a thread inside the lookback was sent twice');
+  assert(mail[1].html.includes('A new thread since your last update.'), 'a later digest did not say it lists what is new');
 });
 
 await t('a failed send gives the day back, and the retry still lists the same threads', async () => {
