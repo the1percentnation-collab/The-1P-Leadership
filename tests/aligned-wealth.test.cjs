@@ -74,6 +74,9 @@ test('phone stays optional, exactly as on the live form', () => {
   assert.ok(/<input id="aw-phone" type="tel" maxlength="40" autocomplete="tel">/.test(page));
   assert.ok(/<input id="ins-phone" type="tel" maxlength="40" autocomplete="tel">/.test(live));
   assert.ok(!/id="aw-phone"[^>]*required/.test(page));
+  const label = 'Phone <span>(optional, if you would like a call)</span></label>';
+  assert.ok(live.includes(label), 'live phone label changed: update this page to match');
+  assert.ok(page.includes(label));
 });
 
 test('posts to the insurance handler, with arrival data, and never asserts SMS consent', () => {

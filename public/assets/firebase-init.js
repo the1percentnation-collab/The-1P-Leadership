@@ -118,7 +118,7 @@ export function readableError(err) {
     return 'We could not reach the server. Check your connection and try again.';
   }
   if (err?.code === 'functions/internal' || !message) {
-    return 'Something went wrong on our end. Try again in a moment, or email the1percentnation@gmail.com.';
+    return 'Something went wrong on our end. Try again in a moment, or email anthonybrown@the1pnation.com.';
   }
   return message;
 }
