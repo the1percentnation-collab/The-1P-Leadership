@@ -144,6 +144,7 @@ const NOTIF_ICON_PATHS = {
   course_reminder: '<circle cx="12" cy="13.5" r="7"/><path d="M12 10v3.5l2.5 1.5M10 3h4"/>',
   course_deadline: '<path d="M6 21V4M6 4h11l-2.5 4L17 12H6"/>',
   hot_lead: '<path d="M12 3c1 3.5 5 5.5 5 10a5 5 0 0 1-10 0c0-2 1-3.2 2-4.2.3 1.6 1 2.4 2 2.7-.4-2.8.2-5.8 1-8.5z"/>',
+  new_signup: '<circle cx="10" cy="8.5" r="3.5"/><path d="M3.5 20a6.5 6.5 0 0 1 13 0M19 8v6M16 11h6"/>',
   license_renewal: '<rect x="4" y="5" width="16" height="14" rx="2"/><path d="M8 10h8M8 14h5"/>',
   plan_checkin: '<rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12.5l2.5 2.5 4.5-5"/>',
   plan_review: '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.8"/>',
@@ -162,6 +163,7 @@ const NOTIF_TONES = {
   course_deadline: 'hot',
   plan_review: 'hot',
   course_granted: 'win',
+  new_signup: 'win',
   channel_access_granted: 'win'
 };
 
@@ -198,6 +200,7 @@ function notifLine(n) {
   if (n.type === 'plan_shared') return `${who} shared a goal with you`;
   // CRM and licensing notices carry their own headline.
   if (n.type === 'hot_lead') return escapeHtml(n.title || 'A hot lead came in');
+  if (n.type === 'new_signup') return escapeHtml(n.title || 'Someone signed up');
   if (n.type === 'license_renewal') return escapeHtml(n.title || 'Your license is due for renewal');
   if (n.title) return escapeHtml(n.title);
   return `${who} did something`;

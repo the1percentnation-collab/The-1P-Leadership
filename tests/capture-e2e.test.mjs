@@ -129,6 +129,7 @@ const one = async (addr) => (await byEmail(addr))[0] || null;
 const saved = async (addr) => { assert(await until(async () => !!(await one(addr))), `${addr} was not saved`); return one(addr); };
 const timeline = (id) => list(`companies/${CO}/contacts/${id}/activities`);
 const bell = async () => (await list(`users/${owner.uid}/notifications`)).filter((n) => n.type === 'hot_lead');
+const signupBell = async () => (await list(`users/${owner.uid}/notifications`)).filter((n) => n.type === 'new_signup');
 const ownerMail = (needle) => emails.filter((m) => /^New /.test(m.subject || '') && JSON.stringify(m).includes(needle));
 const mailTo = (addr) => emails.filter((m) => JSON.stringify(m.to || '').includes(addr));
 
@@ -327,7 +328,15 @@ await t('nothing was sent to the person by the mirror, and the owner was not ale
   // The only mail an account gets is the portal's own welcome, from onUserCreated.
   assert(toCleo.length === 0 || toCleo.every((m) => /welcome/i.test(m.subject || '')), `unexpected mail: ${toCleo.map((m) => m.subject)}`);
   assert(ownerMail('cleo@class.test').length === 0, 'the owner was emailed about a class sign-up');
-  assert(!(await bell()).some((n) => /Cleo/.test(n.title)), 'the bell rang for a class sign-up');
+  assert(!(await bell()).some((n) => /Cleo/.test(n.title)), 'a class sign-up rang as a hot lead');
+});
+await t('the admins hear about the class sign-up once, by the class and not as a plain member', async () => {
+  assert(await until(async () => (await signupBell()).some((n) => n.title === 'Class sign-up: Cleo Class')), 'no sign-up notification');
+  const rows = (await signupBell()).filter((n) => /Cleo/.test(n.title));
+  assert(rows.length === 1, `rows: ${rows.map((n) => n.title).join(' | ')}`);
+  const c = await one('cleo@class.test');
+  assert(rows[0].preview === 'The Social Media Matrix' && rows[0].link === `/contact.html?id=${c.id}`, JSON.stringify(rows[0]));
+  assert((await list(`users/${outsider.uid}/notifications`)).length === 0, 'someone who is not an admin was told');
 });
 await t('rewriting the record for an email log changes nothing', async () => {
   const c = await one('cleo@class.test');
@@ -347,6 +356,8 @@ await t('paying makes them a student, noted once', async () => {
   assert(lines.filter((a) => a.type === 'class_enrolled').length === 1, 'the enrolment was noted more than once');
   assert(lines.filter((a) => a.type === 'class_signup').length === 1, 'the sign-up was noted again');
   assert(c.attribution.campaign === 'matrix-jan', 'the first touch changed');
+  const rows = (await signupBell()).filter((n) => /Cleo/.test(n.title)).map((n) => n.title).sort();
+  assert(rows.join(' | ') === 'Class sign-up: Cleo Class | Class student: Cleo Class', `rows: ${rows.join(' | ')}`);
 });
 await t('an unsubscribe from class emails carries over', async () => {
   await write(signup('s-cleo'), { unsubscribed: true });
@@ -425,6 +436,19 @@ await t('bringing them in starts no sequence, and a sign-up after it still does'
   assert(await until(async () => !!(await one('lena@class.test')), { tries: 160 }), 'no contact for the live sign-up');
   const lena = await one('lena@class.test');
   assert(await until(async () => (await list(`companies/${CO}/enrollments`)).some((e) => e.sequenceId === 'e2e-class-students' && e.contactId === lena.id)), 'a live sign-up no longer starts the sequence');
+});
+await t('bringing them in rang no bell, and the live sign-up did', async () => {
+  const rows = (await signupBell()).map((n) => n.title);
+  assert(!rows.some((x) => /Olga/.test(x)), `the backfill rang the bell: ${rows.join(' | ')}`);
+  assert(await until(async () => (await signupBell()).some((n) => n.title === 'Class student: Lena Today')), 'no notification for the live sign-up');
+});
+await t('a new member account reaches the admins', async () => {
+  const mia = await account('mia@member.test');
+  await write(`users/${mia.uid}`, { email: 'mia@member.test', displayName: 'Mia Member', role: 'user', companyId: null, tier: 'individual' });
+  assert(await until(async () => (await signupBell()).some((n) => n.title === 'New member: Mia Member'), { tries: 120 }), 'no notification for a new member');
+  const c = await one('mia@member.test');
+  const row = (await signupBell()).find((n) => n.title === 'New member: Mia Member');
+  assert(row.link === `/contact.html?id=${c.id}` && row.read === false, JSON.stringify(row));
 });
 await t('no text was sent anywhere in this file', async () => {
   assert(texts.length === 0, `${texts.length} texts`);
