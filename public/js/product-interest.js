@@ -25,7 +25,7 @@ export function openInterestModal(product, { onJoined = null } = {}) {
           <div class="crm-form-row"><label>Name</label><input class="c-input" id="i-name" placeholder="Your name" /></div>
           <div class="crm-form-row"><label>Email *</label><input class="c-input" id="i-email" type="email" required placeholder="you@email.com" /></div>
           <div class="crm-form-row"><label>Phone (optional)</label><input class="c-input" id="i-phone" placeholder="+1 555…" /></div>
-          <label class="pre-consent"><input type="checkbox" id="i-consent" /> Email/SMS me updates about this</label>
+          <label class="pre-consent"><input type="checkbox" id="i-consent" /> Email me updates about this</label>
           <div id="i-err" class="auth-error" style="display:none;"></div>
           <div id="i-ok" class="auth-ok" style="display:none;"></div>
           <div class="crm-modal-actions">
