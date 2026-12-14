@@ -1801,6 +1801,15 @@ exports.onUserCreated = onDocumentCreated(
         }
       });
       if (crm) console.log(`[onUserCreated] CRM contact ${crm.contactId} for ${user.email}`);
+      // The admins hear about it. An account a class sign-up created is
+      // announced by the class sign-up instead, which names the class.
+      if (crm && user.source !== 'class-signup') {
+        await alertAdminsOfSignup(db, crm.companyId, 'member', {
+          name: user.displayName || user.email,
+          detail: user.companyId ? 'Joined by company invite' : (user.company || ''),
+          contactId: crm.contactId
+        });
+      }
     } catch (e) {
       console.error('[onUserCreated] CRM sync failed:', e && e.message);
     }
@@ -14633,6 +14642,15 @@ async function recordCrmPurchase(db, { companyId, contactId, email, name, uid, l
     }
     const value = PURCHASE_KINDS.includes(kind) ? kind : null;
     await autoEnroll(db, cid, { id: contactRef.id, ...contact }, 'purchase', value, `bought ${what}`);
+    // A first purchase is a new customer, and the admins hear about it. A
+    // book sold by hand was sold by one of them, so it is not news.
+    if (p.setCustomerSince && kind !== 'hand-sale') {
+      await alertAdminsOfSignup(db, cid, 'customer', {
+        name: contact.name || name || contact.email || email,
+        detail: `${what} ($${dollars.toFixed(2)})`,
+        contactId: contactRef.id
+      });
+    }
     // Paying for the certification is joining the coaching bench: the
     // recruiting board shows them "In certification" from here.
     if (courseSlug && String(courseSlug) === COACH_BENCH_COURSE) {
@@ -18428,7 +18446,7 @@ async function mirrorClassSignup(db, slug, data, { waitForMember = false, dryRun
   // Bringing in old sign-ups starts no sequence: the tag was earned months
   // ago, and a "thank you for signing up" now would be wrong for every one.
   if (quiet) await ref.set({ _automationSuppressed: FV.delete() }, { merge: true }).catch(() => {});
-  return { ok: true, companyId, contactId: ref.id, noted };
+  return { ok: true, companyId, contactId: ref.id, noted, className, name: have.name || captureRules.classSignupName(d) };
 }
 
 exports.onClassSignupWritten = onDocumentWritten('classes/{slug}/signups/{signupId}', async (event) => {
@@ -18448,6 +18466,17 @@ exports.onClassSignupWritten = onDocumentWritten('classes/{slug}/signups/{signup
   try {
     const out = await mirrorClassSignup(admin.firestore(), event.params.slug, after, { waitForMember: !before || !captureRules.classSignupReady(before) });
     if (out.skipped) console.log(`[class signup] ${event.params.slug}: skipped (${out.skipped})`);
+    // A first sighting, or a move to the waitlist or to student, reaches the
+    // admins. Bringing in old sign-ups (syncClassSignupsToCrm) never does.
+    const news = captureRules.classSignupAlertKind(before, after);
+    if (out.ok && news) {
+      await alertAdminsOfSignup(admin.firestore(), out.companyId, news, {
+        // The name the CRM holds, which a class form cannot replace.
+        name: out.name || after.email,
+        detail: out.className || event.params.slug,
+        contactId: out.contactId
+      });
+    }
   } catch (e) {
     console.error('[class signup] CRM mirror failed:', e && e.message);
   }
@@ -18720,6 +18749,49 @@ async function alertOwnerOfHotLead(db, companyId, { kind, name, detail, contactI
     }
   } catch (e) {
     console.warn('[hot lead] alert skipped:', e && e.message);
+  }
+  return out;
+}
+
+/**
+ * Tell the company's admins someone signed up: a new member account, a class
+ * sign-up or a first purchase. Bell and push only (capture-core.js has the
+ * wording). Returns what happened, for the log and the tests. Never throws.
+ */
+async function alertAdminsOfSignup(db, companyId, kind, { name, detail, contactId }) {
+  const out = { bell: 0, push: 0 };
+  try {
+    const alert = captureRules.signupAlert(kind, { name, detail, contactId });
+    if (!companyId || !alert) return out;
+    const coSnap = await db.collection('companies').doc(String(companyId)).get();
+    const company = coSnap.exists ? coSnap.data() : {};
+    const link = hotLeadLink(contactId);
+    const uids = (Array.isArray(company.adminUids) ? company.adminUids : []).filter(Boolean).slice(0, 5);
+    let pushOk = true;
+    for (const uid of uids) {
+      try {
+        const fresh = await notifyUser(db, uid, {
+          id: alert.id, type: alert.type, title: alert.title, fromName: 'CRM', preview: alert.preview, link
+        });
+        if (!fresh) continue;
+        out.bell++;
+        if (pushOk) {
+          try {
+            await enforceRateLimit(db, { action: 'signupPush', key: `co:${companyId}`, max: captureRules.SIGNUP_PUSHES_PER_HOUR, windowSec: 3600 });
+          } catch (e) { pushOk = false; }
+        }
+        if (!pushOk) continue;
+        const r = await pushToUser(db, uid, {
+          title: alert.pushTitle, body: alert.pushBody,
+          data: { url: `${APP_BASE_URL}${link}`, type: alert.type }
+        });
+        out.push += r.sent || 0;
+      } catch (e) {
+        console.warn('[signup alert] bell/push failed:', e && e.message);
+      }
+    }
+  } catch (e) {
+    console.warn('[signup alert] skipped:', e && e.message);
   }
   return out;
 }

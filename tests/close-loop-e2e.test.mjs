@@ -398,6 +398,14 @@ await t('an invoice counts when it is paid, and paying it twice counts once', as
   assert(c.lifetimeValue === 40 && c.purchaseCount === 1, JSON.stringify({ ltv: c.lifetimeValue, n: c.purchaseCount }));
 });
 
+await t('a first paid order reaches the admins once; a repeat, a free order and a hand sale do not', async () => {
+  const rows = (await list(`users/${owner.uid}/notifications`)).filter((n) => n.type === 'new_signup');
+  const titles = rows.map((n) => n.title).sort();
+  assert(titles.join(' | ') === 'New customer: Name On Card | New customer: Ned Negotiating | New customer: Pam Payer', `rows: ${titles.join(' | ')}`);
+  const pam = rows.find((n) => /Pam/.test(n.title));
+  assert(pam.preview === 'The I Can\'t Course ($197.00)' && pam.link === '/contact.html?id=pam' && pam.read === false, JSON.stringify(pam));
+});
+
 capture.close();
 await env.cleanup();
 const failed = results.filter((r) => r[0] === 'FAIL');

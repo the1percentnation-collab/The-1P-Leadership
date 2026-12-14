@@ -29,7 +29,7 @@ Every place on the site where someone hands over a name or an email, what the CR
 | `/financial-services` insurance | Financial Services. Tags `Insurance`, `Aligned Wealth: Client` | **Yes, new** | Email, **now also bell, push, text** | Insurance Inquiry |
 | `/financial-services` bookkeeping | Financial Services. Tag `Bookkeeping`. Goes to the partner firm's CRM when routing is set | **Yes, new** | None | None |
 | `/financial-services` investments waitlist | Financial Services. Tag `Investments Waitlist` | **Yes, new** | None | None |
-| `/matrix`, `/class` sign-up | **Class Signup. Tags `Class: name`, then `Class Interest`, `Class Waitlist` or `Class Student`. New** | **Yes, new** | None here. The Class Console lists them | None yet. The class sends its own emails |
+| `/matrix`, `/class` sign-up | **Class Signup. Tags `Class: name`, then `Class Interest`, `Class Waitlist` or `Class Student`. New** | **Yes, new** | Bell and push: on the sign-up, and again when they join the waitlist or pay | None yet. The class sends its own emails |
 | `/webinar` | Webinar. Tag `Webinar Signup` | Yes | Email | None |
 | `/events` registration | Event. Tag is the event's title | **Yes, new** | None | None |
 | `/upcoming` product interest | Product Interest. Tag `Interest: name` | **Yes, new** | None | The launch email when the product opens |
@@ -40,8 +40,8 @@ Every place on the site where someone hands over a name or an email, what the CR
 | `/goal-planning` | Goal Planner. Tag `Goal Planner` | Yes | Email | None |
 | Newsletter boxes | Newsletter. Tag `Newsletter` | Yes | Email | None |
 | Beta tester form | Beta Tester. Tag `Beta Tester` | Yes | Email | None |
-| New member account | Member Signup. Tag `Member` | **Yes, new**, sent with the onboarding form | None | The portal's welcome email |
-| A purchase | Purchase. The buyer's contact gains `Customer` | Only if they sent a form first | Not part of this step | New Customer |
+| New member account | Member Signup. Tag `Member` | **Yes, new**, sent with the onboarding form | Bell and push | The portal's welcome email |
+| A purchase | Purchase. The buyer's contact gains `Customer` | Only if they sent a form first | Bell and push on a first purchase | New Customer |
 
 ### Licensed side
 
@@ -63,7 +63,7 @@ When someone signs up on `/matrix` or `/class`:
 - If they unsubscribe from the class emails, the CRM marks them as opted out of email too.
 - A sign-up typed with an address the CRM already knows adds tags to that contact. It never replaces the name or phone you have.
 
-The class still sends its own welcome and reminder emails. This adds no email, no text and no alert.
+The class still sends its own welcome and reminder emails. This adds no email and no text to the person.
 
 ### Bring in the sign-ups you already have
 
@@ -76,6 +76,25 @@ New sign-ups arrive on their own. For the ones from before this change:
 ### Start follow-up from a class tag
 
 `Class Interest`, `Class Waitlist` and `Class Student` are ordinary tags. To follow up with people who signed up and never paid, create a sequence in **CRM > Sequences** that starts when the tag `Class Interest` is added, and set it to stop on purchase. None is created for you: the class already emails these people, and a second voice should be your decision.
+
+## Sign-up notifications
+
+Three events ring the bell in the portal and send a push to the academy CRM's admins. Each row opens the person's contact page.
+
+| Bell row | When |
+|---|---|
+| **New member: name** | A member account is created, by sign-up, Google sign-in or a company invite |
+| **Class sign-up: name**, with the class underneath | A class or mastermind sign-up arrives |
+| **Class waitlist** and **Class student** | The same person joins the waitlist, or pays |
+| **New customer: name**, with what they bought and the amount | A first paid order |
+
+- **Bell and push only.** No email and no text. Those stay for hot leads.
+- **One row per person and event.** A trigger that fires twice rings once.
+- **A class sign-up rings once, by its class.** The member account the class creates does not ring a second "New member".
+- **Only a first purchase rings.** A repeat order, a free or comped order, and a book you sold by hand do not.
+- **Bringing in earlier class sign-ups rings nothing.**
+- **Pushes stop at 30 an hour.** The bell still records every one.
+- A push arrives only on a device where you have allowed notifications from the portal.
 
 ## What to test after merging
 

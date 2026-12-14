@@ -90,8 +90,56 @@ function classActivities(slug, className, stage) {
   return out;
 }
 
+// ── A sign-up reaches the admins ─────────────────────────────────────────
+// A new member account, a class sign-up and a first purchase ring the portal
+// bell and push to the company's admins. No email and no text: those stay
+// for the leads that asked for a conversation.
+const SIGNUP_ALERTS = {
+  member: 'New member',
+  interest: 'Class sign-up',
+  waitlist: 'Class waitlist',
+  student: 'Class student',
+  customer: 'New customer'
+};
+// The bell records every sign-up. Pushes stop here, so a script making
+// accounts cannot become a run of buzzes on the admins' phones.
+const SIGNUP_PUSHES_PER_HOUR = 30;
+
+/**
+ * The bell row and the push for one sign-up, or null when there is nothing
+ * to say. The id is fixed per contact and kind, so a trigger delivered twice
+ * rings once.
+ */
+function signupAlert(kind, { name, detail, contactId } = {}) {
+  const label = Object.prototype.hasOwnProperty.call(SIGNUP_ALERTS, kind) ? SIGNUP_ALERTS[kind] : '';
+  const id = text(contactId, 120);
+  if (!label || !id) return null;
+  const who = text(name, 80) || 'Someone';
+  const extra = text(detail, 140);
+  return {
+    id: `signup_${id}_${kind}`,
+    type: 'new_signup',
+    title: `${label}: ${who}`,
+    preview: extra,
+    pushTitle: label,
+    pushBody: [who, extra].filter(Boolean).join(' · ').slice(0, 160)
+  };
+}
+
+/**
+ * Whether a write to a class sign-up is news for the admins: a first
+ * sighting, or a move between interest, waitlist and student.
+ */
+function classSignupAlertKind(before, after) {
+  if (!classSignupReady(after)) return null;
+  const now = classStageKind(after.stage);
+  if (!classSignupReady(before)) return now;
+  return classStageKind(before.stage) === now ? null : now;
+}
+
 module.exports = {
-  CLASS_SOURCE, CLASS_TAGS,
+  CLASS_SOURCE, CLASS_TAGS, SIGNUP_ALERTS, SIGNUP_PUSHES_PER_HOUR,
+  signupAlert, classSignupAlertKind,
   classSignupReady, classStageKind, classTag, classSignupTags, classSignupName,
   classAttribution, classActivities
 };
