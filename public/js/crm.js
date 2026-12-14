@@ -477,13 +477,29 @@ export async function recordSmsConsent(companyId, contactId, note) {
 export function smsConsentSummary(c) {
   if (!c) return null;
   if (c.smsOptedOut === true) return 'Replied STOP — texting blocked.';
-  if (c.smsConsent === true) {
+  // Texting first is permission to answer, nothing more. Older records kept
+  // it in the consent fields with this wording.
+  const textedFirst = /^Texted us first/.test(c.smsConsentText || '');
+  if (c.smsConsent === true && !textedFirst) {
     const when = c.smsConsentAt ? fmtDate(c.smsConsentAt) : null;
     const how = /recorded by/i.test(c.smsConsentText || '') ? 'recorded manually' : 'via web form';
     return `SMS consent ${how}${when ? ', ' + when : ''}.`;
   }
+  if (c.smsConversationalAt || textedFirst) {
+    return 'Texted you first. You can reply; sequence and marketing texts are not sent.';
+  }
   if (c.smsConsent === false) return 'Declined SMS consent on the web form.';
   return null;
+}
+
+/**
+ * May a person answer this contact by text, one to one? The same rule the
+ * server applies to a text typed in the CRM: consent on a form, or they
+ * texted first, and never after STOP.
+ */
+export function smsReplyAllowed(c) {
+  if (!c || c.smsOptedOut === true) return false;
+  return c.smsConsent === true || !!c.smsConversationalAt;
 }
 
 export async function deleteContact(companyId, contactId) {
@@ -2006,6 +2022,9 @@ export async function createSequence(companyId, data = {}) {
     // Read by autoEnroll: with tags named, only contacts carrying one of
     // them are enrolled.
     onlyIfTagged: parseTagList(data.onlyIfTagged),
+    // Read by the sequence sender: 'inquiry' texts need the first SMS consent
+    // box, anything else is marketing and needs both.
+    smsPurpose: data.smsPurpose === 'inquiry' ? 'inquiry' : 'marketing',
     enrolledCount: 0,
     createdBy: user.uid,
     createdAt: serverTimestamp(),
@@ -2025,6 +2044,7 @@ export async function updateSequence(companyId, sequenceId, patch = {}) {
   if (patch.stopOnBooking !== undefined) clean.stopOnBooking = !!patch.stopOnBooking;
   if (patch.stopOnPurchase !== undefined) clean.stopOnPurchase = !!patch.stopOnPurchase;
   if (patch.onlyIfTagged !== undefined) clean.onlyIfTagged = parseTagList(patch.onlyIfTagged);
+  if (patch.smsPurpose !== undefined) clean.smsPurpose = patch.smsPurpose === 'inquiry' ? 'inquiry' : 'marketing';
   clean.updatedAt = serverTimestamp();
   await updateDoc(doc(db, 'companies', companyId, 'sequences', sequenceId), clean);
 }

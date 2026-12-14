@@ -197,6 +197,20 @@ await t('admin cannot clear a recorded decline from the client',
   () => assertFails(updateDoc(doc(adm, 'companies/co1/contacts/c1'), { smsConsentDeclinedAt: null })));
 await t('admin cannot create a contact pre-consented',
   () => assertFails(setDoc(doc(adm, 'companies/co1/contacts/c9'), { name: 'Pre', smsConsent: true })));
+// The rest of what the send gate reads is server-written too: the second
+// (marketing) box, the record that someone texted first, and a STOP.
+await t('admin cannot grant the marketing text box from the client',
+  () => assertFails(updateDoc(doc(adm, 'companies/co1/contacts/c1'), { smsMarketingConsent: true })));
+await t('admin cannot rewrite the recorded marketing wording from the client',
+  () => assertFails(updateDoc(doc(adm, 'companies/co1/contacts/c1'), { marketingConsent: true, marketingConsentText: 'By checking this box, you agree to receive marketing and promotional text messages' })));
+await t('admin cannot mark a contact as having texted first from the client',
+  () => assertFails(updateDoc(doc(adm, 'companies/co1/contacts/c1'), { smsConversationalAt: new Date() })));
+await t('admin cannot clear a STOP from the client',
+  () => assertFails(updateDoc(doc(adm, 'companies/co1/contacts/c1'), { smsOptedOut: false })));
+await t('admin cannot create a contact carrying marketing text consent',
+  () => assertFails(setDoc(doc(adm, 'companies/co1/contacts/c10'), { name: 'Pre', smsMarketingConsent: true })));
+await t('admin can still edit a contact around those fields',
+  () => assertSucceeds(updateDoc(doc(adm, 'companies/co1/contacts/c1'), { tags: ['Speaking'], stage: 'qualified' })));
 
 // ── OAuth refresh tokens are readable by nobody, owner included ───────────
 await t('company admin CANNOT read the Google refresh token',

@@ -637,7 +637,8 @@ function openSendForm(o, { title, lead, reminder = false } = {}) {
   if (crmText) {
     getDoc(doc(db, 'companies', o.companyId, 'contacts', o.contactId)).then((snap) => {
       const c = snap.exists() ? snap.data() : {};
-      if (c.smsConsent === true && c.smsOptedOut !== true) return;
+      // Consent on a form, or they texted first (a one to one reply is allowed).
+      if ((c.smsConsent === true || c.smsConversationalAt) && c.smsOptedOut !== true) return;
       const btn = bd.querySelector('[data-send="sms"]');
       if (!bd.isConnected || !btn) return;
       btn.disabled = true;

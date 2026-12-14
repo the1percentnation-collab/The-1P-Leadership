@@ -27,9 +27,10 @@ t('the gate refuses unless smsConsent === true', /smsConsent !== true/.test(gate
 t('the gate distinguishes a decline from no record', /smsConsent === false/.test(gate) && /No SMS consent is on record/.test(gate));
 t('the gate refuses smsOptedOut first', gate.indexOf('smsOptedOut === true') < gate.indexOf('smsConsent !== true'));
 const sendSms = slice(fn, 'exports.sendSms = onCall(', 'exports.telnyxInboundWebhook');
-t('sendSms uses the gate', /smsSendBlockReason\(cSnap\.data\(\)\)/.test(sendSms));
+t('sendSms uses the gate, as a one to one reply', /smsSendBlockReason\(cSnap\.data\(\), 'reply'\)/.test(sendSms));
 const seq = slice(fn, "if (step.channel === 'sms')", "if (step.channel === 'email')");
-t('sequence sender uses the gate', /smsSendBlockReason\(contact\)/.test(seq));
+t('sequence sender uses the gate, as marketing unless the sequence says otherwise',
+  /smsSendBlockReason\(contact, seq\.smsPurpose === 'inquiry' \? 'follow-up' : 'marketing'\)/.test(seq));
 
 // ── 2. Opt-in is additive ──
 const lead = slice(fn, 'function parseFormConsent(', 'exports.submitLeadForm = onCall(');

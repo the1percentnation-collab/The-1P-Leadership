@@ -33,6 +33,7 @@
     "e2e:agreement": "bash run-e2e.sh agreement",
     "e2e:campaign-send": "bash run-e2e.sh campaign-send",
     "e2e:sequence": "bash run-e2e.sh sequence",
+    "e2e:sms-rules": "bash run-e2e.sh sms-rules",
     "e2e:close-loop": "bash run-e2e.sh close-loop",
     "e2e:lead-sequences": "bash run-e2e.sh lead-sequences",
     "e2e:recruiting": "bash run-e2e.sh recruiting",
