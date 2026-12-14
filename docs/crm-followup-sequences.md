@@ -52,6 +52,8 @@ To reach leads who have been quiet for longer than the window, send a campaign. 
 - **A recruit who buys is not welcomed as a customer.** A coach buying the certification is followed by the recruiting sequences (`docs/crm-recruiting.md`).
 - **An insurance inquiry without the consent box ticked gets no emails.** You still receive the alert and the contact, and decide yourself how to respond.
 - **A quiet lead who is already in any sequence is never taken**, so the quiet note cannot land in the middle of another series.
+- **A lead with a session on the calendar since your last message is not quiet.** Neither is one whose card changed in the last seven days: a note you logged, a form they sent again, a tag you added. That holds the note for a week. It does not restart the 30 days.
+- **A quiet-lead sequence you create yourself is saved paused.** Count who qualifies first, then tick Active and save.
 - **Email and tasks only.** No texts are in these sequences.
 
 ## Turn them on in this order
@@ -81,7 +83,7 @@ Each sequence needs the automation clock to send anything after its first step, 
 
 ## Editing the copy
 
-Edit in CRM > Sequences. Your edits are safe: when the seed script runs again it checks whether the copy is still its own, and leaves any sequence you changed alone. It never changes whether a sequence is on. For the quiet-lead sequence, the number of days and the tags are also yours once it exists.
+Edit in CRM > Sequences. Your edits are safe: when the seed script runs again it checks whether the copy is still its own, and leaves any sequence you changed alone. The same goes for the name, what starts it, and a saved template you picked for a step. It never changes whether a sequence is on. For the quiet-lead sequence, the number of days and the tags are also yours once it exists.
 
 Three things to keep when you edit:
 
@@ -91,7 +93,7 @@ Three things to keep when you edit:
 
 ## Limits to know
 
-- The quiet-lead sequence does not notice a conversation that happened outside the CRM. If you spoke to a lead by phone and logged nothing, the CRM still reads them as quiet. Log the call and they are left alone.
+- The quiet-lead sequence does not notice a conversation that happened outside the CRM. If you spoke to a lead by phone and logged nothing, the CRM still reads them as quiet. Log the call, or add a note to the card, and they are left alone.
 - Its closing note goes out 30 days after the first one unless the lead replied, booked or bought in between. An email you sent them yourself in that time does not cancel it.
 - The speaking follow-up on day 4 says "in case my reply did not reach you". It assumes you answered within the business day the first email promised.
 - A scorecard sequence email can reach someone you have already spoken to, if the call was not logged. Each one says "if we have already spoken, you are set" or asks nothing that would read badly.

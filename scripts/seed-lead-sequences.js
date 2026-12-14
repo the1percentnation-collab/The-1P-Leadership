@@ -584,10 +584,38 @@ function storedSteps(steps) {
  * "the owner edited this in the editor".
  */
 function copyFingerprint(steps) {
-  const plain = (Array.isArray(steps) ? steps : []).map((s) => [
-    s.channel || '', Number(s.delayHours) || 0, String(s.subject || '').trim(), String(s.body || '').trim()
-  ]);
+  const plain = (Array.isArray(steps) ? steps : []).map((s) => {
+    const row = [s.channel || '', Number(s.delayHours) || 0, String(s.subject || '').trim(), String(s.body || '').trim()];
+    // A step pointed at a saved template sends that template, not the copy
+    // above, so choosing one is an edit. Added only when set, so a sequence
+    // seeded before this was counted keeps its fingerprint.
+    if (s.templateId) row.push(String(s.templateId));
+    return row;
+  });
   return crypto.createHash('sha256').update(JSON.stringify(plain)).digest('hex').slice(0, 24);
+}
+
+/** The same trigger, whatever order its keys were saved in. */
+function sameTrigger(a, b) {
+  const norm = (t) => JSON.stringify([String((t && t.type) || ''), String((t && t.value) == null ? '' : t.value)]);
+  return norm(a) === norm(b);
+}
+
+/**
+ * true when what starts the live sequence is not what this script last
+ * wrote. The owner can set a seeded sequence to start by hand only; a re-run
+ * must not quietly switch its trigger back on. A sequence from before the
+ * script recorded its trigger counts as changed unless it still matches.
+ */
+function ownerRetriggered(live, seq) {
+  if (!live || !live.trigger) return false;
+  return !sameTrigger(live.trigger, live.seedTrigger || seq.trigger);
+}
+
+/** true when the live sequence's name is not the one this script last wrote. */
+function ownerRenamed(live, seq) {
+  if (!live || typeof live.name !== 'string' || !live.name) return false;
+  return live.name !== (live.seedName || seq.name);
 }
 
 /**
@@ -705,17 +733,21 @@ async function seedInto(db, { companyId, ownerUid, serverTimestamp, sequences = 
     const live = existing.exists ? existing.data() : {};
     const edited = ownerEdited(live);
     const steps = storedSteps(s.steps);
+    // What starts it is the script's until the owner changes it in the
+    // editor, and always the owner's where the sequence says so
+    // (keepOwnerTrigger: the quiet-lead sequence's days and audience).
+    const keepTrigger = existing.exists && (s.keepOwnerTrigger || ownerRetriggered(live, s));
+    const keepName = existing.exists && ownerRenamed(live, s);
 
     await ref.set({
-      // The copy and its name: only while they are still the script's own.
-      ...(edited ? {} : { name: s.name, steps, seedFingerprint: copyFingerprint(steps) }),
+      // The copy: only while it is still the script's own.
+      ...(edited ? {} : { steps, seedFingerprint: copyFingerprint(steps) }),
+      // The name: until the owner renames it.
+      ...(keepName ? {} : { name: s.name, seedName: s.name }),
       // Paused when created. After that the owner's switch is never touched.
       ...(typeof live.active === 'boolean' ? {} : { active: false }),
-      // What starts it is the script's, except where the sequence says the
-      // owner may retune it (keepOwnerTrigger: the quiet-lead sequence's days
-      // and audience are set in the editor). Those are written once.
-      ...(existing.exists && s.keepOwnerTrigger ? {} : { trigger: s.trigger }),
-      ...(s.onlyIfTagged && !(existing.exists && s.keepOwnerTrigger) ? { onlyIfTagged: s.onlyIfTagged } : {}),
+      ...(keepTrigger ? {} : { trigger: s.trigger, seedTrigger: s.trigger }),
+      ...(s.onlyIfTagged && !keepTrigger ? { onlyIfTagged: s.onlyIfTagged } : {}),
       stopOthersOnEnroll: s.stopOthersOnEnroll,
       oncePerContact: s.oncePerContact,
       skipIfTagged: s.skipIfTagged || [],
@@ -774,5 +806,5 @@ if (require.main === module) {
 module.exports = {
   SEQUENCES, TAGS, RECRUIT_DISCLOSURE,
   AUDIT_BOOK_URL, AUDIT_FORM_URL, CALL_URL, CLC_URL, JOIN_URL,
-  storedSteps, copyFingerprint, ownerEdited, schedule, renderCopy, seedInto, resolveCompany
+  storedSteps, copyFingerprint, ownerEdited, ownerRetriggered, ownerRenamed, sameTrigger, schedule, renderCopy, seedInto, resolveCompany
 };

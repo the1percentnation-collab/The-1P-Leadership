@@ -33,6 +33,15 @@ function hostOf(url) {
   try { return new URL(url).hostname.replace(/^www\./, '').toLowerCase(); } catch (e) { return ''; }
 }
 
+// Checkout, sign-in and booking pages send people back to us. Coming back
+// from one is the same visit, not a new arrival from "stripe.com".
+const PASS_THROUGH_HOSTS = ['stripe.com', 'paypal.com', 'accounts.google.com', 'appleid.apple.com', 'zoom.us', 'zoom.com'];
+
+/** true for a host a visitor only passed through on the way back to us. */
+export function isPassThrough(host) {
+  return !!host && PASS_THROUGH_HOSTS.some((h) => host === h || host.endsWith('.' + h));
+}
+
 function isOwn(host) {
   if (!host) return true;
   if (host === location.hostname.replace(/^www\./, '')) return true;
@@ -50,7 +59,7 @@ export function readArrival(loc = location, referrer = document.referrer) {
     content: clip(p.get('utm_content')),
     term: clip(p.get('utm_term')),
     click: p.get('fbclid') ? 'facebook' : (p.get('gclid') || p.get('gbraid') || p.get('wbraid') ? 'google' : ''),
-    referrer: ref && !isOwn(ref) ? ref : '',
+    referrer: ref && !isOwn(ref) && !isPassThrough(ref) ? ref : '',
     landing: clip(loc.pathname || '/', 120)
   };
   return out;
@@ -130,7 +139,10 @@ export function leadAttribution() {
  */
 export function trackLead(formType) {
   const form = clip(formType, 40) || 'lead';
-  try { if (typeof window.gtag === 'function') window.gtag('event', 'generate_lead', { form }); } catch (e) { /* optional */ }
+  // A visitor who declined cookies is not reported as a lead to analytics.
+  let declined = false;
+  try { declined = localStorage.getItem('cookieConsent') === 'declined'; } catch (e) { /* blocked: treat as not declined */ }
+  try { if (!declined && typeof window.gtag === 'function') window.gtag('event', 'generate_lead', { form }); } catch (e) { /* optional */ }
   try { if (typeof window.fbq === 'function') window.fbq('track', 'Lead', { content_name: form }); } catch (e) { /* optional */ }
 }
 

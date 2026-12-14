@@ -40,6 +40,8 @@ const QUIET_SEND_UNTIL_MIN = 17 * 60;
 // automated "still on your list?" would undercut the conversation.
 const QUIET_CLOSED_STAGES = ['negotiating', 'customer', 'lost'];
 const CUSTOMER_TAG = 'Customer';
+/** Anything recorded on the card this recently means the lead is not quiet. */
+const QUIET_RECENT_ACTIVITY_DAYS = 7;
 
 /** The trigger's value as whole days. Empty or nonsense reads as 30. */
 function quietDays(value) {
@@ -92,8 +94,9 @@ const hasAny = (contact, names) => {
  *   inSequence     Set of contact ids with any active enrollment
  *   alreadyHad     Set of contact ids ever enrolled in this sequence
  *   recruitTags    the tags that mark a recruit (functions/careers.js)
+ *   sessions       Map of contact id to their latest live appointment (ms)
  */
-function quietSkipReason(contact, seq, { nowMs, inSequence, alreadyHad, recruitTags } = {}) {
+function quietSkipReason(contact, seq, { nowMs, inSequence, alreadyHad, recruitTags, sessions } = {}) {
   const c = contact || {};
   const s = seq || {};
   if (!c.id) return 'no id';
@@ -110,6 +113,14 @@ function quietSkipReason(contact, seq, { nowMs, inSequence, alreadyHad, recruitT
   const w = quietWindow(s.trigger && s.trigger.value, nowMs);
   if (touched > w.toMs) return 'not quiet long enough';
   if (touched < w.fromMs) return 'quiet too long';
+  // Silence in the inbox is not silence. A session booked or held since the
+  // last message, or anything recorded on the card this week (a form sent, a
+  // booking, a purchase, a note), means this lead is not the one to ask
+  // "still on your list?".
+  const session = sessions && sessions.get(c.id);
+  if (session && session >= touched) return 'has a session since the last contact';
+  const active = toMs(c.lastActivityAt);
+  if (active && active > touched && nowMs - active < QUIET_RECENT_ACTIVITY_DAYS * DAY_MS) return 'active on the card this week';
   if (inSequence && inSequence.has(c.id)) return 'already in a sequence';
   if (alreadyHad && alreadyHad.has(c.id)) return 'already had this sequence';
   return null;
@@ -149,6 +160,6 @@ function pickQuietLeads(contacts, seq, opts = {}) {
 module.exports = {
   DAY_MS, QUIET_DAYS_DEFAULT, QUIET_DAYS_MIN, QUIET_DAYS_MAX, QUIET_WINDOW_DAYS,
   QUIET_DAILY_CAP_DEFAULT, QUIET_DAILY_CAP_MAX, QUIET_SEND_FROM_MIN, QUIET_SEND_UNTIL_MIN,
-  QUIET_CLOSED_STAGES, CUSTOMER_TAG,
+  QUIET_CLOSED_STAGES, CUSTOMER_TAG, QUIET_RECENT_ACTIVITY_DAYS,
   quietDays, quietDailyCap, quietWindow, lastTouchMs, quietSkipReason, quietRunDue, pickQuietLeads
 };

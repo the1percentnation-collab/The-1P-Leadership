@@ -396,6 +396,12 @@ await t('a count changes nothing', async () => {
 });
 await t('bringing them in adds the earlier sign-up and repeats nothing', async () => {
   const cleoLines = (await timeline((await one('cleo@class.test')).id)).length;
+  // A sequence the owner has running for class students. The backfill files
+  // history: it must not send "thanks for signing up" to last year's class.
+  await write(`companies/${CO}/sequences/e2e-class-students`, {
+    name: 'E2E class students', active: true, trigger: { type: 'tag_added', value: 'Class Student' },
+    steps: [{ type: 'task', delayHours: 0, title: 'E2E: call the student' }]
+  });
   const j = await call('syncClassSignupsToCrm', { companyId: CO, dryRun: false }, owner.token);
   assert(j.result && j.result.synced === 4 && j.result.failed === 0, JSON.stringify(j));
   const c = await saved('olga@class.test');
@@ -407,6 +413,18 @@ await t('bringing them in adds the earlier sign-up and repeats nothing', async (
   const again = await call('syncClassSignupsToCrm', { companyId: CO, dryRun: false }, owner.token);
   assert(again.result && again.result.failed === 0, JSON.stringify(again));
   assert((await timeline(c.id)).filter((a) => a.type === 'class_enrolled').length === 1, 'running it twice noted the enrolment twice');
+});
+await t('bringing them in starts no sequence, and a sign-up after it still does', async () => {
+  await sleep(4000); // long enough for a contact trigger to have enrolled someone
+  const started = (await list(`companies/${CO}/enrollments`)).filter((e) => e.sequenceId === 'e2e-class-students');
+  assert(started.length === 0, `the backfill enrolled ${started.length}: ${started.map((e) => e.contactName).join(', ')}`);
+  assert(!(await contacts()).some((c) => c._automationSuppressed === true), 'a contact was left with automations switched off');
+  // The live path is untouched: a student who pays today is enrolled.
+  await write(signup('s-live'), firstWrite({ firstName: 'Lena', lastName: 'Today', email: 'lena@class.test', phone: '', stage: 'paid', utm: {}, referrer: '' }));
+  await write(signup('s-live'), { portalCreated: false, portalLinked: false, portalUid: null, portalError: 'account creation failed' });
+  assert(await until(async () => !!(await one('lena@class.test')), { tries: 160 }), 'no contact for the live sign-up');
+  const lena = await one('lena@class.test');
+  assert(await until(async () => (await list(`companies/${CO}/enrollments`)).some((e) => e.sequenceId === 'e2e-class-students' && e.contactId === lena.id)), 'a live sign-up no longer starts the sequence');
 });
 await t('no text was sent anywhere in this file', async () => {
   assert(texts.length === 0, `${texts.length} texts`);

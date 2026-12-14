@@ -46,7 +46,7 @@ Each sequence needs the automation clock to send anything after its first step. 
 
 ## Editing the copy
 
-Edit in CRM > Sequences. Your edits are safe: when the seed script runs again it checks whether the copy is still its own, and leaves any sequence you changed alone. It never changes whether a sequence is on.
+Edit in CRM > Sequences. Your edits are safe: when the seed script runs again it checks whether the copy is still its own, and leaves any sequence you changed alone. The same goes for the name, what starts it, and a saved template you picked for a step: change one and the script keeps yours. It never changes whether a sequence is on.
 
 Three things to keep when you edit:
 

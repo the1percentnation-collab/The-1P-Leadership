@@ -17,15 +17,19 @@ import { collection, getDocs, query, where, limit } from 'https://www.gstatic.co
 import { resolveCrmCompany, mountCrmCompanySwitcher } from './company-resolver.js';
 import {
   ensureDefaultPipeline, listOpportunities, listTasks, listContacts, listCompanyAdmins, listAppointments,
-  contactFreshness, CONTACT_FRESHNESS, taskBucket, STAGES,
+  listConversations, contactFreshness, CONTACT_FRESHNESS, taskBucket, STAGES,
   escapeHtml, fmtMoney, fmtDate, toDate
 } from './crm.js';
 import { leadReport, periodStart, pct, PERIODS, VIEWS, NOT_RECORDED } from './lead-report-core.js';
+import { buildToday, todaySummary, KIND_LABEL } from './today-core.js';
+import { normalizeScorecard } from './scorecard-core.js';
 
 const $ = (id) => document.getElementById(id);
 const state = {
   uid: null, companyId: null,
-  contacts: [], opps: [], tasks: [], admins: [], appts: [],
+  contacts: [], opps: [], tasks: [], admins: [], appts: [], scorecards: [], convs: [],
+  // Today shows its first rows; the rest sit behind one button.
+  todayAll: false,
   // The lead report's two controls: what to group by, and which arrivals.
   report: { view: 'source', period: 'all' },
   // Which report row is expanded. Reports answer "how many"; the drill-down
@@ -319,6 +323,63 @@ function backfillBannerHtml() {
   </div>`;
 }
 
+// ── Today ───────────────────────────────────────────────────────
+
+const TODAY_SHOWN = 8;
+
+/**
+ * Alignment Scorecards live in one owner-only collection, not under a
+ * company. An admin who is not the owner cannot read them, and gets Today
+ * without that row. On another company's dashboard only the scorecards tied
+ * to that company's contacts count.
+ */
+async function loadScorecards(ownCompany) {
+  try {
+    const snap = await getDocs(collection(db, 'auditScorecards'));
+    const known = new Set(state.contacts.map((c) => c.id));
+    return snap.docs
+      .map((d) => ({ id: d.id, ...normalizeScorecard(d.data()) }))
+      .filter((s) => ownCompany || (s.contactId && known.has(s.contactId)));
+  } catch (e) {
+    return [];
+  }
+}
+
+function todayRowHtml(i) {
+  return `<a class="today-row ${i.urgent ? 'urgent' : ''}" href="${escapeHtml(i.href)}">
+    <span class="today-kind">${escapeHtml(KIND_LABEL[i.kind] || '')}</span>
+    <span class="today-main">
+      <span class="today-name">${escapeHtml(i.name)}</span>
+      <span class="today-why">${escapeHtml(i.why)}</span>
+      ${i.also.map((a) => `<span class="today-also">Also: ${escapeHtml(a)}</span>`).join('')}
+    </span>
+    <span class="today-cta">${escapeHtml(i.cta)}</span>
+  </a>`;
+}
+
+function renderToday() {
+  const host = $('crm-today');
+  if (!host) return;
+  const today = buildToday({
+    contacts: state.contacts, tasks: state.tasks, appts: state.appts, opps: state.opps,
+    scorecards: state.scorecards, conversations: state.convs
+  });
+  const shown = state.todayAll ? today.items : today.items.slice(0, TODAY_SHOWN);
+  const rest = today.total - shown.length;
+  host.innerHTML = `<div class="card today-card">
+    <div class="rep-head">
+      <span class="rep-title">Today</span>
+      <span class="rep-sub">${escapeHtml(todaySummary(today))}</span>
+    </div>
+    ${today.total
+      ? shown.map(todayRowHtml).join('')
+      : '<div class="today-clear">No scorecard is owed, no one is waiting on a reply and nothing is due. Use the time for the work only you can do.</div>'}
+    ${rest > 0 ? `<button type="button" class="today-more" id="today-more">Show ${rest} more</button>` : ''}
+  </div>`;
+  const more = $('today-more');
+  if (more) more.addEventListener('click', () => { state.todayAll = true; renderToday(); });
+}
+
 function renderReports() {
   const host = $('crm-reports');
   if (!host) return;
@@ -376,6 +437,12 @@ async function main() {
     listContacts(companyId), listCompanyAdmins(companyId), listAppointments(companyId)
   ]);
   state.opps = opps; state.tasks = tasks; state.contacts = contacts; state.admins = admins; state.appts = appts;
+  // Today's two extra reads. Neither may hold the page up or break it.
+  const [scorecards, convs] = await Promise.all([
+    loadScorecards(companyId === info.companyId),
+    listConversations(companyId, { max: 200 }).catch(() => [])
+  ]);
+  state.scorecards = scorecards; state.convs = convs;
 
   // Pipeline metrics
   let openValue = 0, weighted = 0, wonAll = 0, wonMonth = 0, wonCount = 0, lostCount = 0;
@@ -409,7 +476,8 @@ async function main() {
   const needsContact = contacts.filter((c) => ['cold', 'stagnant', 'never'].includes(contactFreshness(c).id)).length;
 
   content.innerHTML = `
-    <div class="crm-section-sub">Your sales at a glance — pipeline, revenue, and what needs attention today.</div>
+    <div class="crm-section-sub">Who needs you today, then your sales at a glance.</div>
+    <div id="crm-today"></div>
     <div class="crm-widgets">
       ${widget('Needs contacting', String(needsContact), `of ${contacts.length} contacts`, { accent: true })}
       ${widget('Open pipeline', fmtMoney(openValue), `${opps.filter((o) => o.status === 'open').length} open deals`)}
@@ -424,6 +492,7 @@ async function main() {
     </div>
     <div id="crm-reports" class="rep-wrap"></div>
   `;
+  renderToday();
   renderReports();
 }
 

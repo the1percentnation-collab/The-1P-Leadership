@@ -71,7 +71,7 @@ New sign-ups arrive on their own. For the ones from before this change:
 
 1. Open **CRM > Settings** and find the **Class sign-ups** card.
 2. Press **Count them**. It reports how many sign-ups exist and how many would be added or updated. Nothing changes.
-3. Press **Bring them in**. It is safe to run twice: nothing is duplicated.
+3. Press **Bring them in**. It is safe to run twice: nothing is duplicated. It starts no sequence: a sequence you have running for a class tag follows new sign-ups, not the ones brought in here.
 
 ### Start follow-up from a class tag
 

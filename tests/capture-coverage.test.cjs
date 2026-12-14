@@ -111,6 +111,17 @@ ok('bringing in the earlier sign-ups needs an admin of the academy CRM', () => {
   assert(/academy !== String\(companyId\)/.test(t), 'another company can pull the class list');
   assert(/dryRun: dryRun === true/.test(t), 'a count writes');
 });
+ok('bringing in the earlier sign-ups starts no sequence, and the live mirror still does', () => {
+  const t = body('syncClassSignupsToCrm');
+  assert(/mirrorClassSignup\(db, cls\.id, s\.data\(\), \{ dryRun: dryRun === true, quiet: true \}\)/.test(t), 'the backfill is not quiet');
+  const mirror = src.slice(src.indexOf('async function mirrorClassSignup'), src.indexOf('exports.onClassSignupWritten'));
+  assert(/quiet = false/.test(mirror), 'quiet is the default');
+  assert(/if \(quiet\) await ref\.set\(\{ _automationSuppressed: FV\.delete\(\) \}/.test(mirror), 'the flag is never cleared');
+  const live = src.slice(src.indexOf('exports.onClassSignupWritten'), src.indexOf('exports.syncClassSignupsToCrm'));
+  assert(!/quiet/.test(live), 'a live sign-up was silenced too');
+  const upsert = src.slice(src.indexOf('async function upsertCrmContact'), src.indexOf('async function syncMemberToCrm'));
+  assert(/if \(quiet\) patch\._automationSuppressed = true;/.test(upsert) && /\.\.\.\(quiet \? \{ _automationSuppressed: true \} : \{\}\)/.test(upsert), 'a new or known contact is written without the flag');
+});
 
 console.log('every public capture point keeps the source');
 
