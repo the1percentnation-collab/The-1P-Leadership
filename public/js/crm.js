@@ -1419,6 +1419,17 @@ export async function syncClassSignups(companyId, { dryRun = false } = {}) {
   return res.data || {};
 }
 
+/**
+ * Paid orders from before purchases reached the CRM. dryRun counts them and
+ * changes nothing. Returns
+ * { orders, added, already, skipped, failed, buyers, revenue, dryRun, more }.
+ */
+export async function syncPastBuyers(companyId, { dryRun = false } = {}) {
+  if (!firebaseReady) throw new Error('Offline');
+  const res = await httpsCallable(functions, 'syncPastBuyersToCrm', { timeout: 540000 })({ companyId, dryRun });
+  return res.data || {};
+}
+
 // ════════════════════════════════════════════════════════════════
 // CALLS — dialer call logs. A call doc is created client-side the moment
 // dialing starts (the softphone knows the state before any webhook fires)

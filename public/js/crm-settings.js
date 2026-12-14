@@ -19,7 +19,7 @@ import {
   listVoicemailDrops, registerVoicemailDrop, setDefaultVoicemailDrop, deleteVoicemailDrop,
   fmtDateTime, SOURCES, SOURCE_MAX, listCustomSources, addSource, removeSource,
   DEFAULT_ALERT_SETTINGS, normalizeAlertPhone, getAlertSettings, updateAlertSettings, sendHotLeadTestText,
-  syncClassSignups
+  syncClassSignups, syncPastBuyers
 } from './crm.js';
 import { MERGE_FIELDS, renderTemplate } from './merge-fields.js';
 import { signatureBlockHtml, DEFAULT_SIGNATURE } from './email-layout-core.js';
@@ -80,6 +80,7 @@ function render() {
     ${sourcesCardHtml()}
     ${alertsCardHtml()}
     ${classSignupsCardHtml()}
+    ${pastBuyersCardHtml()}
     ${callingCardHtml()}
     ${emailCardHtml()}
     ${googleCardHtml()}
@@ -754,6 +755,72 @@ function classSyncText(r) {
   return `${people}. ${r.synced} now in the CRM${r.skipped ? `, ${r.skipped} skipped (no usable email, or your own address)` : ''}.${failed}`;
 }
 
+// ── Past buyers ──────────────────────────────────────────────────────────
+// A purchase lands on the buyer's contact as it happens. This card is for
+// the orders from before that: count them, then bring them in.
+function pastBuyersCardHtml() {
+  return `
+    <div class="card" style="max-width:760px;" id="past-buyers">
+      <label class="crm-field-label" style="display:block;margin-bottom:8px;">Past buyers</label>
+      <div class="crm-import-note" style="margin-top:0;">
+        Everyone who buys becomes a Customer here, with a running total of what they have
+        spent. Orders from before this was switched on can be brought in below: courses, store
+        products, memberships and license renewals paid by card, and books you sold by hand.
+        Nobody is emailed or texted and no sequence starts. Each buyer gets the Customer tag
+        and stage, their total, and a line on their timeline dated the day they bought. A
+        sequence they are in that is set to stop on a purchase stops. Refunded and free
+        orders are left out.
+      </div>
+      <div class="crm-save-row" style="margin-top:16px;">
+        <span id="buyer-sync-status" class="crm-save-status"></span>
+        <button class="btn btn-ghost" id="buyer-sync-count" type="button" style="white-space:nowrap;">Count them</button>
+        <button class="btn btn-primary" id="buyer-sync-run" type="button" style="white-space:nowrap;">Bring them in</button>
+      </div>
+    </div>`;
+}
+
+/** What a count or a run found, in a sentence. */
+function buyerSyncText(r) {
+  const n = Number(r && r.orders) || 0;
+  if (!n) return 'No past orders found.';
+  const s = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+  const money = '$' + (Number(r.revenue) || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const added = Number(r.added) || 0;
+  const parts = [];
+  if (r.dryRun) {
+    parts.push(added
+      ? `${s(added, 'order', 'orders')} from ${s(Number(r.buyers) || 0, 'buyer', 'buyers')} would be added, ${money} in all`
+      : 'Nothing to add');
+  } else {
+    parts.push(added
+      ? `${s(added, 'order', 'orders')} from ${s(Number(r.buyers) || 0, 'buyer', 'buyers')} added, ${money} in all`
+      : 'Nothing new to add');
+  }
+  if (r.already) parts.push(`${r.already} already in the CRM`);
+  if (r.skipped) parts.push(`${r.skipped} left out (free, refunded, or no account to match)`);
+  let text = parts.join('. ') + '.';
+  if (r.failed) text += ` ${r.failed} could not be saved; run it again.`;
+  if (r.more) text += ' There are more orders than one run reads; run it again after this one.';
+  return text;
+}
+
+async function runBuyerSync(dryRun) {
+  const st = $('buyer-sync-status');
+  const buttons = [$('buyer-sync-count'), $('buyer-sync-run')];
+  if (!dryRun && !confirm('Bring every past paid order into the CRM? Nobody is emailed or texted, and no sequence starts.')) return;
+  buttons.forEach((b) => { b.disabled = true; });
+  st.textContent = dryRun ? 'Counting…' : 'Working. This can take a few minutes…'; st.className = 'crm-save-status';
+  try {
+    const r = await syncPastBuyers(state.companyId, { dryRun });
+    st.textContent = buyerSyncText(r);
+    st.className = 'crm-save-status ' + (r.failed ? 'err' : 'ok');
+  } catch (e) {
+    st.textContent = (e && e.message) || String(e); st.className = 'crm-save-status err';
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+
 async function runClassSync(dryRun) {
   const st = $('class-sync-status');
   const buttons = [$('class-sync-count'), $('class-sync-run')];
@@ -855,6 +922,8 @@ function wire() {
   wireSources();
   $('class-sync-count').addEventListener('click', () => runClassSync(true));
   $('class-sync-run').addEventListener('click', () => runClassSync(false));
+  $('buyer-sync-count').addEventListener('click', () => runBuyerSync(true));
+  $('buyer-sync-run').addEventListener('click', () => runBuyerSync(false));
   $('add-stage').addEventListener('click', () => {
     syncFromInputs();
     const maxOrder = state.stages.reduce((m, s) => Math.max(m, s.order || 0), 0);
