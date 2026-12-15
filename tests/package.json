@@ -43,6 +43,7 @@
     "e2e:capture": "bash run-e2e.sh capture",
     "e2e:membership": "bash run-e2e.sh membership",
     "e2e:hand-sales": "bash run-e2e.sh hand-sales",
+    "ui:contact-header": "node contact-header-tap.test.mjs",
     "test:beta": "node beta-cohort.test.cjs && node beta-progress.test.mjs",
     "test:commitment": "node commitment.test.mjs",
     "test:assessments": "node assessments.test.mjs && node assessment-prompt.test.mjs",
