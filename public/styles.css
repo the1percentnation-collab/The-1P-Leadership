@@ -3452,14 +3452,26 @@ textarea.mc-lines:focus { outline: none; border-color: rgba(204,27,27,0.5); }
 .crm-contact-header {
   margin-bottom: 12px;
 }
+/* The way out of a record. Drawn as a button with a real box: as bare 11px
+   text its tappable area was a strip 13px tall with dead space all round. */
 .crm-back-link {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  background: var(--surface);
+  border: 1px solid var(--border);
   color: var(--gray-light);
   text-decoration: none;
+  white-space: nowrap;
   font-family: var(--font-mono);
   font-size: 11px;
   letter-spacing: 0.08em;
+  transition: border-color .15s, color .15s;
 }
-.crm-back-link:hover { color: var(--white); }
+.crm-back-link:hover { color: var(--white); border-color: var(--border-red); }
 
 .crm-contact-top {
   display: flex;
@@ -11155,6 +11167,24 @@ body.has-call-dock .crm-content { padding-bottom: 190px; }
   .ct-layout { grid-template-columns: minmax(0, 1fr); }
   .ct-left { position: static; }
   .ct-actions { grid-template-columns: repeat(3, 1fr); }
+
+  /* The header row is worked by thumb here, so Back, Prev and Next are all
+     44px tall (Apple's minimum for a reliable tap). The row wraps rather
+     than overflow, and a save message takes its own line under the buttons
+     instead of pushing them apart. */
+  .crm-contact-header { flex-wrap: wrap; gap: 8px; }
+  .crm-back-link, .ct-nav-btn { min-height: 44px; padding: 0 10px; }
+  .ct-nav { gap: 4px; }
+  .ct-nav-pos { padding: 0 2px; }
+  .crm-contact-header > .crm-save-status { order: 3; flex-basis: 100%; }
+  .crm-contact-header > .crm-save-status:empty { display: none; }
+}
+/* Too narrow for the full label beside Prev / Next: keep the arrow and "CRM". */
+@media (max-width: 389px) {
+  .crm-back-long { display: none; }
+}
+@media (max-width: 359px) {
+  .crm-back-link, .ct-nav-btn { padding: 0 8px; }
 }
 
 /* Contact subheader: the stage badge sits on its own line when space runs
