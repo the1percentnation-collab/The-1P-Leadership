@@ -83,6 +83,10 @@
 
     /* ── Hero ── */
     .fs-hero .hero-grid { align-items: start; grid-template-columns: 1.1fr 0.9fr; }
+    /* The Aligned Wealth logo opens the page. It sits in the eyebrow so it is
+       the first thing to fade in, and it is the white version of the logo,
+       made for a dark background. */
+    .fs-brand-logo { display: block; width: clamp(176px, 19vw, 240px); height: auto; margin: 0 0 26px; }
     .fs-hero .hero-title { margin-top: 20px; }
     .fs-hero .lede { margin-bottom: 30px; }
     .fs-facts { list-style: none; margin: 34px 0 0; padding: 22px 0 0; border-top: 1px solid var(--line); display: grid; grid-template-columns: repeat(3, auto); justify-content: start; gap: 8px 36px; }
@@ -319,7 +323,10 @@
   <div class="wrap">
     <div class="hero-grid">
       <div>
-        <div class="hero-eyebrow"><span class="tag">Aligned Wealth &middot; Financial Services</span></div>
+        <div class="hero-eyebrow">
+          <img class="fs-brand-logo" src="/assets/partners/aligned-wealth-logo.webp" alt="Aligned Wealth. Legacy is built not left." width="720" height="434">
+          <span class="tag">Aligned Wealth &middot; Financial Services</span>
+        </div>
         <h1 class="display hero-title h-lg">
           <span class="line">Aligned growth</span>
           <span class="line"><span class="red">includes your money.</span></span>
