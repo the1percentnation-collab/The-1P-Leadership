@@ -10770,7 +10770,30 @@ body.has-call-dock .crm-content { padding-bottom: 190px; }
    call panel on the left, one filtered timeline with the composer on
    the right. Nothing leaves the screen while a call is live.
    ════════════════════════════════════════════════════════════════ */
-.crm-contact-header { display: flex; align-items: center; gap: 14px; margin-bottom: 12px; }
+.crm-contact-header { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 12px; }
+
+/* Back to CRM is a real button-sized target. As bare 11px text it was a
+   13px-tall strip, so on a phone most taps landed beside it and did nothing. */
+.crm-contact-header .crm-back-link {
+  position: relative; z-index: 1;
+  display: inline-flex; align-items: center; gap: 6px;
+  min-height: 40px; padding: 0 14px; border-radius: 8px;
+  background: var(--surface); border: 1px solid var(--border);
+  color: var(--white); text-transform: uppercase; white-space: nowrap;
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  transition: border-color .15s;
+}
+.crm-contact-header .crm-back-link:hover { border-color: var(--border-red); }
+.crm-contact-header .crm-back-link:active { background: var(--surface2); }
+@media (max-width: 480px) {
+  .crm-contact-header .crm-back-link,
+  .ct-nav-btn { min-height: 44px; }
+  /* "← CRM" keeps Back, Prev, position and Next on one row on a phone. */
+  .crm-back-long { display: none; }
+  .crm-contact-header .crm-back-link,
+  .ct-nav-btn { padding: 0 12px; }
+  .ct-nav-pos { padding: 0 2px; }
+}
 
 /* Prev / Next through the CRM list. Pushed to the right edge of the header
    row so it sits where the eye lands after finishing a card. */
