@@ -570,8 +570,13 @@ footer.site-footer { background: var(--black-2); padding-block: 64px 32px; borde
      longer labels wraps to two rows at natural width instead of stretching. */
   .hero-actions { gap: 10px; }
   .hero-actions .btn { padding: 13px 14px; font-size: 14px; white-space: nowrap; }
+  /* Pairs with short labels: two equal columns, each as wide as the longer
+     label, so the buttons match. */
+  .hero-actions--equal { display: inline-grid; grid-template-columns: 1fr 1fr; }
+  .hero-actions--equal .btn { padding-inline: 10px; }
   .foot-top { grid-template-columns: 1fr; }
 }
+@media (max-width: 340px) { .hero-actions--equal { grid-template-columns: 1fr; } }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
