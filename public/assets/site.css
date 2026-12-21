@@ -366,7 +366,14 @@ main, footer { position: relative; z-index: 1; }
   .path-stack .chip { min-height: 44px; display: inline-flex; align-items: center; padding: 0 14px; }
   .path-stack .small-muted a { display: inline-block; padding: 12px 0; }
   .door-member-copy > p { display: none; }
+  /* Carousel cards: button and its companion link share one row. The link's
+     tap area is padded out with a pseudo-element so its underline stays put. */
+  .shelf-body .cta-row { flex-wrap: nowrap; gap: 10px; }
+  .shelf-body .btn { min-width: 0; flex-shrink: 0; padding: 12px 12px; font-size: 14px; white-space: nowrap; }
+  .shelf-body .text-link { position: relative; padding-top: 0; font-size: 14px; white-space: nowrap; }
+  .shelf-body .text-link::after { content: ''; position: absolute; inset: -12px -6px; }
 }
+@media (max-width: 340px) { .shelf-body .cta-row { flex-wrap: wrap; gap: 14px 10px; } }
 
 /* ===== Method steps ===== */
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line-strong); }
