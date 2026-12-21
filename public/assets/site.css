@@ -559,9 +559,10 @@ footer.site-footer { background: var(--black-2); padding-block: 64px 32px; borde
   .symptoms a { grid-template-columns: 1fr auto; gap: 4px 16px; }
   .symptoms .what { grid-column: 1; }
   .symptoms .go { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
-  /* Stacked, but only as wide as the longer label needs: both buttons match
-     each other instead of stretching across the screen. */
-  .hero-actions { display: inline-grid; grid-template-columns: minmax(min(100%, 230px), auto); }
+  /* Compact enough for the pair to sit side by side on a phone. A pair with
+     longer labels wraps to two rows at natural width instead of stretching. */
+  .hero-actions { gap: 10px; }
+  .hero-actions .btn { padding: 13px 14px; font-size: 14px; white-space: nowrap; }
   .foot-top { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
