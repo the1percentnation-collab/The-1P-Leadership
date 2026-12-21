@@ -15,6 +15,7 @@ on:
     paths:
       - 'scripts/seed-mindset.js'
       - 'scripts/mindset-content/**'
+      - 'scripts/lib/seed-core-course.js'
       - '.github/workflows/seed-mindset.yml'
   workflow_dispatch:
 

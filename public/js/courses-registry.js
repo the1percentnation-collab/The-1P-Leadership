@@ -777,6 +777,8 @@ export const COURSES = [
     ]
   },
   {
+    // Lessons live in Firestore (courses/performance-discipline/modules). They
+    // are written by scripts/seed-performance.js from scripts/performance-content.
     slug: 'performance-discipline',
     title: 'Performance & Discipline',
     short: 'Performance',
@@ -786,17 +788,18 @@ export const COURSES = [
     category: 'Productivity & Habits',
     price: 247,
     priceLabel: '$247',
+    contentSource: 'firestore',
     whatYoullLearn: [
-      'Take a discipline baseline first — your real consistency, measured, before any tactics.',
+      'Take a discipline baseline first: your real consistency, measured, before any tactics.',
       'Drop the discipline myth: why willpower fails and what reliable people use instead.',
       'Design systems that make the right action the easy action.',
-      'Lock in your daily non-negotiables — the minimum reps that compound.',
+      'Lock in your daily non-negotiables, the minimum reps that compound.',
       'Manage energy, not just time, so performance survives hard weeks.',
       'Finish with the 4-week 1% Challenge and a retaken baseline that proves the consistency.'
     ],
     requirements: METHOD_REQUIREMENTS,
     includes: [
-      '5 modules of on-demand lessons',
+      '5 modules of short written lessons, plus Start Here and the 1% Challenge',
       'Baseline + final discipline self-assessments',
       'A rewirement practice after every module',
       '4-week 1% Challenge with daily tracking',
@@ -804,41 +807,41 @@ export const COURSES = [
     ],
     description: [
       'Discipline isn\'t a personality trait you were born without. It\'s a structure you haven\'t built ' +
-      'yet. This course builds it — one small, tracked, daily rep at a time.',
+      'yet. This course builds it, one small, tracked, daily rep at a time.',
       METHOD_PARAGRAPH,
       'Five modules cover the full system: why willpower was never the answer, how to design your ' +
       'environment and defaults, choosing daily non-negotiables, managing energy through hard weeks, ' +
       'and running the compounding review that keeps 1% daily improvement actually compounding. Every ' +
-      'module ends with a rewirement you execute that day — because a course about discipline should ' +
+      'module ends with a rewirement you execute that day, because a course about discipline should ' +
       'make you practice some.'
     ],
     curriculum: [
       {
         title: 'Start Here: Your Baseline',
         lessons: [
-          { t: 'How this course works: Learn → Rewire → Measure', d: '4 min' },
-          { t: 'The Discipline Baseline Assessment', d: '10 min', kind: 'assessment' }
+          { t: 'How this course works: Learn, Rewire, Measure', d: '8 min' },
+          { t: 'The Discipline Baseline: ten statements, rated honestly', d: '10 min', kind: 'assessment' }
         ]
       },
       {
         title: 'The Five Systems',
         lessons: [
-          { t: 'Module 1 — The Discipline Myth: why willpower fails', d: '20 min' },
+          { t: 'Module 1: The Discipline Myth. Why willpower fails', d: '9 min' },
           { t: 'Rewirement: The willpower audit', d: '8 min', kind: 'practice' },
-          { t: 'Module 2 — Systems Beat Willpower: design your defaults', d: '22 min' },
+          { t: 'Module 2: Systems Beat Willpower. Design your defaults', d: '10 min' },
           { t: 'Rewirement: Remove one point of friction tonight', d: '8 min', kind: 'practice' },
-          { t: 'Module 3 — The Daily Non-Negotiables', d: '20 min' },
-          { t: 'Rewirement: Pick your minimum daily rep', d: '8 min', kind: 'practice' },
-          { t: 'Module 4 — Energy Management: perform through hard weeks', d: '22 min' },
+          { t: 'Module 3: The Daily Non-Negotiables. A target and a floor', d: '9 min' },
+          { t: 'Rewirement: Set your daily non-negotiables', d: '8 min', kind: 'practice' },
+          { t: 'Module 4: Energy Management. Perform through hard weeks', d: '10 min' },
           { t: 'Rewirement: The energy ledger', d: '10 min', kind: 'practice' },
-          { t: 'Module 5 — The Compounding Review', d: '20 min' },
+          { t: 'Module 5: The Compounding Review. Twenty minutes a week', d: '9 min' },
           { t: 'Rewirement: Book your weekly review', d: '8 min', kind: 'practice' }
         ]
       },
       {
         title: 'The 1% Challenge',
         lessons: [
-          { t: 'Choose your 4-week rewirement', d: '6 min', kind: 'practice' },
+          { t: 'Run your non-negotiables for 28 days, tracked daily', d: '8 min', kind: 'practice' },
           { t: 'Retake the Discipline Baseline: measure the change', d: '10 min', kind: 'assessment' }
         ]
       }
