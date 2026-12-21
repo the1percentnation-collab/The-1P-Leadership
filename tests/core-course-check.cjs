@@ -20,15 +20,25 @@ const everything = (l) => [l.title, l.subtitle, strip(l.html), l.workbook.reflec
  * seed         the course's seed script, relative to the repo root
  * contentDir   its lesson folder, relative to the repo root
  * workflow     its seed workflow, relative to the repo root
- * rewirements  the five rewirement names, in module order
+ * rewirements  the rewirement names, one per module, in module order. The
+ *              course is Start Here, then these modules, then the challenge.
+ * labels       optional { baseline, retake }: the words that start the
+ *              baseline prompts ("Baseline 1 of 10") and the retake prompts
+ * pages        optional: links a lesson may use besides /assessments/...,
+ *              as { '/page#anchor': 'file under public that must hold it' }
  * entryEnd     the text in courses-registry.js that follows this course's entry
  * note         a sentence the Start Here lesson must carry (what the course is not)
  * extra        optional further checks: (ok, lessons, helpers) => void
  */
-function checkCoreCourse({ name, seed, contentDir, workflow, rewirements, entryEnd, note, extra }) {
+function checkCoreCourse({ name, seed, contentDir, workflow, rewirements, entryEnd, note, labels = {}, pages = {}, extra }) {
   const { SLUG, TITLE, PRICE, loadLessons } = require(path.join(root, seed));
   const lessons = loadLessons();
   const dir = path.join(root, contentDir);
+  const modules = rewirements.length;
+  const last = modules + 1; // the 1% Challenge
+  const statements = modules * 2;
+  const baselineLabel = labels.baseline || 'Baseline';
+  const retakeLabel = labels.retake || 'Retake';
 
   let passed = 0;
   function ok(label, run) {
@@ -38,8 +48,8 @@ function checkCoreCourse({ name, seed, contentDir, workflow, rewirements, entryE
 
   console.log(name);
 
-  ok('seven lessons, numbered 0 to 6, each with a lesson, a workbook and takeaways', () => {
-    assert.deepStrictEqual(lessons.map((l) => l.id), [0, 1, 2, 3, 4, 5, 6]);
+  ok(`${last + 1} lessons, numbered 0 to ${last}, each with a lesson, a workbook and takeaways`, () => {
+    assert.deepStrictEqual(lessons.map((l) => l.id), Array.from({ length: last + 1 }, (_, i) => i));
     for (const l of lessons) {
       assert.ok(l.title && l.subtitle && l.pillar && l.duration, `module ${l.id} is missing a heading field`);
       const words = strip(l.html).split(' ').filter(Boolean).length;
@@ -59,18 +69,17 @@ function checkCoreCourse({ name, seed, contentDir, workflow, rewirements, entryE
     for (const l of lessons) assert.strictEqual(l.published, false, `module ${l.id} is not a draft`);
   });
 
-  ok('the baseline is ten statements, taken in Start Here and retaken word for word at the end', () => {
+  ok(`the baseline is ${statements} statements, two per module, taken in Start Here and retaken word for word at the end`, () => {
     const baseline = lessons[0].baseline;
-    assert.strictEqual(baseline.length, 10);
-    assert.strictEqual(new Set(baseline).size, 10, 'a baseline statement is repeated');
+    assert.strictEqual(baseline.length, statements);
+    assert.strictEqual(new Set(baseline).size, statements, 'a baseline statement is repeated');
     baseline.forEach((s, i) => {
-      assert.ok(lessons[0].workbook.prompts.includes(`Baseline ${i + 1} of 10. Rate 1 to 5: ${s}`), `Start Here is missing statement ${i + 1}`);
-      assert.ok(lessons[6].workbook.prompts.includes(`Retake ${i + 1} of 10, after the 28 days. Rate 1 to 5: ${s}`), `the retake is missing statement ${i + 1}`);
+      assert.ok(lessons[0].workbook.prompts.includes(`${baselineLabel} ${i + 1} of ${statements}. Rate 1 to 5: ${s}`), `Start Here is missing statement ${i + 1}`);
+      assert.ok(lessons[last].workbook.prompts.includes(`${retakeLabel} ${i + 1} of ${statements}, after the 28 days. Rate 1 to 5: ${s}`), `the retake is missing statement ${i + 1}`);
     });
   });
 
-  ok('each of the five modules ends with its rewirement and a next step', () => {
-    assert.strictEqual(rewirements.length, 5);
+  ok('each module ends with its rewirement and a next step', () => {
     rewirements.forEach((r, i) => {
       const l = lessons[i + 1];
       assert.ok(l.html.includes(`<h2>Rewirement: ${r}</h2>`), `module ${l.id} has no "${r}" rewirement`);
@@ -80,12 +89,12 @@ function checkCoreCourse({ name, seed, contentDir, workflow, rewirements, entryE
 
   ok('the 1% Challenge carries a 28-day tracker the player can run', () => {
     // Limits are TRACKER_MAX_ITEMS and TRACKER_MAX_DAYS in lesson-extras-core.js.
-    const t = lessons[6].tracker;
+    const t = lessons[last].tracker;
     assert.strictEqual(t.days, 28);
     assert.ok(t.days <= 31 && t.items.length >= 1 && t.items.length <= 12);
     for (const item of t.items) assert.ok(item.length <= 120);
     assert.ok(t.title.length <= 120 && t.intro.length <= 400);
-    for (const l of lessons.slice(0, 6)) assert.strictEqual(l.tracker, undefined);
+    for (const l of lessons.slice(0, last)) assert.strictEqual(l.tracker, undefined);
   });
 
   ok('no lesson promises a result, claims to treat anything, or spells out A.L.I.G.N.', () => {
@@ -101,6 +110,12 @@ function checkCoreCourse({ name, seed, contentDir, workflow, rewirements, entryE
     for (const l of lessons) {
       const links = [...l.html.matchAll(/href="([^"]+)"/g)].map((m) => m[1]);
       for (const href of links) {
+        if (pages[href]) {
+          const [, anchor] = href.split('#');
+          const page = fs.readFileSync(path.join(root, 'public', pages[href]), 'utf8');
+          assert.ok(!anchor || page.includes(`id="${anchor}"`), `${href} has no such anchor`);
+          continue;
+        }
         const m = /^\/assessments\/([a-z-]+)$/.exec(href);
         assert.ok(m, `module ${l.id} links ${href}`);
         assert.ok(fs.existsSync(path.join(root, 'public/js/assessments', m[1] + '.js')), `${href} does not exist`);
@@ -124,7 +139,7 @@ function checkCoreCourse({ name, seed, contentDir, workflow, rewirements, entryE
     assert.ok(entry.includes(`title: '${TITLE}'`), 'the seed and the catalog disagree on the title');
     assert.match(entry, new RegExp(`price: ${PRICE},`));
     assert.match(entry, /contentSource: 'firestore'/);
-    for (const l of lessons.slice(1, 6)) assert.ok(entry.includes(`Module ${l.id}: ${l.title}.`), `curriculum is missing module ${l.id}`);
+    for (const l of lessons.slice(1, last)) assert.ok(entry.includes(`Module ${l.id}: ${l.title}.`), `curriculum is missing module ${l.id}`);
     for (const r of rewirements) assert.ok(entry.includes(`Rewirement: ${r}`), `curriculum is missing ${r}`);
     assert.ok(!/[–—→]/.test(entry), 'the catalog entry has a dash or arrow in it');
   });

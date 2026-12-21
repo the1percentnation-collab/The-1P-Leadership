@@ -638,6 +638,10 @@ export const COURSES = [
     ]
   },
   {
+    // Lessons live in Firestore (courses/business-alignment/modules). They
+    // are written by scripts/seed-business.js from scripts/business-content.
+    // Inside the course the baseline is "the Business Alignment Audit", so it
+    // is not mistaken for the free 45-minute Alignment Audit for teams.
     slug: 'business-alignment',
     title: 'Business Alignment',
     short: 'Business',
@@ -647,29 +651,30 @@ export const COURSES = [
     category: 'Business & Purpose',
     price: 297,
     priceLabel: '$297',
+    contentSource: 'firestore',
     whatYoullLearn: [
-      'Run the alignment audit first — a baseline of where your business and your values diverge.',
+      'Run the Business Alignment Audit first: a baseline of where your business and your values diverge.',
       'Translate your values into offers, pricing, and positioning that feel like you.',
       'Set boundaries and capacity limits that protect the life the business is supposed to fund.',
       'Connect money, mission, and metrics so growth doesn\'t drift you off course.',
-      'Install an operating rhythm — weekly and quarterly — that keeps the business aligned by default.',
+      'Install an operating rhythm, weekly and quarterly, that keeps the business aligned by default.',
       'Finish with the 4-week 1% Challenge and a re-run audit that shows the realignment.'
     ],
     requirements: [
       'A business, side hustle, or serious business idea to apply the work to.',
-      '15–20 minutes a day for the rewirement practices, plus one honest audit at the start and end.',
-      'A willingness to change what the audit reveals — including offers and prices.'
+      '15 to 20 minutes a day for the rewirement practices, plus one honest audit at the start and end.',
+      'A willingness to change what the audit reveals, including offers and prices.'
     ],
     includes: [
-      '6 modules of on-demand lessons',
-      'The Alignment Audit (baseline + final)',
+      '6 modules of short written lessons, plus Start Here and the 1% Challenge',
+      'The Business Alignment Audit (baseline + final)',
       'A rewirement practice after every module',
       '4-week 1% Challenge with daily tracking',
       'Lifetime access on desktop and mobile'
     ],
     description: [
       'Plenty of businesses grow while their owners shrink. This course is for builders who want the ' +
-      'other thing: a business that reflects their values and sustains their life — and still performs.',
+      'other thing: a business that reflects their values and sustains their life, and still performs.',
       METHOD_PARAGRAPH,
       'Six modules walk the full realignment: audit where you actually are, turn values into value, ' +
       'rebuild offers, set capacity boundaries, wire money to mission with honest metrics, and install ' +
@@ -678,34 +683,34 @@ export const COURSES = [
     ],
     curriculum: [
       {
-        title: 'Start Here: The Alignment Audit',
+        title: 'Start Here: The Business Alignment Audit',
         lessons: [
-          { t: 'How this course works: Learn → Rewire → Measure', d: '4 min' },
-          { t: 'The Alignment Audit — your baseline', d: '15 min', kind: 'assessment' }
+          { t: 'How this course works: Learn, Rewire, Measure', d: '8 min' },
+          { t: 'The Business Alignment Audit: twelve statements, your baseline', d: '15 min', kind: 'assessment' }
         ]
       },
       {
         title: 'Realign the Business',
         lessons: [
-          { t: 'Module 1 — The Alignment Audit, debriefed: where you drifted', d: '22 min' },
+          { t: 'Module 1: The Audit, Debriefed. Where you drifted', d: '9 min' },
           { t: 'Rewirement: Name the one misalignment costing you most', d: '10 min', kind: 'practice' },
-          { t: 'Module 2 — Values Into Value: positioning that feels like you', d: '25 min' },
+          { t: 'Module 2: Values Into Value. Positioning that feels like you', d: '10 min' },
           { t: 'Rewirement: Rewrite one piece of your messaging', d: '12 min', kind: 'practice' },
-          { t: 'Module 3 — Offers That Reflect You', d: '25 min' },
+          { t: 'Module 3: Offers That Reflect You. Keep, fix, reprice or retire', d: '10 min' },
           { t: 'Rewirement: The offer alignment scorecard', d: '12 min', kind: 'practice' },
-          { t: 'Module 4 — Boundaries & Capacity: protect the life the business funds', d: '22 min' },
+          { t: 'Module 4: Boundaries and Capacity. Protect the life the business funds', d: '10 min' },
           { t: 'Rewirement: Set one boundary this week', d: '8 min', kind: 'practice' },
-          { t: 'Module 5 — Money, Mission & Metrics', d: '25 min' },
+          { t: 'Module 5: Money, Mission and Metrics. Three numbers to steer by', d: '10 min' },
           { t: 'Rewirement: Your three aligned metrics', d: '10 min', kind: 'practice' },
-          { t: 'Module 6 — The Aligned Operating Rhythm', d: '22 min' },
+          { t: 'Module 6: The Aligned Operating Rhythm. Weekly and quarterly', d: '9 min' },
           { t: 'Rewirement: Book your weekly alignment review', d: '8 min', kind: 'practice' }
         ]
       },
       {
         title: 'The 1% Challenge',
         lessons: [
-          { t: 'Choose your 4-week rewirement', d: '6 min', kind: 'practice' },
-          { t: 'Re-run the Alignment Audit: measure the shift', d: '15 min', kind: 'assessment' }
+          { t: 'Twenty-eight days on your one realignment, tracked daily', d: '8 min', kind: 'practice' },
+          { t: 'Run the Business Alignment Audit again: measure the shift', d: '15 min', kind: 'assessment' }
         ]
       }
     ]
