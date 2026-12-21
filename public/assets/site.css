@@ -200,6 +200,16 @@ main, footer { position: relative; z-index: 1; }
 .hero-sub-link { margin: 22px 0 0; font-size: 14.5px; color: var(--gray-500); }
 .hero-sub-link a { color: var(--gray-300); }
 .hero-sub-link a:hover { color: var(--red); }
+/* Homepage: the two secondary routes under the hero buttons. Each is a small
+   question with its answer link beneath it, set off by a hairline, so neither
+   link breaks across lines. */
+.hero-next { list-style: none; margin: 26px 0 0; padding: 18px 0 0; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 14px 40px; }
+.hero-next li { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hero-next-q { font-size: 13px; color: var(--gray-500); }
+.hero-next a { display: inline-block; padding: 5px 0; font-size: 15px; font-weight: 600; color: var(--white); text-decoration: none; transition: color .2s; }
+.hero-next a .arr { display: inline-block; color: var(--red); transition: transform .2s var(--ease-out); }
+.hero-next a:hover, .hero-next a:focus-visible { color: var(--red); }
+.hero-next a:hover .arr, .hero-next a:focus-visible .arr { transform: translateX(4px); }
 .hero-card { position: relative; margin: 0; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; aspect-ratio: 4 / 5; max-width: 100%; background: var(--charcoal); }
 .hero-card::before { content: ''; position: absolute; inset: 0; border: 1px solid var(--red-line); border-radius: inherit; z-index: 2; pointer-events: none; animation: border-pulse 3s ease-in-out infinite; animation-delay: 1.5s; }
 @keyframes border-pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.4; } }
