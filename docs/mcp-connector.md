@@ -61,7 +61,10 @@ Dates are ISO 8601 in America/Chicago.
 7 AM Central by `.github/workflows/owner-digest.yml`. Run it by hand from the
 Actions tab; tick "dry run" to see the text without emailing it.
 
-Instant alerts (`ownerProgressAlert`, `ownerCapstoneAlert`) are deployed but do
+`ownerCapstoneAlert` is always on: every recorded session or practicum a coach
+submits emails the owner with a link to the review queue.
+
+`ownerProgressAlert` (one email per finished module) is deployed but does
 nothing unless the repository secret `NOTIFY_ON_PROGRESS` is `true`.
 
 ## Tests

@@ -19,6 +19,7 @@
     "test:books": "node hand-sales.test.mjs && node messenger.test.cjs && node books-fulfillment.test.cjs && node shipping.test.cjs && node audiobook.test.cjs && node audiobook-split.test.cjs && node purchase-email.test.cjs && node preview-epub.test.cjs && node hosting-redirects.test.cjs && node share-preview.test.cjs && node arc.test.cjs",
     "e2e:purchase": "bash run-e2e.sh purchase",
     "e2e:refund": "bash run-e2e.sh refund",
+    "e2e:capstone-alert": "bash run-e2e.sh capstone-alert",
     "e2e:reader": "bash run-e2e.sh reader",
     "e2e:audiobook": "bash run-e2e.sh audiobook",
     "e2e:arc": "bash run-e2e.sh arc",

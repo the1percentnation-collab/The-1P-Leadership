@@ -11,7 +11,7 @@
 //   mcpEdit                  HTTPS  the same lookups plus change tools, own key (see edit.js)
 //   ownerDigest              HTTPS  weekly digest, POSTed by owner-digest.yml
 //   ownerProgressAlert       trigger users/{uid}/progress/{docId}  (NOTIFY_ON_PROGRESS)
-//   ownerCapstoneAlert       trigger users/{uid}/capstone/{docId}  (NOTIFY_ON_PROGRESS)
+//   ownerCapstoneAlert       trigger users/{uid}/capstone/{docId}  (always on)
 
 const { onRequest } = require('firebase-functions/v2/https');
 const { onDocumentWritten, onDocumentCreated } = require('firebase-functions/v2/firestore');
@@ -26,13 +26,17 @@ const mcpEditKey = defineSecret('MCP_EDIT_API_KEY');
 
 module.exports = function mcpFunctions({
   admin, sendEmail, emailConfigured, timingSafeEqualStr, sendgridKey, notifyEmail, fromEmail,
-  editHelpers, getCompanyId
+  editHelpers, getCompanyId, reviewUrl
 }) {
   const getDb = () => admin.firestore();
   const mail = {
     getDb, getCompanyId, sendEmail, emailConfigured, timingSafeEqualStr,
     to: notifyEmail,
-    from: { email: fromEmail, name: '1P Portal' }
+    from: { email: fromEmail, name: '1P Portal' },
+    // The submission alert takes the coach's address from Auth, which owns
+    // it; the profile document is written from the browser.
+    getAuthUser: (uid) => admin.auth().getUser(uid),
+    reviewUrl
   };
 
   return {

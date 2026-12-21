@@ -1,4 +1,4 @@
-// Owner digest + optional instant progress alerts.
+// Owner digest, the submission alert, and optional per-module alerts.
 //
 // WHY THIS IS NOT onSchedule: this project's CI can create a Cloud Scheduler
 // job but not manage it, so an exported scheduled function strands itself on
@@ -11,6 +11,7 @@
 // in from index.js, so the provider switch (EMAIL_PROVIDER) applies here too.
 
 const data = require('./data');
+const certCore = require('../cert-core.js');
 const { courseOverview } = require('./server');
 const { collectPipeline, renderPipeline } = require('./pipeline');
 
@@ -195,23 +196,66 @@ function makeProgressNotifier({ getDb, sendEmail, emailConfigured, to, from }) {
   };
 }
 
-/** Firestore trigger body: a capstone was submitted. */
-function makeCapstoneNotifier({ getDb, sendEmail, emailConfigured, to, from }) {
+const esc = (v) => String(v == null ? '' : v)
+  .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+
+/**
+ * Firestore trigger body: a recorded session or practicum was submitted.
+ *
+ * Always on, unlike the per-module alert above. A submission blocks a coach's
+ * certificate until the owner scores it, and it used to wait in the review
+ * queue until somebody happened to open it.
+ *
+ * Best-effort: the submission is already saved, so a mail failure is logged
+ * and never retried (a retry could send the alert twice).
+ */
+function makeCapstoneNotifier({ getDb, sendEmail, emailConfigured, to, from, getAuthUser, reviewUrl }) {
   return async (event) => {
-    if (!notifyEnabled() || !emailConfigured()) return;
-    const c = event.data ? event.data.data() : null;
-    if (!c) return;
-    const uid = event.params.uid;
-    const s = await getDb().collection('users').doc(uid).get();
-    const u = s.exists ? { uid, ...s.data() } : { uid };
-    const who = data.memberName(u) || u.email || uid;
-    await sendEmail({
-      to, from,
-      subject: `${who} submitted a capstone`,
-      text: `${who} (${u.email || 'no email'}) submitted a capstone for ${c.courseSlug || '1p-clc'} `
-        + `at ${data.isoChicago(Date.now())}. Review it in the certification console.`,
-      customArgs: { type: 'owner_progress_alert' }
-    });
+    try {
+      const c = event.data ? event.data.data() : null;
+      if (!c) return;
+      const uid = event.params.uid;
+      const member = { name: '', email: '' };
+      try {
+        const a = getAuthUser ? await getAuthUser(uid) : null;
+        if (a) { member.email = a.email || ''; member.name = a.displayName || ''; }
+      } catch (e) { /* no Auth account: the alert still goes out */ }
+      try {
+        const s = await getDb().collection('users').doc(uid).get();
+        const u = s.exists ? s.data() : {};
+        // The profile is the better source for a name, never for the address.
+        // memberName() falls back to the profile's email, which is not used here.
+        member.name = data.memberName({ ...u, email: '' }) || String(u.name || '').trim() || member.name;
+      } catch (e) { /* the name is optional */ }
+      const alert = certCore.submissionAlert({ data: c, member, reviewUrl });
+      if (!alert) return;
+      if (!emailConfigured()) {
+        console.warn('[ownerCapstoneAlert] email is not configured; no alert sent');
+        return;
+      }
+      const cell = 'padding:4px 12px 4px 0;color:#666;vertical-align:top;';
+      const rows = [['From', alert.who], ...(alert.email ? [['Email', alert.email]] : []), ...Object.entries(alert.fields)];
+      await sendEmail({
+        to, from,
+        // Replying to the alert writes to the coach who submitted.
+        ...(alert.email ? { replyTo: alert.email } : {}),
+        subject: alert.subject,
+        text: `${alert.heading}\n\n${rows.map(([k, v]) => `${k}: ${v}`).join('\n')}\n\n`
+          + `Submitted ${data.isoChicago(Date.now())}. Their certificate stays locked until you score it.\n`
+          + `Review it: ${alert.reviewUrl}`,
+        html: `<div style="font-family:Arial,sans-serif;color:#222;max-width:560px;margin:0 auto;">`
+          + `<h2 style="color:#CC1B1B;margin-bottom:4px;">${esc(alert.heading)}</h2>`
+          + `<p style="margin:0 0 16px;color:#666;font-size:13px;">Their certificate stays locked until you score it.</p>`
+          + `<table style="font-size:14px;border-collapse:collapse;">`
+          + rows.map(([k, v]) => `<tr><td style="${cell}">${esc(k)}</td><td style="padding:4px 0;">${esc(v)}</td></tr>`).join('')
+          + `</table>`
+          + `<p style="margin-top:20px;"><a href="${esc(alert.reviewUrl)}" style="display:inline-block;background:#CC1B1B;color:#fff;padding:10px 20px;border-radius:4px;text-decoration:none;font-weight:600;">Open the review queue</a></p>`
+          + `</div>`,
+        customArgs: { type: 'capstone_submitted' }
+      });
+    } catch (err) {
+      console.error('[ownerCapstoneAlert] alert failed:', err && err.message);
+    }
   };
 }
 

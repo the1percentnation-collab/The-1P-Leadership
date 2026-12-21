@@ -22252,6 +22252,8 @@ exports.indeedApplicantIntake = onRequest({ cors: false, invoker: 'public', time
 Object.assign(exports, require('./mcp')({
   admin, sendEmail, emailConfigured, timingSafeEqualStr, sendgridKey,
   notifyEmail: NOTIFY_EMAIL, fromEmail: FROM_EMAIL,
+  // Where the submission alert sends the owner to review.
+  reviewUrl: `${APP_BASE_URL}/certification-admin`,
   // The Monday digest's pipeline section reads the academy's own CRM.
   getCompanyId: resolveAcademyCompanyId,
   // The portal's own write paths, so the connector's edit tools change data
