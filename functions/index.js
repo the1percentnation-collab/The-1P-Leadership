@@ -52,6 +52,7 @@ const goLive = require('./sequence-golive.js');
 // Where a lead came from: the campaign, referring site and landing page.
 const { cleanAttribution, channelOf, describeAttribution, storedAttribution, campaignTag } = require('./attribution.js');
 const captureRules = require('./capture-core.js');
+const pastBuyers = require('./purchase-backfill.js');
 const indeedIntake = require('./indeed-intake.js');
 const handSales = require('./hand-sales-core.js');
 const messenger = require('./messenger.js');
@@ -14565,7 +14566,14 @@ function purchaseContactPatch(contact, amount) {
  * id, or null when nothing was recorded. Never throws: the sale is already
  * fulfilled by the time this runs, and a CRM hiccup must not undo that.
  */
-async function recordCrmPurchase(db, { companyId, contactId, email, name, uid, label, amount, ref, kind, via, courseSlug, logActivity = true }) {
+async function recordCrmPurchase(db, { companyId, contactId, email, name, uid, label, amount, ref, kind, via, courseSlug, logActivity = true, backfillAtMs = null }) {
+  // backfillAtMs: an order from the past, filed by syncPastBuyersToCrm. It is
+  // history, not news: the contact gets the tag, the stage, the total and a
+  // timeline line dated when it happened, and nothing starts because of it.
+  // No sequence, no alert, no move on the recruiting board. In this mode the
+  // result is { contactId, added } so the caller can count.
+  const quiet = backfillAtMs != null;
+  let quietRef = null;
   try {
     const dollars = Math.round((Number(amount) || 0) * 100) / 100;
     if (!(dollars > 0) || !ref) return null;
@@ -14600,16 +14608,18 @@ async function recordCrmPurchase(db, { companyId, contactId, email, name, uid, l
         source: 'Purchase',
         contactId: user && user.crmCompanyId === cid ? user.crmContactId : null,
         memberUid: own ? uid : null,
-        publicForm: true
+        publicForm: true,
+        quiet
       });
     }
+    if (quiet) quietRef = contactRef;
 
     // Once per order.
-    const key = 'purchase_' + String(ref).replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 200);
+    const key = pastBuyers.purchaseKey(ref);
     try {
-      await contactRef.collection('automation').doc(key).create({ ref: String(ref), at: FV.serverTimestamp() });
+      await contactRef.collection('automation').doc(key).create({ ref: String(ref), at: FV.serverTimestamp(), ...(quiet ? { backfilled: true } : {}) });
     } catch (e) {
-      if (e && (e.code === 6 || /already exists/i.test(e.message || ''))) return contactRef.id;
+      if (e && (e.code === 6 || /already exists/i.test(e.message || ''))) return quiet ? { contactId: contactRef.id, added: false } : contactRef.id;
       throw e;
     }
 
@@ -14619,15 +14629,29 @@ async function recordCrmPurchase(db, { companyId, contactId, email, name, uid, l
     const contact = snap.exists ? snap.data() : {};
     const p = purchaseContactPatch(contact, dollars);
     const what = String(label || 'an order').slice(0, 160);
+    const TS = admin.firestore.Timestamp;
+    const then = quiet ? pastBuyers.backfillDates(contact, backfillAtMs) : null;
     await contactRef.set({
       tags: FV.arrayUnion(...p.tags),
       purchaseCount: FV.increment(p.purchaseCountBy),
       lifetimeValue: FV.increment(p.lifetimeValueBy),
-      lastPurchaseAt: FV.serverTimestamp(),
-      lastPurchaseLabel: what,
-      ...(p.setCustomerSince ? { customerSince: FV.serverTimestamp() } : {}),
+      ...(quiet
+        ? {
+          // The tag and the stage would each start a sequence. The flag is
+          // cleared below, once every write for this order is done.
+          _automationSuppressed: true,
+          ...(then.lastPurchaseAt ? { lastPurchaseAt: TS.fromMillis(then.lastPurchaseAt) } : {}),
+          ...(then.newest ? { lastPurchaseLabel: what } : {}),
+          ...(then.customerSince ? { customerSince: TS.fromMillis(then.customerSince) } : {})
+        }
+        : {
+          lastPurchaseAt: FV.serverTimestamp(),
+          lastPurchaseLabel: what,
+          ...(p.setCustomerSince ? { customerSince: FV.serverTimestamp() } : {}),
+          // An old order is not recent activity, so only a live one moves this.
+          lastActivityAt: FV.serverTimestamp()
+        }),
       ...(p.stage ? { stage: p.stage } : {}),
-      lastActivityAt: FV.serverTimestamp(),
       updatedAt: FV.serverTimestamp()
     }, { merge: true });
 
@@ -14636,10 +14660,11 @@ async function recordCrmPurchase(db, { companyId, contactId, email, name, uid, l
         type: 'purchase',
         description: `Bought ${what} ($${dollars.toFixed(2)})`,
         actorUid: 'system', actorName: via || 'Store',
-        createdAt: FV.serverTimestamp(),
-        meta: { ref: String(ref), amount: dollars, kind: kind || null }
+        createdAt: quiet && Number(backfillAtMs) > 0 ? TS.fromMillis(Number(backfillAtMs)) : FV.serverTimestamp(),
+        meta: { ref: String(ref), amount: dollars, kind: kind || null, ...(quiet ? { backfilled: true } : {}) }
       }).catch(() => {});
     }
+    if (quiet) return { contactId: contactRef.id, added: true };
     const value = PURCHASE_KINDS.includes(kind) ? kind : null;
     await autoEnroll(db, cid, { id: contactRef.id, ...contact }, 'purchase', value, `bought ${what}`);
     // A first purchase is a new customer, and the admins hear about it. A
@@ -14660,6 +14685,11 @@ async function recordCrmPurchase(db, { companyId, contactId, email, name, uid, l
   } catch (e) {
     console.warn('[recordCrmPurchase] skipped:', e && e.message);
     return null;
+  } finally {
+    // Whatever happened, a contact is never left with automations off.
+    if (quietRef) {
+      await quietRef.set({ _automationSuppressed: admin.firestore.FieldValue.delete() }, { merge: true }).catch(() => {});
+    }
   }
 }
 
@@ -14674,6 +14704,143 @@ async function recordHandSalePurchase(db, order) {
     ref: 'handsale_' + order.id, kind: 'hand-sale', logActivity: false
   });
 }
+
+// ── Past buyers ──────────────────────────────────────────────────────────
+// Orders from before purchases reached the CRM (purchase-backfill.js has the
+// rules). Read-only on the orders themselves: only CRM contacts are written.
+const PAST_BUYERS_MAX = 5000;
+
+/**
+ * syncPastBuyersToCrm({ companyId, dryRun }): put every past paid order on
+ * its buyer's CRM contact. Admin of the academy CRM only. dryRun counts and
+ * changes nothing. Safe to run twice: each order is filed once, under the
+ * same reference the live path uses. Nobody is emailed or texted, no
+ * sequence starts and no admin is alerted.
+ */
+exports.syncPastBuyersToCrm = onCall({ timeoutSeconds: 540, memory: '512MiB' }, async (request) => {
+  const db = admin.firestore();
+  const { companyId, dryRun } = request.data || {};
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  await assertCompanyAdmin(db, String(companyId), request);
+  const academy = await resolveAcademyCompanyId(db);
+  if (!academy || academy !== String(companyId)) {
+    throw new HttpsError('permission-denied', 'Past buyers belong to the academy CRM.');
+  }
+  const dry = dryRun === true;
+  const out = { orders: 0, added: 0, already: 0, skipped: 0, failed: 0, buyers: 0, revenue: 0, dryRun: dry, more: false };
+  const buyers = new Set();
+  const contactsOf = (cid) => db.collection('companies').doc(cid).collection('contacts');
+  const recorded = async (cid, contactId, ref) => {
+    if (!contactId) return false;
+    const s = await contactsOf(cid).doc(String(contactId)).collection('automation').doc(pastBuyers.purchaseKey(ref)).get();
+    return s.exists;
+  };
+  const count = (r, who, amount) => {
+    if (!r) { out.failed++; return; }
+    if (!r.added) { out.already++; return; }
+    out.added++;
+    out.revenue = Math.round((out.revenue + amount) * 100) / 100;
+    buyers.add(who);
+  };
+
+  // Lookups repeated for every order of the same buyer or course.
+  const users = new Map();
+  const userOf = async (uid) => {
+    if (!users.has(uid)) {
+      const s = await db.collection('users').doc(uid).get();
+      users.set(uid, s.exists ? (s.data() || {}) : null);
+    }
+    return users.get(uid);
+  };
+  const titles = new Map();
+  const courseTitle = async (slug) => {
+    if (!titles.has(slug)) {
+      let t = slug;
+      try {
+        const s = await db.collection('courses').doc(slug).get();
+        t = (s.exists && (s.data().title || s.data().short)) || slug;
+      } catch (e) { /* the slug reads well enough */ }
+      titles.set(slug, t);
+    }
+    return titles.get(slug);
+  };
+
+  // 1) Stripe checkouts, oldest first so each contact's dates settle in order.
+  const snap = await db.collectionGroup('purchases').limit(PAST_BUYERS_MAX).get();
+  if (snap.size >= PAST_BUYERS_MAX) out.more = true;
+  const rows = snap.docs
+    .filter((d) => d.ref.parent.parent && d.ref.parent.parent.parent.id === 'users')
+    .map((d) => ({ uid: d.ref.parent.parent.id, id: d.id, p: pastBuyers.pastPurchase(d.id, d.data()), data: d.data() }))
+    .sort((a, b) => ((a.p.atMs || 0) - (b.p.atMs || 0)));
+  for (const row of rows) {
+    out.orders++;
+    const p = row.p;
+    if (p.skip) { out.skipped++; continue; }
+    try {
+      const user = await userOf(row.uid);
+      const addr = normalizeEmail(user && user.email);
+      // No account left to name the buyer, or the owner testing the checkout.
+      if (!user || !EMAIL_RE.test(addr) || addr === OWNER_EMAIL) { out.skipped++; continue; }
+      let label = p.label;
+      if (p.kind === 'course') label = await courseTitle(p.courseSlug);
+      if (p.kind === 'membership') {
+        const plan = membershipCore.PLANS[row.data.plan];
+        if (plan) label = `Membership (${plan.label}, ${row.data.billing === 'year' ? 'yearly' : 'monthly'})`;
+      }
+      if (dry) {
+        let contactId = user.crmCompanyId === academy ? user.crmContactId : null;
+        if (!contactId) {
+          const found = await contactsOf(academy).where('email', '==', addr).limit(1).get();
+          contactId = found.empty ? null : found.docs[0].id;
+        }
+        count({ added: !(await recorded(academy, contactId, p.ref)) }, addr, p.amount);
+        continue;
+      }
+      const r = await recordCrmPurchase(db, {
+        uid: row.uid, label, amount: p.amount, ref: p.ref, kind: p.kind, via: 'Stripe',
+        backfillAtMs: p.atMs || Date.now()
+      });
+      count(r, addr, p.amount);
+    } catch (e) {
+      out.failed++;
+      console.error('[syncPastBuyersToCrm]', row.uid, row.id, e && e.message);
+    }
+  }
+
+  // 2) Books sold by hand, already on a contact of this CRM.
+  const orders = await db.collection('orders').where('companyId', '==', academy).limit(PAST_BUYERS_MAX).get();
+  if (orders.size >= PAST_BUYERS_MAX) out.more = true;
+  for (const d of orders.docs) {
+    const p = pastBuyers.pastHandSale(d.id, d.data());
+    // Store orders paid at checkout are in the list above; not counted twice.
+    if (p.skip === 'not a hand sale') continue;
+    out.orders++;
+    if (p.skip) { out.skipped++; continue; }
+    try {
+      if (dry) {
+        const c = await contactsOf(academy).doc(p.contactId).get();
+        if (!c.exists) { out.skipped++; continue; }
+        count({ added: !(await recorded(academy, p.contactId, p.ref)) }, 'contact:' + p.contactId, p.amount);
+        continue;
+      }
+      const c = await contactsOf(academy).doc(p.contactId).get();
+      if (!c.exists) { out.skipped++; continue; }
+      // The order's own "Paid ..." entry is already on the timeline.
+      const r = await recordCrmPurchase(db, {
+        companyId: academy, contactId: p.contactId,
+        label: handSales.itemSummary({ id: d.id, ...d.data() }), amount: p.amount,
+        ref: p.ref, kind: 'hand-sale', logActivity: false,
+        backfillAtMs: p.atMs || Date.now()
+      });
+      count(r, 'contact:' + p.contactId, p.amount);
+    } catch (e) {
+      out.failed++;
+      console.error('[syncPastBuyersToCrm] order', d.id, e && e.message);
+    }
+  }
+  out.buyers = buyers.size;
+  return out;
+});
 
 // ── The first step goes out when the lead arrives ────────────────────────
 // Enrolling only ever wrote a row for the clock to find, so "0 hours after

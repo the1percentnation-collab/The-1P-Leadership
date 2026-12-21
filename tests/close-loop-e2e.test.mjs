@@ -398,8 +398,95 @@ await t('an invoice counts when it is paid, and paying it twice counts once', as
   assert(c.lifetimeValue === 40 && c.purchaseCount === 1, JSON.stringify({ ltv: c.lifetimeValue, n: c.purchaseCount }));
 });
 
+// ── Past buyers ───────────────────────────────────────────────────────────
+// Orders from before purchases reached the CRM, as the store left them: a
+// purchases record under the member's account and nothing on their contact.
+const backThen = {};
+const ago = (days) => (backThen[days] = backThen[days] || new Date(Date.now() - days * DAY));
+const near = (stamp, when) => stamp && Math.abs(stamp.toMillis() - when.getTime()) < 5000;
+let olive, nico;
+await t('counting past buyers needs an admin of the academy CRM, and changes nothing', async () => {
+  // A sequence on the Customer tag: the backfill adds that tag and must not start it.
+  await write(`companies/${CO}/sequences/custtag`, {
+    name: 'On the Customer tag', active: true, trigger: { type: 'tag_added', value: 'Customer' },
+    steps: steps(email('Welcome, customer'))
+  });
+  await write('users/u-olive', { email: 'olive@past.test', displayName: 'Olive Past', role: 'user', companyId: null });
+  await write('users/u-nico', { email: 'nico@past.test', displayName: 'Nico Past', role: 'user', companyId: null });
+  assert(await until(async () => {
+    olive = (await read('users/u-olive')).crmContactId; nico = (await read('users/u-nico')).crmContactId;
+    return olive && nico;
+  }, { tries: 120 }), 'the member accounts never reached the CRM');
+  for (const seq of ['nurture', 'onboarding']) {
+    await write(`companies/${CO}/enrollments/olive-${seq}`, {
+      sequenceId: seq, sequenceName: seq, contactId: olive, contactName: 'Olive Past',
+      status: 'active', currentStep: 0, nextRunAt: new Date(Date.now() + DAY),
+      source: 'manual', enrolledBy: owner.uid, createdAt: new Date(), updatedAt: new Date()
+    });
+  }
+  await write('users/u-olive/purchases/cs_old_course', { courseSlug: 'icant', amount: 197, mode: 'payment', status: 'paid', createdAt: ago(60) });
+  await write('users/u-olive/purchases/cs_old_book', { productId: 'audiobook', productName: 'The Audiobook', amount: 14.99, mode: 'product', status: 'paid', createdAt: ago(30) });
+  await write('users/u-olive/purchases/cs_old_refunded', { courseSlug: 'icant', amount: 50, mode: 'payment', status: 'refunded', createdAt: ago(45) });
+  await write('users/u-olive/purchases/grant-icant-1', { courseSlug: 'icant', amount: 0, status: 'granted', createdAt: ago(90) });
+  await write('users/u-nico/purchases/cs_old_member', { kind: 'membership', mode: 'membership', plan: 'founding', billing: 'month', amount: 29, status: 'canceled', createdAt: ago(20) });
+
+  const anon = await call('syncPastBuyersToCrm', { companyId: CO, dryRun: true });
+  assert(anon.error && anon.error.status === 'UNAUTHENTICATED', JSON.stringify(anon));
+  const j = await call('syncPastBuyersToCrm', { companyId: CO, dryRun: true }, owner.token);
+  assert(j.result && j.result.dryRun === true, JSON.stringify(j));
+  assert(j.result.added === 3 && j.result.buyers === 2 && j.result.revenue === 240.99 && j.result.failed === 0, JSON.stringify(j.result));
+  assert(j.result.skipped >= 2 && j.result.already >= 2, 'the refund, the grant and the hand sales were not sorted: ' + JSON.stringify(j.result));
+  const c = await read(`companies/${CO}/contacts/${olive}`);
+  assert(!(c.tags || []).includes('Customer') && !c.lifetimeValue && c.stage === 'new', 'a count changed the contact: ' + JSON.stringify(c));
+});
+
+await t('bringing them in makes each a customer, dated when they bought', async () => {
+  const j = await call('syncPastBuyersToCrm', { companyId: CO, dryRun: false }, owner.token);
+  assert(j.result && j.result.added === 3 && j.result.buyers === 2 && j.result.revenue === 240.99 && j.result.failed === 0, JSON.stringify(j));
+  const c = await read(`companies/${CO}/contacts/${olive}`);
+  assert(c.stage === 'customer' && c.tags.includes('Customer') && c.tags.includes('Member'), JSON.stringify({ stage: c.stage, tags: c.tags }));
+  assert(c.lifetimeValue === 211.99 && c.purchaseCount === 2, JSON.stringify({ ltv: c.lifetimeValue, n: c.purchaseCount }));
+  assert(near(c.customerSince, ago(60)), 'customer since ' + (c.customerSince && c.customerSince.toDate()));
+  assert(near(c.lastPurchaseAt, ago(30)) && c.lastPurchaseLabel === 'The Audiobook', JSON.stringify({ last: c.lastPurchaseAt && c.lastPurchaseAt.toDate(), label: c.lastPurchaseLabel }));
+  assert(c.name === 'Olive Past', `the name changed: ${c.name}`);
+  const bought = (await list(`companies/${CO}/contacts/${olive}/activities`)).filter((a) => a.type === 'purchase');
+  assert(bought.length === 2 && bought.some((a) => /\(\$197\.00\)$/.test(a.description) && near(a.createdAt, ago(60)))
+    && bought.some((a) => a.description === 'Bought The Audiobook ($14.99)' && near(a.createdAt, ago(30))), JSON.stringify(bought.map((a) => a.description)));
+  const n = await read(`companies/${CO}/contacts/${nico}`);
+  assert(n.stage === 'customer' && n.lifetimeValue === 29 && n.purchaseCount === 1 && near(n.customerSince, ago(20)), JSON.stringify(n));
+  assert(n.lastPurchaseLabel === 'Membership (Founding Member, monthly)' || /^Membership \(/.test(n.lastPurchaseLabel), n.lastPurchaseLabel);
+});
+
+await t('it starts no sequence, sends nothing, and stops only the selling', async () => {
+  await sleep(5000); // long enough for a contact trigger to have enrolled someone
+  const rows = await enrollmentsOf(CO, olive);
+  assert(one(rows, 'nurture').status === 'stopped' && one(rows, 'nurture').stoppedReason === 'made a purchase', JSON.stringify(one(rows, 'nurture')));
+  assert(one(rows, 'onboarding').status === 'active', 'a sequence set to keep going was stopped');
+  assert(!one(rows, 'thanks') && !one(rows, 'custtag'), 'the backfill started: ' + rows.map((e) => e.sequenceId).join(', '));
+  assert((await enrollmentsOf(CO, nico)).length === 0, 'a sequence started for a past buyer');
+  for (const addr of ['olive@past.test', 'nico@past.test']) {
+    assert(seqMail(CO, addr).length === 0, `sequence mail went to ${addr}`);
+    assert(!emails.some((m) => /Thank you for your order|Welcome, customer/.test(m.subject || '') && JSON.stringify(m.to).includes(addr)), `mail went to ${addr}`);
+  }
+  assert(!(await list(`companies/${CO}/contacts`)).some((c) => c._automationSuppressed === true), 'a contact was left with automations switched off');
+  assert(!(await list(`users/${owner.uid}/notifications`)).some((x) => /^New customer: (Olive|Nico)/.test(x.title || '')), 'the backfill rang the bell');
+});
+
+await t('running it again adds nothing, and a purchase after it behaves as a live one', async () => {
+  const j = await call('syncPastBuyersToCrm', { companyId: CO, dryRun: false }, owner.token);
+  assert(j.result && j.result.added === 0 && j.result.failed === 0 && j.result.already >= 5, JSON.stringify(j));
+  const c = await read(`companies/${CO}/contacts/${olive}`);
+  assert(c.lifetimeValue === 211.99 && c.purchaseCount === 2, JSON.stringify({ ltv: c.lifetimeValue, n: c.purchaseCount }));
+  // Nico buys today: the live path counts it, thanks him, and keeps the old date.
+  assert(await post(checkoutEvent({ id: 'cs_nico_new', uid: 'u-nico', email: 'nico@past.test', amount: 4900 })) === 200, 'the webhook refused the event');
+  let n;
+  assert(await until(async () => { n = await read(`companies/${CO}/contacts/${nico}`); return n.purchaseCount === 2; }), 'the new order was not counted');
+  assert(n.lifetimeValue === 78 && near(n.customerSince, ago(20)), JSON.stringify({ ltv: n.lifetimeValue, since: n.customerSince && n.customerSince.toDate() }));
+  assert(await until(async () => !!one(await enrollmentsOf(CO, nico), 'thanks')), 'a live purchase no longer starts the after-purchase sequence');
+});
+
 await t('a first paid order reaches the admins once; a repeat, a free order and a hand sale do not', async () => {
-  const rows = (await list(`users/${owner.uid}/notifications`)).filter((n) => n.type === 'new_signup');
+  const rows = (await list(`users/${owner.uid}/notifications`)).filter((n) => n.type === 'new_signup' && /^New customer/.test(n.title));
   const titles = rows.map((n) => n.title).sort();
   assert(titles.join(' | ') === 'New customer: Name On Card | New customer: Ned Negotiating | New customer: Pam Payer', `rows: ${titles.join(' | ')}`);
   const pam = rows.find((n) => /Pam/.test(n.title));
