@@ -346,6 +346,29 @@ main, footer { position: relative; z-index: 1; }
 .shelf-body .cta-row { margin-top: auto; padding-top: 12px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; }
 .shelf-body .btn { padding-left: 18px; padding-right: 18px; }
 @media (prefers-reduced-motion: reduce) { .shelf-card:hover { transform: none; } }
+.shelf-dots { display: none; }
+/* Phones: the shelf is swiped, so the arrows give way to position dots and
+   the heading gets the full width. Primary buttons go full width and the
+   small links and chips grow to a comfortable tap size. */
+@media (max-width: 860px) {
+  .shelf-nav { display: none; }
+  .shelf-dots { display: flex; justify-content: center; gap: 8px; margin-top: 18px; }
+  .shelf-dots[hidden] { display: none; }
+  .shelf-dots i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); transition: background .2s, width .2s; }
+  .shelf-dots i.on { width: 20px; border-radius: 3px; background: var(--red); }
+  .shelf-track { gap: 14px; margin-bottom: 0; padding-bottom: 6px; }
+  .shelf-card { flex-basis: 84vw; }
+  .shelf-card:hover { transform: none; box-shadow: none; }
+  .shelf-body { padding: 20px 20px 22px; }
+  .path-stack .btn { width: 100%; justify-content: center; text-align: center; }
+  .path-stack .cta-row { gap: 6px 20px; }
+  .path-stack .text-link { padding-top: 15px; }
+  .path-stack .chip { min-height: 44px; display: inline-flex; align-items: center; padding: 0 14px; }
+  .path-stack .small-muted a { display: inline-block; padding: 12px 0; }
+  .door-member-copy > p { display: none; }
+  .door-member-cta { align-items: stretch; }
+  .door-member-cta .text-link { align-self: flex-start; }
+}
 
 /* ===== Method steps ===== */
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line-strong); }

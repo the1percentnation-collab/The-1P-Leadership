@@ -383,12 +383,22 @@
       var gap = parseFloat(getComputedStyle(track).columnGap) || 0;
       return card.getBoundingClientRect().width + gap;
     }
+    var dotsBox = root.querySelector('[data-carousel-dots]');
+    var dots = [];
+    if (dotsBox) {
+      for (var i = 0; i < track.children.length; i++) dots.push(dotsBox.appendChild(document.createElement('i')));
+    }
     function sync() {
       var max = track.scrollWidth - track.clientWidth;
       prev.disabled = track.scrollLeft <= 2;
       next.disabled = track.scrollLeft >= max - 2;
       var nav = prev.parentNode;
       if (nav) nav.hidden = max <= 2;
+      if (dotsBox) {
+        dotsBox.hidden = max <= 2;
+        var at = track.scrollLeft >= max - 2 ? dots.length - 1 : Math.round(track.scrollLeft / step());
+        dots.forEach(function (d, n) { d.classList.toggle('on', n === at); });
+      }
     }
     function go(dir) { track.scrollBy({ left: dir * step(), behavior: reduce ? 'auto' : 'smooth' }); }
     prev.addEventListener('click', function () { go(-1); });
