@@ -716,17 +716,21 @@ export const COURSES = [
     ]
   },
   {
+    // Lessons live in Firestore (courses/faith-leadership/modules). They are
+    // written by scripts/seed-faith.js from scripts/faith-content, from a
+    // Christian perspective, with Scripture paraphrased and cited.
     slug: 'faith-leadership',
     title: 'Faith & Leadership',
     short: 'Faith',
-    subtitle: 'Lead from purpose — grounded in principle, not performance.',
+    subtitle: 'Lead from purpose, grounded in principle, not performance.',
     status: 'coming-soon',
     eyebrow: 'Self-paced · 4 Modules',
     category: 'Faith & Purpose',
     price: 197,
     priceLabel: '$197',
+    contentSource: 'firestore',
     whatYoullLearn: [
-      'Take a grounded-identity baseline first — where your leadership runs on principle vs. performance.',
+      'Take a grounded-identity baseline first: where your leadership runs on principle and where it runs on performance.',
       'Anchor your identity in something sturdier than results, titles, or applause.',
       'Lead by principle when performance pressure says to cut the corner.',
       'Serve the people you lead without losing the authority to lead them.',
@@ -735,7 +739,7 @@ export const COURSES = [
     ],
     requirements: METHOD_REQUIREMENTS,
     includes: [
-      '4 modules of on-demand lessons',
+      '4 modules of short written lessons, plus Start Here and the 1% Challenge',
       'Baseline + final grounded-identity assessments',
       'A rewirement practice after every module',
       '4-week 1% Challenge with daily tracking',
@@ -743,40 +747,40 @@ export const COURSES = [
     ],
     description: [
       'Performance-driven leadership burns hot and burns out. Purpose-driven leadership endures. This ' +
-      'course is about leading from the second place — grounded in principle and faith, not the ' +
+      'course is about leading from the second place, grounded in principle and faith, not the ' +
       'scoreboard.',
       METHOD_PARAGRAPH,
       'Four modules move from identity to endurance: who you are before what you produce, principle ' +
       'over performance under pressure, serving while leading, and staying faithful through the long ' +
-      'seasons. Each module ends with a rewirement — a practice done in your real week, with the real ' +
+      'seasons. Each module ends with a rewirement, a practice done in your real week, with the real ' +
       'people you lead.'
     ],
     curriculum: [
       {
         title: 'Start Here: Your Baseline',
         lessons: [
-          { t: 'How this course works: Learn → Rewire → Measure', d: '4 min' },
-          { t: 'The Grounded Identity Assessment', d: '10 min', kind: 'assessment' }
+          { t: 'How this course works: Learn, Rewire, Measure', d: '8 min' },
+          { t: 'The Grounded Identity Baseline: eight statements, rated honestly', d: '10 min', kind: 'assessment' }
         ]
       },
       {
         title: 'The Four Groundings',
         lessons: [
-          { t: 'Module 1 — Grounded Identity: who you are before what you produce', d: '22 min' },
+          { t: 'Module 1: Grounded Identity. Who you are before what you produce', d: '9 min' },
           { t: 'Rewirement: The identity inventory', d: '10 min', kind: 'practice' },
-          { t: 'Module 2 — Principle Over Performance', d: '22 min' },
+          { t: 'Module 2: Principle Over Performance. Decide before the moment', d: '10 min' },
           { t: 'Rewirement: Name your non-negotiables', d: '10 min', kind: 'practice' },
-          { t: 'Module 3 — Serving While Leading', d: '20 min' },
+          { t: 'Module 3: Serving While Leading. The basin and the title', d: '10 min' },
           { t: 'Rewirement: One act of unseen service this week', d: '8 min', kind: 'practice' },
-          { t: 'Module 4 — Enduring Faithfully: leadership for long seasons', d: '22 min' },
+          { t: 'Module 4: Enduring Faithfully. Leadership for long seasons', d: '10 min' },
           { t: 'Rewirement: Your endurance practice', d: '10 min', kind: 'practice' }
         ]
       },
       {
         title: 'The 1% Challenge',
         lessons: [
-          { t: 'Choose your 4-week rewirement', d: '6 min', kind: 'practice' },
-          { t: 'Retake the Grounded Identity Assessment', d: '10 min', kind: 'assessment' }
+          { t: 'Choose your 4-week rewirement and track it daily', d: '8 min', kind: 'practice' },
+          { t: 'Retake the Grounded Identity Baseline: measure the change', d: '10 min', kind: 'assessment' }
         ]
       }
     ]
