@@ -291,42 +291,61 @@ main, footer { position: relative; z-index: 1; }
 .problem-note a { color: var(--white); border-bottom: 1px solid var(--red-line); text-decoration: none; transition: border-color .2s; }
 .problem-note a:hover, .problem-note a:focus-visible { border-color: var(--red); }
 
-/* ===== Homepage: paths ===== */
-.doors { display: grid; grid-template-columns: 1.35fr 1fr; gap: 20px; }
-.doors > * { min-width: 0; }
-.door-stack { display: grid; gap: 20px; }
+/* ===== Homepage: paths =====
+   One column, in priority order: the corporate offer, then membership, then
+   a horizontal shelf of everything else. New products are added as one more
+   .shelf-card; nothing else has to move. */
+.path-stack { display: grid; gap: 20px; }
+.path-stack > * { min-width: 0; }
 .door-org { padding: 0; overflow: hidden; border-color: var(--red-line); }
 .door-org .door-photo { aspect-ratio: 16 / 9; max-width: 100%; overflow: hidden; border-bottom: 1px solid var(--line); }
-/* Side by side, the right column (member + certification cards) runs taller
-   than this card. Let the photo take up the difference instead of leaving a
-   gap above the buttons. */
-@media (min-width: 1025px) {
-  .door-org .door-photo { flex: 1 1 auto; min-height: 0; }
-  .door-org .door-body { flex: 0 0 auto; }
-}
 .door-org .door-photo img { width: 100%; height: 100%; object-fit: cover; object-position: center 22%; transition: transform .8s var(--ease-out); }
 .door-org:hover .door-photo img { transform: scale(1.04); }
 .door-org .door-body { padding: clamp(24px, 3vw, 36px); display: flex; flex-direction: column; gap: 14px; flex: 1; }
 .door-org .card-label { color: var(--red); }
-/* The certification and audiobook cards lead with their cover art. The art
-   carries the title, so the frame matches its 3:2 shape and nothing is cropped. */
-.door-coach, .door-audio { padding: 0; overflow: hidden; }
-.door-coach .door-photo, .door-audio .door-photo { display: block; aspect-ratio: 3 / 2; overflow: hidden; border-bottom: 1px solid var(--line); background: #0b0b0b; }
-.door-coach .door-photo img, .door-audio .door-photo img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .8s var(--ease-out); }
-.door-coach:hover .door-photo img, .door-audio:hover .door-photo img { transform: scale(1.03); }
-.door-coach .door-body, .door-audio .door-body { padding: clamp(24px, 3vw, 36px); display: flex; flex-direction: column; gap: 14px; flex: 1; }
-.door-coach .card-label, .door-audio .card-label { color: var(--red); }
-/* On a phone the audiobook sits between membership and certification, in
-   source order. Side by side, a third card in the right column would stretch
-   the corporate photo, so it moves to its own full-width row, art on the left.
-   The art carries its own headline, so it is shown whole, never cropped. */
+.door-member .card-label { color: var(--red); }
+.door-member-copy, .door-member-cta { display: flex; flex-direction: column; gap: 14px; }
+.door-member-cta { align-items: flex-start; }
 @media (min-width: 861px) {
-  .door-stack { display: contents; }
-  .door-org { grid-column: 1; grid-row: 1 / span 2; }
-  .door-audio { grid-column: 1 / -1; grid-row: 3; flex-direction: row; }
-  .door-audio .door-photo { flex: 0 0 55%; aspect-ratio: auto; border-bottom: 0; border-right: 1px solid var(--line); }
-  .door-audio .door-photo img { object-fit: contain; }
+  .door-org { flex-direction: row; }
+  .door-org .door-photo { flex: 0 0 46%; aspect-ratio: auto; min-height: 400px; position: relative; border-bottom: 0; border-right: 1px solid var(--line); }
+  .door-org .door-photo img { position: absolute; inset: 0; }
+  .door-org .door-body { justify-content: center; padding: clamp(28px, 4vw, 52px); }
+  .door-org .cta-row { margin-top: 0; }
+  .door-member { display: grid; grid-template-columns: 1.15fr 1fr auto; align-items: center; gap: clamp(24px, 4vw, 56px); }
+  .door-member > * { min-width: 0; }
 }
+
+/* Product shelf: native horizontal scroll with snap, so it swipes on touch,
+   scrolls with a trackpad and works with no script. site-fx.js only adds the
+   arrow buttons. The track bleeds to the screen edge on the right so the next
+   card always peeks in. */
+.shelf { margin-top: clamp(28px, 4vw, 48px); }
+.shelf-head { display: flex; justify-content: space-between; align-items: end; gap: 20px; margin-bottom: 22px; }
+.shelf-head .card-label { color: var(--red); }
+.shelf-head h3 { font-size: clamp(34px, 4vw, 52px); line-height: 0.95; margin: 12px 0 0; }
+.shelf-nav { display: flex; gap: 10px; }
+.shelf-nav[hidden] { display: none; }
+.shelf-btn { width: 46px; height: 46px; border-radius: 50%; border: 1px solid var(--line-strong); background: transparent; color: var(--white); font-size: 18px; line-height: 1; cursor: pointer; transition: border-color .2s, background .2s, opacity .2s; }
+.shelf-btn:hover:not(:disabled) { border-color: var(--red); background: var(--red-glow); }
+.shelf-btn:disabled { opacity: .3; cursor: default; }
+.shelf-track { display: flex; gap: 20px; overflow-x: auto; scroll-snap-type: x mandatory; scroll-padding-left: var(--gutter-l); -webkit-overflow-scrolling: touch; scrollbar-width: none; margin: 0 calc(-1 * var(--gutter-r)) -48px calc(-1 * var(--gutter-l)); padding: 4px var(--gutter-r) 52px var(--gutter-l); }
+.shelf-track::-webkit-scrollbar { display: none; }
+.shelf-card { flex: 0 0 min(82vw, 350px); scroll-snap-align: start; display: flex; flex-direction: column; background: var(--charcoal); border: 1px solid var(--line); border-radius: 8px; overflow: hidden; transition: border-color .2s, box-shadow .3s, transform .3s var(--ease-out); }
+.shelf-card:hover { border-color: var(--red-line); box-shadow: 0 20px 50px -22px rgba(230, 3, 6, 0.4); transform: translateY(-4px); }
+.shelf-art { display: block; aspect-ratio: 3 / 2; overflow: hidden; background: #000; border-bottom: 1px solid var(--line); }
+.shelf-art img { display: block; width: 100%; height: 100%; object-fit: cover; transition: transform .8s var(--ease-out); }
+/* Portrait book renders on black: show the whole cover, never a cropped slice. */
+.shelf-art--book img { object-fit: contain; transform: scale(var(--art-scale, 1.5)); }
+.shelf-card:hover .shelf-art img { transform: scale(1.03); }
+.shelf-card:hover .shelf-art--book img { transform: scale(calc(var(--art-scale, 1.5) * 1.04)); }
+.shelf-body { padding: 22px 22px 24px; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+.shelf-body .card-label { color: var(--red); }
+.shelf-body h4 { font-family: var(--font-display); font-weight: 400; font-size: 32px; line-height: 0.95; margin: 0; }
+.shelf-body p { color: var(--gray-300); font-size: 15px; margin: 0; }
+.shelf-body .cta-row { margin-top: auto; padding-top: 12px; display: flex; flex-wrap: wrap; gap: 12px 18px; align-items: center; }
+.shelf-body .btn { padding-left: 18px; padding-right: 18px; }
+@media (prefers-reduced-motion: reduce) { .shelf-card:hover { transform: none; } }
 
 /* ===== Method steps ===== */
 .steps { display: grid; grid-template-columns: repeat(3, 1fr); border-top: 1px solid var(--line-strong); }
@@ -482,7 +501,7 @@ footer.site-footer { background: var(--black-2); padding-block: 64px 32px; borde
 }
 @media (max-width: 900px) { .hero-watermark { display: none; } }
 @media (max-width: 860px) {
-  .hero-grid, .problem-grid, .doors, .founder-grid, .final-grid, .mm-band, .grid-2 { grid-template-columns: 1fr; }
+  .hero-grid, .problem-grid, .founder-grid, .final-grid, .mm-band, .grid-2 { grid-template-columns: 1fr; }
   .grid-3, .path-steps { grid-template-columns: 1fr; }
   .hero-grid > .hero-card { display: none; }
   .hero-card--mobile { display: block; aspect-ratio: 16 / 10; margin: 0 0 26px; }
