@@ -156,16 +156,16 @@ const post = (base, p, key) => fetch(`${base}${p}`, {
 
   const c = await connect(base, 'mcp-edit', EDIT_KEY);
 
-  await ok('edit endpoint lists 5 lookups + 6 change tools, flagged correctly', async () => {
+  await ok('edit endpoint lists 5 lookups + 7 change tools, flagged correctly', async () => {
     const { tools } = await c.listTools();
     const names = tools.map((t) => t.name).sort();
     assert.deepStrictEqual(names, ['course_overview', 'find_member', 'get_member_progress', 'grant_course_access',
       'list_beta_testers', 'list_members', 'mark_module_complete', 'remove_course_access', 'review_capstone',
-      'set_modules_published', 'upsert_beta_tester']);
+      'set_modules_published', 'undo_course_completion', 'upsert_beta_tester']);
     const ro = tools.filter((t) => t.annotations.readOnlyHint === true).map((t) => t.name);
     assert.strictEqual(ro.length, 5);
     const destructive = tools.filter((t) => t.annotations.destructiveHint === true).map((t) => t.name).sort();
-    assert.deepStrictEqual(destructive, ['remove_course_access', 'set_modules_published']);
+    assert.deepStrictEqual(destructive, ['remove_course_access', 'set_modules_published', 'undo_course_completion']);
     assert.ok((await good(c, 'find_member', { query: 'carm' })).matches.length === 1);
   });
 
@@ -279,6 +279,38 @@ const post = (base, p, key) => fetch(`${base}${p}`, {
     assert.strictEqual((await get('courses/1p-clc/modules/2')).published, false);
     // dry run is audited too (it is a call on a change tool); refusals are not.
     assert.strictEqual(await auditCount(), before + 3);
+  });
+
+  await ok('undo_course_completion: dry run, removal, beta reset, real-completion guard', async () => {
+    await refused(c, 'undo_course_completion', { uid: 'carm1', courseId: '1p-clc' }, /no completion recorded/);
+    const seed = async () => {
+      await db.doc('users/carm1/courseCompletions/1p-clc').set({ courseSlug: '1p-clc', completedAt: new Date() });
+      await db.doc('reviewRequests/1p-clc__carm1').set({ uid: 'carm1', courseSlug: '1p-clc', status: 'pending' });
+    };
+    await seed();
+    assert.strictEqual((await get('betaTesters/carmela@example.com')).status, 'completed');
+
+    const dry = await good(c, 'undo_course_completion', { uid: 'carm1', courseId: 'life coach', dryRun: true });
+    assert.ok(dry.dryRun && dry.wouldChange.reviewRequest === 'removed' && dry.wouldChange.betaStatus === 'completed -> active');
+    assert.ok(dry.wouldChange.lessonsDone < dry.wouldChange.lessonsTotal);
+    assert.ok(await get('users/carm1/courseCompletions/1p-clc'));
+
+    const r = await good(c, 'undo_course_completion', { uid: 'carm1', courseId: '1p-clc' });
+    assert.ok(r.ok && r.completionRecord === 'removed');
+    assert.strictEqual(await get('users/carm1/courseCompletions/1p-clc'), null);
+    assert.strictEqual(await get('reviewRequests/1p-clc__carm1'), null);
+    const beta = await get('betaTesters/carmela@example.com');
+    assert.ok(beta.status === 'active' && beta.completedAt === undefined);
+    assert.strictEqual((await get('users/carm1/progress/1p-clc__m1')).notes, 'keep me');
+
+    // Every lesson finished, drafts included: the completion is real and is kept unless forced.
+    const lessons = (await db.collection('courses/1p-clc/modules').get()).docs.map((d) => d.id);
+    await Promise.all(lessons.map((id) => db.doc(`users/carm1/progress/1p-clc__m${id}`).set({ completed: true }, { merge: true })));
+    await seed();
+    await refused(c, 'undo_course_completion', { uid: 'carm1', courseId: '1p-clc' }, /finished all/);
+    assert.ok(await get('users/carm1/courseCompletions/1p-clc'));
+    await good(c, 'undo_course_completion', { uid: 'carm1', courseId: '1p-clc', force: true });
+    assert.strictEqual(await get('users/carm1/courseCompletions/1p-clc'), null);
   });
 
   await ok('every audit row names its tool, target and time; nothing sensitive in it', async () => {
