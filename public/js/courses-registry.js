@@ -568,6 +568,8 @@ export const COURSES = [
     ]
   },
   {
+    // Lessons live in Firestore (courses/mindset-foundations/modules). They
+    // are written by scripts/seed-mindset.js from scripts/mindset-content.
     slug: 'mindset-foundations',
     title: 'Mindset Foundations',
     short: 'Mindset',
@@ -577,8 +579,9 @@ export const COURSES = [
     category: 'Mindset & Personal Growth',
     price: 197,
     priceLabel: '$197',
+    contentSource: 'firestore',
     whatYoullLearn: [
-      'Take a mindset baseline assessment first — so the change you make is measurable, not a feeling.',
+      'Take a mindset baseline assessment first, so the change you make is measurable, not a feeling.',
       'See the operating system underneath your behavior: how beliefs drive decisions before you notice.',
       'Redefine success on your terms instead of inheriting someone else\'s scoreboard.',
       'Build a setback response that turns failure into data instead of identity.',
@@ -587,7 +590,7 @@ export const COURSES = [
     ],
     requirements: METHOD_REQUIREMENTS,
     includes: [
-      '5 modules of on-demand lessons',
+      '5 modules of short written lessons, plus Start Here and the 1% Challenge',
       'Baseline + final mindset self-assessments',
       'A rewirement practice after every module',
       '4-week 1% Challenge with daily tracking',
@@ -606,29 +609,29 @@ export const COURSES = [
       {
         title: 'Start Here: Your Baseline',
         lessons: [
-          { t: 'How this course works: Learn → Rewire → Measure', d: '4 min' },
-          { t: 'The Mindset Baseline Assessment', d: '10 min', kind: 'assessment' }
+          { t: 'How this course works: Learn, Rewire, Measure', d: '8 min' },
+          { t: 'The Mindset Baseline: ten statements, rated honestly', d: '10 min', kind: 'assessment' }
         ]
       },
       {
         title: 'The Five Foundations',
         lessons: [
-          { t: 'Module 1 — The Operating System: how beliefs drive behavior', d: '20 min' },
+          { t: 'Module 1: The Operating System. How beliefs drive behavior', d: '9 min' },
           { t: 'Rewirement: The decision replay', d: '8 min', kind: 'practice' },
-          { t: 'Module 2 — Success, Redefined: whose scoreboard are you on?', d: '22 min' },
+          { t: 'Module 2: Success, Redefined. Whose scoreboard are you on?', d: '10 min' },
           { t: 'Rewirement: Write your own definition', d: '10 min', kind: 'practice' },
-          { t: 'Module 3 — The Setback Response: failure as data', d: '20 min' },
+          { t: 'Module 3: The Setback Response. Failure as data', d: '9 min' },
           { t: 'Rewirement: The 24-hour reset rule', d: '8 min', kind: 'practice' },
-          { t: 'Module 4 — Self-Talk & Identity: the voice becomes the person', d: '22 min' },
+          { t: 'Module 4: Self-Talk and Identity. The voice becomes the person', d: '10 min' },
           { t: 'Rewirement: The evidence journal', d: '10 min', kind: 'practice' },
-          { t: 'Module 5 — The Consistency Loop: make showing up automatic', d: '20 min' },
+          { t: 'Module 5: The Consistency Loop. Make showing up automatic', d: '9 min' },
           { t: 'Rewirement: Your minimum daily rep', d: '8 min', kind: 'practice' }
         ]
       },
       {
         title: 'The 1% Challenge',
         lessons: [
-          { t: 'Choose your 4-week rewirement', d: '6 min', kind: 'practice' },
+          { t: 'Choose your 4-week rewirement and track it daily', d: '8 min', kind: 'practice' },
           { t: 'Retake the Mindset Baseline: measure the change', d: '10 min', kind: 'assessment' }
         ]
       }
