@@ -348,7 +348,7 @@ main, footer { position: relative; z-index: 1; }
 @media (prefers-reduced-motion: reduce) { .shelf-card:hover { transform: none; } }
 .shelf-dots { display: none; }
 /* Phones: the shelf is swiped, so the arrows give way to position dots and
-   the heading gets the full width. Primary buttons go full width and the
+   the heading gets the full width. Buttons keep their natural width, and the
    small links and chips grow to a comfortable tap size. */
 @media (max-width: 860px) {
   .shelf-nav { display: none; }
@@ -360,14 +360,12 @@ main, footer { position: relative; z-index: 1; }
   .shelf-card { flex-basis: 84vw; }
   .shelf-card:hover { transform: none; box-shadow: none; }
   .shelf-body { padding: 20px 20px 22px; }
-  .path-stack .btn { width: 100%; justify-content: center; text-align: center; }
+  .path-stack .btn { min-width: min(100%, 230px); }
   .path-stack .cta-row { gap: 6px 20px; }
   .path-stack .text-link { padding-top: 15px; }
   .path-stack .chip { min-height: 44px; display: inline-flex; align-items: center; padding: 0 14px; }
   .path-stack .small-muted a { display: inline-block; padding: 12px 0; }
   .door-member-copy > p { display: none; }
-  .door-member-cta { align-items: stretch; }
-  .door-member-cta .text-link { align-self: flex-start; }
 }
 
 /* ===== Method steps ===== */
@@ -561,7 +559,9 @@ footer.site-footer { background: var(--black-2); padding-block: 64px 32px; borde
   .symptoms a { grid-template-columns: 1fr auto; gap: 4px 16px; }
   .symptoms .what { grid-column: 1; }
   .symptoms .go { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
-  .hero-actions .btn { width: 100%; }
+  /* Stacked, but only as wide as the longer label needs: both buttons match
+     each other instead of stretching across the screen. */
+  .hero-actions { display: inline-grid; grid-template-columns: minmax(min(100%, 230px), auto); }
   .foot-top { grid-template-columns: 1fr; }
 }
 @media (prefers-reduced-motion: reduce) {
