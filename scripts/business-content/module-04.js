@@ -7,7 +7,7 @@ module.exports = {
   "id": 4,
   "title": "Boundaries and Capacity",
   "subtitle": "Protect the life the business is supposed to fund. Do the capacity math, then set one boundary.",
-  "pillar": "Module 4 · Boundaries",
+  "pillar": "Boundaries",
   "duration": "10 min read",
   "published": false,
   "html": `
@@ -27,14 +27,14 @@ module.exports = {
 <li><strong>Decide your working hours.</strong> How many hours a week do you want to work, in a normal week, in the life you are actually trying to build? Pick the number on purpose.</li>
 <li><strong>Subtract the hours that are not client work.</strong> Sales, marketing, administration, finances, planning, learning. For most small businesses this is a third to a half of the week, and it is the part owners forget.</li>
 <li><strong>Subtract a buffer.</strong> Things go wrong, people get sick and good opportunities appear. Hold back roughly a fifth of what remains.</li>
-<li><strong>What is left is your delivery capacity.</strong> Divide it by the real hours each client or project takes. You scored those in Module 3.</li>
+<li><strong>What is left is your delivery capacity.</strong> Divide it by the real hours each client or project takes. You scored those in Offers That Reflect You.</li>
 </ol>
 <p>Here is a round example. An owner wants to work 40 hours a week. Running the business takes 14. That leaves 26, and a buffer of 5 leaves 21 hours for delivery. If a typical client takes 3 hours a week, capacity is 7 clients. Not 10. Not "as many as I can get."</p>
 <p>That number is often a shock. It explains, in one line, why the weeks feel the way they do. An owner serving 10 clients on a capacity of 7 is not disorganized. They are 9 hours a week over, every week, and those 9 hours are coming from somewhere.</p>
 <blockquote>If you do not set your capacity, your most demanding client will set it for you.</blockquote>
 
 <h2>What capacity tells you about price</h2>
-<p>Capacity also finishes the pricing conversation from Module 3.</p>
+<p>Capacity also finishes the pricing conversation from Offers That Reflect You.</p>
 <p>If you can serve 7 clients well, then your income is roughly 7 times your price. If that total is not enough, working more hours is only one of the ways to close the gap, and it is the one that costs you the most. The others are raising the price, narrowing the scope so each client takes fewer hours, changing the offer or building something that does not depend on your time.</p>
 <p>This is why capacity comes before growth. Without the number, the only strategy available is "more," and more always comes out of your life.</p>
 

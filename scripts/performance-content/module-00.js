@@ -59,7 +59,17 @@ module.exports = {
 <h2>How to pace it</h2>
 <p>One module a week. Read the lesson on day one and run the rewirement for the rest of the week.</p>
 <p>The modules stack. Each one uses what the last one built, so resist the urge to read all five in a weekend. If you do, you will finish with five ideas and no structure, which is where you started.</p>
-<p>After the fifth module comes the 1% Challenge: four weeks of running your system daily, with a tracker. Then you retake the baseline. Start to finish, about ten weeks.</p>
+<p>After the five modules comes the 1% Challenge: four weeks of running your system daily, with a tracker. Then you retake the baseline. Start to finish, about ten weeks.</p>
+
+<h2>Finding your way around</h2>
+<p>Every lesson has the same tabs across the top.</p>
+<ul>
+<li><strong>Lesson</strong> is the reading.</li>
+<li><strong>Workbook</strong> is where you write. Your answers save to your account as you type, so they follow you from your phone to your laptop. Nobody else can see them.</li>
+<li><strong>Summary</strong> holds the key takeaways, for the week you want the idea back without rereading the whole lesson.</li>
+<li><strong>Tracker</strong> stays empty until the 1% Challenge at the end, where it becomes your daily checklist.</li>
+</ul>
+<p>When you have read a lesson and started its rewirement, use the button at the bottom of the page to mark it complete and move on. You can return to any lesson at any time from the module list.</p>
 
 <h2>Your baseline</h2>
 <p>The Workbook tab holds ten statements. Rate each from 1 to 5:</p>
@@ -83,10 +93,10 @@ module.exports = {
 <p>This course is education and personal development. It is not medical advice. The module on energy touches sleep, movement and food in general terms. If you have a health condition, or you are thinking about a significant change to how you sleep, eat or exercise, talk with a qualified professional first.</p>
 
 <h2>Your next one percent</h2>
-<p>Take the baseline now, before you open Module 1. It is the first rep of the course, and it is a small one on purpose.</p>`,
+<p>Take the baseline now, before you open The Discipline Myth. It is the first rep of the course, and it is a small one on purpose.</p>`,
   "workbook": {
     "reflection": "Where in your life are you already reliable without having to think about it? What is in place there, such as deadlines, other people or a routine, that is missing in the areas where you struggle to follow through?",
-    "action": "Rate all ten baseline statements from 1 to 5 based on the last thirty days. Add them up for a total out of 50 and write it down with today's date. Then put Module 1 on your calendar.",
+    "action": "Rate all ten baseline statements from 1 to 5 based on the last thirty days. Add them up for a total out of 50 and write it down with today's date. Then put the next lesson, The Discipline Myth, on your calendar.",
     "prompts": [
       ...BASELINE.map((s, i) => `Baseline ${i + 1} of 10. Rate 1 to 5: ${s}`),
       "My total out of 50, and today's date.",

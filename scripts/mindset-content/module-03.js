@@ -7,7 +7,7 @@ module.exports = {
   "id": 3,
   "title": "The Setback Response",
   "subtitle": "Failure is data. Here is how to read it and be back in motion within a day.",
-  "pillar": "Module 3 · Resilience",
+  "pillar": "Resilience",
   "duration": "9 min read",
   "published": false,
   "html": `
@@ -32,7 +32,7 @@ module.exports = {
 <p>The second is about you: <em>I am not good at this.</em></p>
 <p>They feel similar. They lead to opposite places. Decades of research on how people explain failure, including Carol Dweck's work on mindset, come back to this point. People who read failure as a verdict on a fixed trait tend to withdraw and avoid the next challenge. People who read it as information about a strategy or a skill that can be developed tend to adjust and try again.</p>
 <blockquote>"That did not work" is data. "I am not good at this" is a verdict. Only one of them tells you what to do next.</blockquote>
-<p>Notice which one you can act on. "That did not work" leads straight to a question: what would work better? "I am not good at this" leads nowhere. It is the same chain from Module 1, with a story that shuts the next action down.</p>
+<p>Notice which one you can act on. "That did not work" leads straight to a question: what would work better? "I am not good at this" leads nowhere. It is the same chain from The Operating System, with a story that shuts the next action down.</p>
 
 <h2>Being hard on yourself is not the same as being accountable</h2>
 <p>Many high performers believe their inner critic is what keeps them sharp. Ease up, the thinking goes, and standards will slip.</p>

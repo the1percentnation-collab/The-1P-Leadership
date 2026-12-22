@@ -7,7 +7,7 @@ module.exports = {
   "id": 3,
   "title": "The Daily Non-Negotiables",
   "subtitle": "The short list of actions you do on every kind of day, and the floor that keeps them alive.",
-  "pillar": "Module 3 · Standards",
+  "pillar": "Standards",
   "duration": "9 min read",
   "published": false,
   "html": `
@@ -54,7 +54,7 @@ module.exports = {
 <p>A useful test for a floor: could I do this sick, travelling and behind on everything? If not, lower it.</p>
 
 <h2>Give each one a home</h2>
-<p>A non-negotiable with no fixed time is still a wish. Use what you built in Module 2.</p>
+<p>A non-negotiable with no fixed time is still a wish. Use what you built in Systems Beat Willpower.</p>
 <p>Attach each one to something that already happens every day, in this form: <strong>After [something I already do], I will [non-negotiable].</strong> "After I pour my coffee, I write." "After I park at the office, I make my first call before I walk in." "After I close the laptop, I plan tomorrow."</p>
 <p>Put the important ones as early in the day as you can. Not because mornings are virtuous, but because the day has had less time to go sideways.</p>
 
@@ -69,7 +69,7 @@ module.exports = {
 <li><strong>Choose one to three.</strong> If you are unsure, choose one. You can add later. You cannot easily recover from starting with too many.</li>
 <li><strong>Set a target and a floor for each.</strong> Run the floor through the test: sick, travelling and behind.</li>
 <li><strong>Give each a home.</strong> Write the "After I, I will" sentence.</li>
-<li><strong>Remove one point of friction for each.</strong> Use what you practiced in Module 2.</li>
+<li><strong>Remove one point of friction for each.</strong> Use what you practiced in Systems Beat Willpower.</li>
 <li><strong>Mark it daily.</strong> A check on a calendar or in a notebook. Mark floor days and target days the same way. Both count.</li>
 </ol>
 <p>For this first week, aim only for the floor. Going past it is welcome and not required. You are proving to yourself that these happen every day, and nothing else.</p>

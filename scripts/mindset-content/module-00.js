@@ -59,8 +59,18 @@ module.exports = {
 <h2>How to pace it</h2>
 <p>One module a week is the pace this was designed for. Read the lesson on day one. Run the rewirement for the rest of the week. Then move on.</p>
 <p>You can go faster. People who rush it tend to collect ideas and skip the practice, which is the one part that changes anything. If you only have time for one thing in a given week, do the rewirement and skip the rereading.</p>
-<p>After module five comes the 1% Challenge: four weeks of practicing the one rewirement that moved you most, tracked daily. Then you retake the baseline and see the difference in your own handwriting.</p>
+<p>After the five modules comes the 1% Challenge: four weeks of practicing the one rewirement that moved you most, tracked daily. Then you retake the baseline and see the difference in your own handwriting.</p>
 <p>All in, that is about ten weeks. Not ten weeks of intensity. Ten weeks of small, deliberate repetitions, which is how an operating system actually changes.</p>
+
+<h2>Finding your way around</h2>
+<p>Every lesson has the same tabs across the top.</p>
+<ul>
+<li><strong>Lesson</strong> is the reading.</li>
+<li><strong>Workbook</strong> is where you write. Your answers save to your account as you type, so they follow you from your phone to your laptop. Nobody else can see them.</li>
+<li><strong>Summary</strong> holds the key takeaways, for the week you want the idea back without rereading the whole lesson.</li>
+<li><strong>Tracker</strong> stays empty until the 1% Challenge at the end, where it becomes your daily checklist.</li>
+</ul>
+<p>When you have read a lesson and started its rewirement, use the button at the bottom of the page to mark it complete and move on. You can return to any lesson at any time from the module list.</p>
 
 <h2>Your baseline</h2>
 <p>The Workbook tab holds ten statements. Rate each one from 1 to 5:</p>
@@ -84,10 +94,10 @@ module.exports = {
 <p>This course is education and personal development. It is not therapy and it is not medical advice. If what you are carrying is heavier than a course can hold, please bring in a licensed professional. Doing that is not a detour from this work. It is this work, done responsibly.</p>
 
 <h2>Your next one percent</h2>
-<p>Open the Workbook tab and take the baseline now, before you read Module 1. It is tempting to skip ahead to the content. Do not. In ten weeks, the number you write today is what turns "I think I have changed" into "I can show you."</p>`,
+<p>Open the Workbook tab and take the baseline now, before you read The Operating System. It is tempting to skip ahead to the content. Do not. In ten weeks, the number you write today is what turns "I think I have changed" into "I can show you."</p>`,
   "workbook": {
     "reflection": "Where in your life do the results look right from the outside but feel off on the inside? What do you think sits underneath that gap?",
-    "action": "Rate all ten baseline statements from 1 to 5 based on the last thirty days. Add them up for a total out of 50 and write it down with today's date. Then put Module 1 on your calendar.",
+    "action": "Rate all ten baseline statements from 1 to 5 based on the last thirty days. Add them up for a total out of 50 and write it down with today's date. Then put the next lesson, The Operating System, on your calendar.",
     "prompts": [
       ...BASELINE.map((s, i) => `Baseline ${i + 1} of 10. Rate 1 to 5: ${s}`),
       "My total out of 50, and today's date.",

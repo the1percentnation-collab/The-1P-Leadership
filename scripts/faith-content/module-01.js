@@ -9,7 +9,7 @@ module.exports = {
   "id": 1,
   "title": "Grounded Identity",
   "subtitle": "Who you are before what you produce, and how to find out what your identity is really resting on.",
-  "pillar": "Module 1 · Identity",
+  "pillar": "Identity",
   "duration": "9 min read",
   "published": false,
   "html": `

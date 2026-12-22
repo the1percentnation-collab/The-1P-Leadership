@@ -7,7 +7,7 @@ module.exports = {
   "id": 2,
   "title": "Success, Redefined",
   "subtitle": "Whose scoreboard are you on? Find out, then write your own definition.",
-  "pillar": "Module 2 · Direction",
+  "pillar": "Direction",
   "duration": "10 min read",
   "published": false,
   "html": `
@@ -16,7 +16,7 @@ module.exports = {
 <p>Most high performers know this quiet well and rarely mention it, because it sounds ungrateful. It is not ungrateful. It is information. It is telling you something about the scoreboard you have been playing on.</p>
 
 <h2>Where your definition came from</h2>
-<p>In Module 1 you saw that most beliefs are inherited. Your definition of success is the largest one.</p>
+<p>In The Operating System you saw that most beliefs are inherited. Your definition of success is the largest one.</p>
 <p>You did not sit down at twenty and design it. It was assembled for you, piece by piece. A parent who measured security in job titles. A school that ranked you. An industry with a clear ladder and a clear top. A feed full of other people's highlights. Each one handed you a way to keep score, and you were good at it, so you kept playing.</p>
 <p>None of those sources were wrong to care about what they cared about. The question is whether any of them asked what you care about. Usually nobody did. Including you.</p>
 

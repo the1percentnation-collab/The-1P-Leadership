@@ -48,15 +48,15 @@ module.exports = {
 <h2>How to run the 28 days</h2>
 <p><strong>Give it a fixed place in the day.</strong> Attach it to something you already do. "After I pour my coffee, I read my sentence." "After I close my laptop, I do my evening check." The same time and place each day.</p>
 <p><strong>Keep it small.</strong> Five to ten minutes. On a hard day, the smallest honest version counts in full. One sentence read slowly. One minute of quiet. Faithfulness in very little.</p>
-<p><strong>Track it.</strong> Open the Tracker tab in this lesson. It has 28 days and two lines. The first is your chosen practice. The second is the morning sentence from Module 1, which everyone keeps, because every other grounding stands on it. Tick each one on the day you do it. Your ticks are saved and follow you to any device.</p>
-<p><strong>When you miss, begin again.</strong> Leave the day blank and return the next morning. Do not make up for it and do not start the count over. A missed day is not a verdict. You already know that from Module 1. The practice of beginning again without shame may be the most important thing the challenge teaches.</p>
+<p><strong>Track it.</strong> Open the Tracker tab in this lesson. It has 28 days and two lines. The first is your chosen practice. The second is the morning sentence from Grounded Identity, which everyone keeps, because every other grounding stands on it. Tick each one on the day you do it. Your ticks are saved and follow you to any device.</p>
+<p><strong>When you miss, begin again.</strong> Leave the day blank and return the next morning. Do not make up for it and do not start the count over. A missed day is not a verdict. You already know that from Grounded Identity. The practice of beginning again without shame may be the most important thing the challenge teaches.</p>
 <p><strong>Keep your day of rest.</strong> The challenge does not replace it. On that day the practice is not a task. Let it be part of the rest.</p>
 <p><strong>Review weekly.</strong> Once a week, take ten minutes with three questions. Where did I see this practice change something? Where did I resist it? What do I need to adjust?</p>
 
 <h2>What to expect</h2>
 <p>The first week usually feels meaningful. The practice is fresh and you are paying attention.</p>
 <p>Somewhere in the second or third week it will become ordinary. You will read the sentence without feeling anything. The evening check will seem repetitive. You may wonder whether it is doing any good.</p>
-<p>This is the dry stretch from Module 4, in miniature. It is not a sign that something is wrong. It is where a practice stops being a new idea and starts becoming part of you. Roots grow where nobody can see them. Keep the practice and let the feelings do what they do.</p>
+<p>This is the dry stretch from Enduring Faithfully, in miniature. It is not a sign that something is wrong. It is where a practice stops being a new idea and starts becoming part of you. Roots grow where nobody can see them. Keep the practice and let the feelings do what they do.</p>
 <p>By the fourth week, watch for small evidence in ordinary moments. A criticism that did not flatten you the way it would have. A number you reported straight when it would have been easy to round. A hard conversation you had sooner. An evening when you actually rested. These are what the practice is for.</p>
 
 <h2>Retake the baseline</h2>
@@ -67,7 +67,7 @@ module.exports = {
 
 <h2>After the challenge</h2>
 <p>Keep the practice you built. When it has become part of your day, add the next one in the same way: one practice, a fixed place, 28 days. Within a few months you will have all four in place, and you will have built them the way anything lasting is built.</p>
-<p>Retake the baseline each quarter. And do not do this alone. Tell the person you named in Module 4 what you are practicing, and ask them to check in.</p>
+<p>Retake the baseline each quarter. And do not do this alone. Tell the person you named in Enduring Faithfully what you are practicing, and ask them to check in.</p>
 <p>The aim of all of this was never to become a more impressive leader. It was to become a more grounded one. Someone who knows who they are before the results come in, who can be trusted when it costs something, who serves without needing the credit and who is still standing, and still kind, after the long seasons. That is what The One Percent means by redefining success, realigning purpose and releasing potential.</p>
 
 <h2>If you lead a team</h2>

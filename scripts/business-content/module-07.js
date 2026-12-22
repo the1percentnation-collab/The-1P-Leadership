@@ -18,7 +18,7 @@ module.exports = {
   "duration": "8 min read",
   "published": false,
   "html": `
-<p>In Module 1 you wrote a sentence: "The misalignment costing me most is ___, and it costs me ___."</p>
+<p>In The Audit, Debriefed you wrote a sentence: "The misalignment costing me most is ___, and it costs me ___."</p>
 <p>Find it and read it again.</p>
 <p>Since you wrote it, you have worked on the parts of your business it touches. You may already have made progress. You may also have noticed that a real realignment, the kind that involves clients, prices or how you spend your weeks, does not get finished in a module. It takes sustained attention over a stretch of time.</p>
 <p>The 1% Challenge is that stretch.</p>
@@ -30,7 +30,7 @@ module.exports = {
 <blockquote>A business does not turn in a day. It turns a degree at a time.</blockquote>
 
 <h2>Choose your realignment</h2>
-<p>Start with the sentence from Module 1. For most people it is still the right choice. If the last five weeks have shown you something more important, choose that.</p>
+<p>Start with the sentence from The Audit, Debriefed. For most people it is still the right choice. If the last five weeks have shown you something more important, choose that.</p>
 <p>If you are unsure, your audit will tell you. Go back to your six pair scores and find the lowest.</p>
 <table>
 <thead><tr><th>If your lowest pair is...</th><th>Your realignment</th><th>A daily move looks like</th></tr></thead>
@@ -47,10 +47,10 @@ module.exports = {
 <h2>How to run the 28 days</h2>
 <p><strong>Fifteen minutes a day.</strong> Each working day, spend fifteen minutes on the next small step toward "done." Put it early, before delivery work takes over. If fifteen minutes is all you ever give it, that is seven hours across the challenge, spent on the most valuable change in your business.</p>
 <p><strong>Set a floor.</strong> On the days when everything goes wrong, the floor is five minutes, or one message sent. A floor day counts in full.</p>
-<p><strong>Hold your boundary.</strong> The second line of the tracker is the boundary you set in Module 4. A realignment built on an owner who is running over capacity will not hold.</p>
+<p><strong>Hold your boundary.</strong> The second line of the tracker is the boundary you set in Boundaries and Capacity. A realignment built on an owner who is running over capacity will not hold.</p>
 <p><strong>Track it.</strong> Open the Tracker tab in this lesson. It has 28 days and two lines. Tick each one on the day you do it. Your ticks are saved and follow you to any device. Weekends are yours to define: tick them if you work on it, and leave them blank if you do not.</p>
 <p><strong>Never miss twice.</strong> A blank working day is followed by a floor day.</p>
-<p><strong>Use the weekly review.</strong> You booked it in Module 6. Each week, ask what moved, what resisted and what the one adjustment is. Then set the next week's steps.</p>
+<p><strong>Use the weekly review.</strong> You booked it in The Aligned Operating Rhythm. Each week, ask what moved, what resisted and what the one adjustment is. Then set the next week's steps.</p>
 
 <h2>What will get in the way</h2>
 <p>It is worth knowing in advance where this gets hard.</p>
@@ -86,7 +86,7 @@ module.exports = {
     "days": 28
   },
   "workbook": {
-    "reflection": "Reread the sentence you wrote in Module 1 about the misalignment costing you most. What has already changed since you wrote it, and what is still standing in the way?",
+    "reflection": "Reread the sentence you wrote in The Audit, Debriefed about the misalignment costing you most. What has already changed since you wrote it, and what is still standing in the way?",
     "action": "Choose one realignment and write what \"done\" looks like in 28 days. Spend fifteen minutes on it each working day, hold your boundary, and tick the Tracker. Use your weekly review to set each week's steps. When the 28 days are done, run the twelve audit statements again here and compare.",
     "prompts": [
       "My one realignment for the next 28 days, and why this one.",

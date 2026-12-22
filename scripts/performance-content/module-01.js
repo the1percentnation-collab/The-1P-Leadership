@@ -7,7 +7,7 @@ module.exports = {
   "id": 1,
   "title": "The Discipline Myth",
   "subtitle": "Why willpower fails, what reliable people use instead, and where you are spending yours.",
-  "pillar": "Module 1 · Awareness",
+  "pillar": "Awareness",
   "duration": "9 min read",
   "published": false,
   "html": `
@@ -55,7 +55,7 @@ module.exports = {
 <li><strong>On day seven, rank them.</strong> Circle the three moments that showed up most often or cost you the most. Write them at the top of the page.</li>
 </ol>
 <p>The whole practice takes about eight minutes a day. You will miss plenty of moments, and that is fine. You are after the pattern, not a complete record.</p>
-<p>Keep your top three. They are the raw material for Module 2, where you will start removing them.</p>
+<p>Keep your top three. They are the raw material for Systems Beat Willpower, where you will start removing them.</p>
 
 <h2>Your next one percent</h2>
 <p>Create the note now and write your first line before the day ends. You have already had at least one of these moments today. Start with that one.</p>`,

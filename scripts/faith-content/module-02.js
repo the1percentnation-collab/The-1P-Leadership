@@ -9,7 +9,7 @@ module.exports = {
   "id": 2,
   "title": "Principle Over Performance",
   "subtitle": "How to hold the line when pressure says to cut the corner, and why the decision has to be made in advance.",
-  "pillar": "Module 2 · Integrity",
+  "pillar": "Integrity",
   "duration": "10 min read",
   "published": false,
   "html": `

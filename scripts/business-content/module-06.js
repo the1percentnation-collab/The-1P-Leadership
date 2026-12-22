@@ -7,7 +7,7 @@ module.exports = {
   "id": 6,
   "title": "The Aligned Operating Rhythm",
   "subtitle": "A weekly review and a quarterly reset that keep the business aligned when things get busy.",
-  "pillar": "Module 6 · Rhythm",
+  "pillar": "Rhythm",
   "duration": "9 min read",
   "published": false,
   "html": `
@@ -26,7 +26,7 @@ module.exports = {
 <p>Thirty minutes, once a week, at a fixed time. This is the most important appointment in the rhythm.</p>
 <p>It has four parts.</p>
 <h3>1. Update the three numbers</h3>
-<p>Your money, mission and life metrics from Module 5, and the actions behind them. Write this week's figures next to last week's. It takes five minutes and it is the whole reason the dashboard exists.</p>
+<p>Your three aligned metrics for money, mission and life, and the actions behind them. Write this week's figures next to last week's. It takes five minutes and it is the whole reason the dashboard exists.</p>
 <h3>2. Check the boundaries</h3>
 <p>Were they tested this week? Did they hold? A boundary that slipped once is information. One that slipped three times needs redesigning.</p>
 <h3>3. Review the yeses</h3>
@@ -40,8 +40,8 @@ module.exports = {
 <p>Between reviews, decisions keep arriving. A prospect wants something slightly outside your scope. A partner proposes a project. A client asks for a discount. These are the moments where drift begins, and they rarely wait for Friday.</p>
 <p>So you carry a short filter with you. Three questions, asked before any yes that commits your time or changes what you sell.</p>
 <ol>
-<li><strong>Does this fit who I serve and what I stand for?</strong> Check it against the position you wrote in Module 2.</li>
-<li><strong>Do I have the capacity, and what would I be saying no to?</strong> Check it against your number from Module 4.</li>
+<li><strong>Does this fit who I serve and what I stand for?</strong> Check it against the position you wrote in Values Into Value.</li>
+<li><strong>Do I have the capacity, and what would I be saying no to?</strong> Check it against your number from Boundaries and Capacity.</li>
 <li><strong>Does it move one of my three numbers without damaging another?</strong> Revenue that costs you your life number is a trade. Make it knowingly or not at all.</li>
 </ol>
 <p>Three yeses is an easy decision. Three noes is an easy decision. The mixed cases are the ones that matter, and the rule for those is simple: do not answer on the spot. "Let me look at that and come back to you tomorrow" is a complete sentence, and it is the single most useful thing an owner can learn to say.</p>
@@ -50,7 +50,7 @@ module.exports = {
 <p>Once a quarter, take half a day away from delivery. Out of the office if you can.</p>
 <p>The weekly review keeps you on course. The quarterly reset asks whether the course is still the right one. It has four parts as well.</p>
 <p><strong>Run the audit again.</strong> The same twelve statements. Compare the six pairs with last quarter's. Which rose, and which slipped?</p>
-<p><strong>Rescore your offers.</strong> The four tests from Module 3. Offers change, and so do you. Something that scored 17 a year ago may be a 12 today.</p>
+<p><strong>Rescore your offers.</strong> The four tests from Offers That Reflect You. Offers change, and so do you. Something that scored 17 a year ago may be a 12 today.</p>
 <p><strong>Recheck capacity and price.</strong> Has what you want from your week changed? Has the real time per client changed? Does the math still work?</p>
 <p><strong>Decide: stop, start, keep.</strong> One thing the business will stop doing. One thing it will start. One thing it will protect. Write them down, and put the first step for each on the calendar before you leave.</p>
 <p>The stop is the one that matters most and the one most often skipped. A business only has room for something new when something old has been put down.</p>

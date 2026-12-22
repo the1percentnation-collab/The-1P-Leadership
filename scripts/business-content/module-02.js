@@ -7,7 +7,7 @@ module.exports = {
   "id": 2,
   "title": "Values Into Value",
   "subtitle": "Turn what you stand for into positioning that sounds like you and draws the right clients.",
-  "pillar": "Module 2 · Positioning",
+  "pillar": "Positioning",
   "duration": "10 min read",
   "published": false,
   "html": `

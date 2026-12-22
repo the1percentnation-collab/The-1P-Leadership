@@ -60,9 +60,30 @@ function checkCoreCourse({ name, seed, contentDir, workflow, rewirements, entryE
     }
   });
 
+  ok('no lesson numbers itself or another lesson, because the player numbers them differently', () => {
+    // The player labels lessons by position and counts Start Here as Module 1.
+    // A lesson that called itself "Module 1" showed as "MODULE 2 · MODULE 1",
+    // and "before you read Module 1" pointed at the page the reader was on.
+    // Lessons name each other by title instead.
+    for (const l of lessons) {
+      const said = [l.pillar, l.title, l.subtitle, l.html, l.workbook.reflection, l.workbook.action, ...l.workbook.prompts, ...l.summary,
+        ...(l.tracker ? [l.tracker.title, l.tracker.intro, ...l.tracker.items] : [])].join(' ');
+      const hit = said.match(/\bmodules? (?:one|two|three|four|five|six|seven|eight|\d)\b/i);
+      assert.ok(!hit, `module ${l.id} says "${hit && hit[0]}"`);
+    }
+  });
+
   ok('every lesson is long enough for the publish workflow to accept it', () => {
-    // scripts/publish-modules.js refuses lessons under 5,000 characters.
-    for (const l of lessons) assert.ok(l.html.trim().length >= 5000, `module ${l.id} is ${l.html.trim().length} characters`);
+    // scripts/publish-modules.js refuses a lesson with under 5,000 characters
+    // of text. It counts the words on the page, not the markup, so this
+    // measures the same way: counting the tags passed four Start Here lessons
+    // the publish workflow would have turned away.
+    const textLength = (html) => String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().length;
+    const publish = fs.readFileSync(path.join(root, 'scripts/publish-modules.js'), 'utf8');
+    assert.ok(publish.includes("String(html || '').replace(/<[^>]+>/g, ' ').replace(/\\s+/g, ' ').trim().length"),
+      'publish-modules.js no longer measures lesson text this way; match it here');
+    assert.match(publish, /const MIN_HTML = 5000;/);
+    for (const l of lessons) assert.ok(textLength(l.html) >= 5000, `module ${l.id} has ${textLength(l.html)} characters of text`);
   });
 
   ok('every lesson is seeded as a draft, so seeding shows nothing on the site', () => {
@@ -151,6 +172,10 @@ function checkCoreCourse({ name, seed, contentDir, workflow, rewirements, entryE
     assert.match(core, /if \(blank\(live\.status\)\) course\.status = 'coming-soon';/);
     assert.match(core, /if \(typeof live\.price !== 'number'\) course\.price = price;/);
     assert.match(core, /\.\.\.\(keepPublished \? \{\} : \{ published: !!published \}\)/);
+    // A course record with no lesson count is listed; one with a count of 0
+    // is hidden. The seed has to leave the count behind, or a first seed puts
+    // an empty course on the site until the automation tick next runs.
+    assert.match(core, /published !== false\)\.length;\n\s+await courseRef\.set\(\{ publishedModuleCount \}, \{ merge: true \}\);/);
     assert.match(core, /const \{ id, published, baseline, \.\.\.rest \} = l;/);
     const wf = fs.readFileSync(path.join(root, workflow), 'utf8');
     assert.ok(wf.includes(`'${contentDir}/**'`), 'the workflow does not watch the lesson folder');

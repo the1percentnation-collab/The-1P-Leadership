@@ -7,7 +7,7 @@ module.exports = {
   "id": 5,
   "title": "The Consistency Loop",
   "subtitle": "Stop relying on motivation. Make showing up the default.",
-  "pillar": "Module 5 · Discipline",
+  "pillar": "Discipline",
   "duration": "9 min read",
   "published": false,
   "html": `
@@ -37,11 +37,11 @@ module.exports = {
 <p>Here is the design principle that changes everything: size the habit for your worst day, not your best one.</p>
 <p>On a great day, an hour at the gym is no problem. On the day your flight is delayed and you have slept four hours, an hour is not happening. If the hour is the standard, that day is a failure, and failures stack into quitting.</p>
 <p>So you set a floor. A <strong>minimum daily rep</strong>: the smallest version of the action that still counts. Two minutes of writing. One page read. Five push-ups. One sales call.</p>
-<p>The floor is not the goal. Most days you will go well past it. The floor is what keeps the chain intact on the days when everything else falls apart. And it does something larger, which you will recognize from Module 4. Every time you hit it, you add a line of evidence: <em>I am someone who shows up.</em> That identity is worth more than any single long session.</p>
+<p>The floor is not the goal. Most days you will go well past it. The floor is what keeps the chain intact on the days when everything else falls apart. And it does something larger, which you will recognize from Self-Talk and Identity. Every time you hit it, you add a line of evidence: <em>I am someone who shows up.</em> That identity is worth more than any single long session.</p>
 <p>This is what becoming one percent better every day actually means. Not a dramatic leap. A small rep you do not skip, compounding quietly.</p>
 
 <h2>Decide once</h2>
-<p>You met if-then plans in Module 3. They matter even more here. A large body of research on these plans, sometimes called implementation intentions, shows that people who specify when and where they will act follow through at markedly higher rates than people who only set a goal.</p>
+<p>You met if-then plans in The Setback Response. They matter even more here. A large body of research on these plans, sometimes called implementation intentions, shows that people who specify when and where they will act follow through at markedly higher rates than people who only set a goal.</p>
 <p>The format is: <strong>After [something I already do every day], I will [minimum rep].</strong></p>
 <p>"After I pour my first coffee, I will write for two minutes." "After I park at the office, I will make one prospecting call before I go in." "After I brush my teeth at night, I will write my evidence line."</p>
 <p>Attaching the new action to an existing one gives it a cue that is already reliable. You are not adding a new item to remember. You are extending something that already happens.</p>
@@ -54,7 +54,7 @@ module.exports = {
 <h2>Rewirement: Your minimum daily rep</h2>
 <p>Take eight minutes to set this up, then run it for seven days.</p>
 <ol>
-<li><strong>Pick one behavior.</strong> Choose the one that best supports the identity statement you wrote in Module 4. Only one. Adding three at once is how good intentions collapse.</li>
+<li><strong>Pick one behavior.</strong> Choose the one that best supports the identity statement you wrote in Self-Talk and Identity. Only one. Adding three at once is how good intentions collapse.</li>
 <li><strong>Shrink it.</strong> Define the minimum rep. It should take two minutes or less and feel almost too easy. If you would skip it on your worst day, it is still too big.</li>
 <li><strong>Anchor it.</strong> Write the sentence: "After I ___, I will ___."</li>
 <li><strong>Mark it.</strong> Each day you do it, make a visible mark. A check on a calendar is enough. The mark is the payoff that closes the loop.</li>
@@ -68,7 +68,7 @@ module.exports = {
     "reflection": "Think of a change you started strong on and then dropped. What interrupted it, and what did you tell yourself about the first day you missed?",
     "action": "Choose one behavior, shrink it to a minimum rep of two minutes or less, and anchor it: \"After I ___, I will ___.\" Do it daily for seven days, mark each day, and never miss twice.",
     "prompts": [
-      "The one behavior I am choosing, and the identity statement from Module 4 that it supports.",
+      "The one behavior I am choosing, and the identity statement from Self-Talk and Identity that it supports.",
       "My minimum daily rep: the smallest version that still counts, sized for my worst day.",
       "My anchor sentence: After I ___, I will ___.",
       "How I will mark each day I do it, and where that mark will live.",

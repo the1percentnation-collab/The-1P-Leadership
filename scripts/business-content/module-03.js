@@ -7,7 +7,7 @@ module.exports = {
   "id": 3,
   "title": "Offers That Reflect You",
   "subtitle": "Score what you sell, then decide what to keep, fix, reprice and retire.",
-  "pillar": "Module 3 · Offers",
+  "pillar": "Offers",
   "duration": "10 min read",
   "published": false,
   "html": `
@@ -63,7 +63,7 @@ module.exports = {
 <li><strong>Act on one.</strong> Choose the single decision that would make the biggest difference and take the first concrete step this week. Draft the new scope. Work out the new price. Remove the offer from your website. Write the note to the client.</li>
 </ol>
 <p>Each day this week, spend ten minutes on that one decision and record what you did.</p>
-<p>Look back at the misalignment you named in Module 1. There is a good chance it appears on this scorecard with a low score beside it.</p>
+<p>Look back at the misalignment you named in The Audit, Debriefed. There is a good chance it appears on this scorecard with a low score beside it.</p>
 
 <h2>Your next one percent</h2>
 <p>List every offer you sell in the Workbook tab, and next to each, write the first word that comes to mind when a new order for it arrives. Do that before you score anything. Those words are your energy scores, and they are already accurate.</p>`,

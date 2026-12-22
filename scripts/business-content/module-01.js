@@ -7,7 +7,7 @@ module.exports = {
   "id": 1,
   "title": "The Audit, Debriefed",
   "subtitle": "Where you drifted, how it happened, and the one misalignment that is costing you most.",
-  "pillar": "Module 1 · Awareness",
+  "pillar": "Awareness",
   "duration": "9 min read",
   "published": false,
   "html": `

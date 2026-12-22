@@ -7,7 +7,7 @@ module.exports = {
   "id": 2,
   "title": "Systems Beat Willpower",
   "subtitle": "Design your defaults so the right action is the easy one.",
-  "pillar": "Module 2 · Design",
+  "pillar": "Design",
   "duration": "10 min read",
   "published": false,
   "html": `

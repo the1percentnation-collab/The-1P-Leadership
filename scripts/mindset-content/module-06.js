@@ -23,7 +23,7 @@ module.exports = {
 <p>The 1% Challenge is what keeps that from happening here.</p>
 
 <h2>Why four weeks, and why one practice</h2>
-<p>In Module 5 you saw that a behavior takes months to become automatic, and that the early weeks matter most because that is when it is easiest to drop. Four more weeks of daily repetition will not finish the job. It will get you past the point where most people quit, with a record that proves you can keep going.</p>
+<p>In The Consistency Loop you saw that a behavior takes months to become automatic, and that the early weeks matter most because that is when it is easiest to drop. Four more weeks of daily repetition will not finish the job. It will get you past the point where most people quit, with a record that proves you can keep going.</p>
 <p>And you will do it with one practice. Only one.</p>
 <p>This is the hardest instruction in the course for high performers, who would prefer to keep all five going at once. Five practices at once is five decisions a day, and you already know what happens to plans that depend on that. One practice, done daily for 28 days, will change more than five practices done unevenly for ten.</p>
 <blockquote>One percent a day does not feel like much. That is exactly why it works.</blockquote>
@@ -44,7 +44,7 @@ module.exports = {
 
 <h2>How to run the 28 days</h2>
 <p>Everything you need, you have already practiced.</p>
-<p><strong>Anchor it.</strong> Write the sentence from Module 5: "After I ___, I will ___." Same time, same cue, every day.</p>
+<p><strong>Anchor it.</strong> Write the sentence from The Consistency Loop: "After I ___, I will ___." Same time, same cue, every day.</p>
 <p><strong>Keep it small.</strong> The daily rep should take five minutes or less. On a good day, do more. On a hard day, the minimum counts in full.</p>
 <p><strong>Track it.</strong> Open the Tracker tab in this lesson. It holds 28 days and two lines: your chosen rewirement and one line of evidence. Tick each one when it is done. Your ticks are saved and follow you to any device.</p>
 <p><strong>Never miss twice.</strong> If you miss a day, leave it blank and do the minimum the next day. Do not go back and fill it in. An honest tracker with gaps is more useful than a perfect one you cannot trust.</p>

@@ -75,6 +75,16 @@ module.exports = {
 </ul>
 <p>The pace is one module a week. With the four-week 1% Challenge at the end, the whole course runs about eleven weeks.</p>
 
+<h2>Finding your way around</h2>
+<p>Every lesson has the same tabs across the top.</p>
+<ul>
+<li><strong>Lesson</strong> is the reading.</li>
+<li><strong>Workbook</strong> is where you write. Your answers save to your account as you type, so they follow you from your phone to your laptop. Nobody else can see them.</li>
+<li><strong>Summary</strong> holds the key takeaways, for the week you want the idea back without rereading the whole lesson.</li>
+<li><strong>Tracker</strong> stays empty until the 1% Challenge at the end, where it becomes your daily checklist.</li>
+</ul>
+<p>When you have read a lesson and started its rewirement, use the button at the bottom of the page to mark it complete and move on. You can return to any lesson at any time from the module list.</p>
+
 <h2>Your Business Alignment Audit</h2>
 <p>The Workbook tab holds twelve statements, two for each module. Rate each from 1 to 5:</p>
 <table>
@@ -90,16 +100,16 @@ module.exports = {
 <p><strong>Answer for the business as it is today.</strong> Not the one in your plan, and not the one you describe at networking events.</p>
 <p><strong>Be more honest than is comfortable.</strong> It is easy to give yourself a 4 where a 2 is closer. Nobody sees this but you, and an inflated audit will only send you to the wrong module.</p>
 <p><strong>A low score is where the value is.</strong> Every 1 and 2 marks a place where realignment will pay you back.</p>
-<p>Add the twelve ratings for a total out of 60. Write it down with today's date. Module 1 will show you how to read it.</p>
+<p>Add the twelve ratings for a total out of 60. Write it down with today's date. The next lesson will show you how to read it.</p>
 
 <h2>One note before you begin</h2>
 <p>This course is business education and personal development. It is not legal, tax, accounting or financial advice. When a decision touches contracts, pricing law, taxes or how your business is set up, confirm it with a qualified professional.</p>
 
 <h2>Your next one percent</h2>
-<p>Run the audit now. It takes about fifteen minutes, and Module 1 is built on your answers.</p>`,
+<p>Run the audit now. It takes about fifteen minutes, and the next lesson is built on your answers.</p>`,
   "workbook": {
     "reflection": "Why did you start your business? Write the reasons as you would have given them at the time. Which of those reasons is the business delivering on today, and which has it quietly dropped?",
-    "action": "Rate all twelve audit statements from 1 to 5 for your business as it is today. Add them up for a total out of 60 and write it down with today's date. Then put Module 1 on your calendar.",
+    "action": "Rate all twelve audit statements from 1 to 5 for your business as it is today. Add them up for a total out of 60 and write it down with today's date. Then put the next lesson on your calendar.",
     "prompts": [
       ...BASELINE.map((s, i) => `Audit ${i + 1} of 12. Rate 1 to 5: ${s}`),
       "My total out of 60, and today's date.",

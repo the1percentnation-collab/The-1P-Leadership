@@ -10,7 +10,7 @@ module.exports = {
   "id": 4,
   "title": "Energy Management",
   "subtitle": "Time is fixed. Energy is not. Learn your pattern and keep performing through the hard weeks.",
-  "pillar": "Module 4 · Capacity",
+  "pillar": "Capacity",
   "duration": "10 min read",
   "published": false,
   "html": `
@@ -22,7 +22,7 @@ module.exports = {
 <h2>Time is not the constraint</h2>
 <p>Nearly all productivity advice is about time: how to find more of it, block it, protect it. Time matters. But everyone gets the same twenty-four hours, and they are not what separates a strong week from a weak one.</p>
 <p>What changes from hour to hour is what you bring to the time. Your focus, your patience, your ability to think clearly and to choose the harder option. That is energy, and unlike time, it rises and falls, and it responds to how you treat it.</p>
-<p>This matters for everything you have built so far. In Module 1 you saw that self-control drops when you are depleted. A well-designed day still falls apart if the person running it is exhausted. Energy is what the rest of the system runs on.</p>
+<p>This matters for everything you have built so far. In The Discipline Myth you saw that self-control drops when you are depleted. A well-designed day still falls apart if the person running it is exhausted. Energy is what the rest of the system runs on.</p>
 <blockquote>You cannot schedule your way out of an energy problem.</blockquote>
 
 <h2>Your energy has a shape</h2>
@@ -48,7 +48,7 @@ module.exports = {
 <p>It is worth naming the leaks as well, because some of them are easier to close than the tank is to fill.</p>
 <p><strong>Switching.</strong> Every time you jump between tasks, part of your attention stays behind on the last one. A day of constant switching is exhausting even when nothing in it was hard.</p>
 <p><strong>Open loops.</strong> Commitments you have not written down or scheduled keep running in the background. Getting them out of your head and onto a list or a calendar gives the energy back.</p>
-<p><strong>Decisions.</strong> You met this one in Module 1. Every default you have built since then is also an energy saving.</p>
+<p><strong>Decisions.</strong> You met this one in The Discipline Myth. Every default you have built since then is also an energy saving.</p>
 <p><strong>Conflict you are avoiding.</strong> An unresolved conversation can cost more energy across a week than the conversation itself would take.</p>
 
 <h2>The hard-week protocol</h2>

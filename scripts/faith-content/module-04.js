@@ -13,7 +13,7 @@ module.exports = {
   "id": 4,
   "title": "Enduring Faithfully",
   "subtitle": "Leadership for long seasons, and the practices that carry you when faith and work both get heavy.",
-  "pillar": "Module 4 · Endurance",
+  "pillar": "Endurance",
   "duration": "10 min read",
   "published": false,
   "html": `
@@ -56,7 +56,7 @@ module.exports = {
 
 <h2>Faithfulness when you do not feel it</h2>
 <p>There will be stretches when none of this produces any feeling at all. You rest, you pray, you show up, and it is dry.</p>
-<p>It helps to remember what you learned in Module 2. The measure is faithfulness, not results. That holds for your inner life as much as your outer work. Showing up to pray when you feel nothing is not hypocrisy. It is faithfulness in its plainest form.</p>
+<p>It helps to remember what you learned in Principle Over Performance. The measure is faithfulness, not results. That holds for your inner life as much as your outer work. Showing up to pray when you feel nothing is not hypocrisy. It is faithfulness in its plainest form.</p>
 <p>Galatians 6 urges believers not to grow weary in doing good, and adds a promise that there will be a harvest in due season for those who do not give up. The image is agricultural, and that matters. Between sowing and harvest there is a long stretch in which a field looks like nothing is happening. The farmer keeps working anyway, because he knows what season he is in.</p>
 <p>A dry season is still a season. It has an end. Your task within it is smaller than you fear. Not to feel differently. Only to keep doing the next faithful thing.</p>
 

@@ -7,7 +7,7 @@ module.exports = {
   "id": 4,
   "title": "Self-Talk and Identity",
   "subtitle": "The voice becomes the person. Change what it has to work with.",
-  "pillar": "Module 4 · Identity",
+  "pillar": "Identity",
   "duration": "10 min read",
   "published": false,
   "html": `
@@ -43,7 +43,7 @@ module.exports = {
 <p>It feels odd the first few times. It works because you already know how to speak well to other people. This simply lets you be one of them.</p>
 
 <h2>Build the case on purpose</h2>
-<p>Now the longer game. Remember confirmation bias from Module 1: your mind collects evidence for what it already believes and lets the rest pass. Right now it is doing that for the old story. Every stumble is logged. Most of the wins go unrecorded.</p>
+<p>Now the longer game. Remember confirmation bias from The Operating System: your mind collects evidence for what it already believes and lets the rest pass. Right now it is doing that for the old story. Every stumble is logged. Most of the wins go unrecorded.</p>
 <p>You are going to run that same bias in your favor, by keeping the record yourself.</p>
 <p>Start with the identity, stated plainly. Not a fantasy. A direction. "I am someone who keeps promises to myself." "I am someone who speaks up when it matters." "I am someone who finishes."</p>
 <p>Then look for proof. Small proof counts. In fact small proof is the point, because it is available every day. You do not become someone who finishes by completing one enormous project. You become that person by finishing the email, the workout and the hard conversation, and by noticing that you did.</p>
@@ -51,7 +51,7 @@ module.exports = {
 <h2>Rewirement: The evidence journal</h2>
 <p>This takes about ten minutes the first day and three minutes after that.</p>
 <ol>
-<li><strong>Choose one identity statement.</strong> One sentence beginning "I am someone who..." Pick the one that would change the most if you believed it. Look back at the rule you found in Module 1. Often your statement is its opposite.</li>
+<li><strong>Choose one identity statement.</strong> One sentence beginning "I am someone who..." Pick the one that would change the most if you believed it. Look back at the rule you found in The Operating System. Often your statement is its opposite.</li>
 <li><strong>Each evening, write one piece of evidence.</strong> One specific thing you did today that a person with that identity would do. Date it. Keep it factual: what you did, not how you felt about it.</li>
 <li><strong>No skipping for small.</strong> If the only evidence is that you made the call you did not want to make, write that. Small entries are still entries.</li>
 <li><strong>On day seven, read all seven aloud.</strong> Notice what it is like to hear a week of proof in a row.</li>

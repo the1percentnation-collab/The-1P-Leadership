@@ -7,7 +7,7 @@ module.exports = {
   "id": 1,
   "title": "The Operating System",
   "subtitle": "How beliefs drive your decisions before you notice, and how to catch one in the act.",
-  "pillar": "Module 1 · Awareness",
+  "pillar": "Awareness",
   "duration": "9 min read",
   "published": false,
   "html": `

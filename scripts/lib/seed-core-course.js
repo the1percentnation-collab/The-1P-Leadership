@@ -74,6 +74,17 @@ async function seedCourse({ slug, title, price, contentDir }) {
       `${keepPublished ? ', kept' : ''})`);
   }
 
+  // Every listing hides a course whose publishedModuleCount is 0 and shows one
+  // that has no count yet (isEmptyCourse in public/js/catalog-core.js). The
+  // automation tick keeps the count, but only when it next runs, so a course
+  // seeded for the first time would sit on the site as coming soon, with
+  // nothing in it, until then. Counted here from the lessons as they now
+  // stand, the way the course builder does on every save.
+  const mods = await courseRef.collection('modules').get();
+  const publishedModuleCount = mods.docs.filter((d) => (d.data() || {}).published !== false).length;
+  await courseRef.set({ publishedModuleCount }, { merge: true });
+  console.log(`Published lessons: ${publishedModuleCount} of ${mods.size}`);
+
   const last = lessons.length - 1;
   console.log(`\nSeeded. To open ${title}:`);
   console.log(`  1. Read it through: /courses.html?course=${slug}&preview=1`);

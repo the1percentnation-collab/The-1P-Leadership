@@ -64,6 +64,16 @@ module.exports = {
 <p><strong>Measure.</strong> You will take a short baseline today and take it again at the end. This is not a measure of your faith, and it is certainly not a measure of your standing with God. It is an honest look at how you have actually been operating, so that you can see change when it comes.</p>
 <p>The pace is one module a week, followed by the four-week 1% Challenge. About eight weeks in all.</p>
 
+<h2>Finding your way around</h2>
+<p>Every lesson has the same tabs across the top.</p>
+<ul>
+<li><strong>Lesson</strong> is the reading.</li>
+<li><strong>Workbook</strong> is where you write. Your answers save to your account as you type, so they follow you from your phone to your laptop. Nobody else can see them.</li>
+<li><strong>Summary</strong> holds the key takeaways, for the week you want the idea back without rereading the whole lesson.</li>
+<li><strong>Tracker</strong> stays empty until the 1% Challenge at the end, where it becomes your daily checklist.</li>
+</ul>
+<p>When you have read a lesson and started its rewirement, use the button at the bottom of the page to mark it complete and move on. You can return to any lesson at any time from the module list.</p>
+
 <h2>Your baseline</h2>
 <p>The Workbook tab holds eight statements. Rate each from 1 to 5:</p>
 <table>
@@ -86,10 +96,10 @@ module.exports = {
 <p>This course is education and personal development. It is not pastoral care, counseling or medical advice. If you are carrying something heavy, such as exhaustion that does not lift, a crisis of faith or thoughts of giving up, please do not carry it alone or wait for a course to address it. Talk with a pastor you trust, a licensed counselor or your doctor.</p>
 
 <h2>Your next one percent</h2>
-<p>Take the baseline now, before you open Module 1. Then, if it is your practice, pray over the two statements you scored lowest. Ask for the willingness to see them clearly.</p>`,
+<p>Take the baseline now, before you open Grounded Identity. Then, if it is your practice, pray over the two statements you scored lowest. Ask for the willingness to see them clearly.</p>`,
   "workbook": {
     "reflection": "When did you last feel that your worth as a person was riding on a result at work or in ministry? What happened to your peace, your patience and your decisions in that stretch?",
-    "action": "Rate all eight baseline statements from 1 to 5 based on the last thirty days. Add them up for a total out of 40 and write it down with today's date. Then put Module 1 on your calendar.",
+    "action": "Rate all eight baseline statements from 1 to 5 based on the last thirty days. Add them up for a total out of 40 and write it down with today's date. Then put the next lesson, Grounded Identity, on your calendar.",
     "prompts": [
       ...BASELINE.map((s, i) => `Baseline ${i + 1} of 8. Rate 1 to 5: ${s}`),
       "My total out of 40, and today's date.",

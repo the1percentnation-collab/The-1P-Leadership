@@ -10,7 +10,7 @@ module.exports = {
   "id": 5,
   "title": "Money, Mission and Metrics",
   "subtitle": "What you measure steers the business. Choose three numbers that keep growth pointed where you want to go.",
-  "pillar": "Module 5 · Measurement",
+  "pillar": "Measurement",
   "duration": "10 min read",
   "published": false,
   "html": `
@@ -21,7 +21,7 @@ module.exports = {
 <h2>What you measure is what you steer by</h2>
 <p>A number you look at every week does more than report on the business. It quietly directs it. You notice what moves the number. You do more of that. You make decisions, large and small, in its favor.</p>
 <p>This is useful when the number reflects what you want, and dangerous when it does not, because the steering happens without your noticing.</p>
-<p>Revenue is the clearest example. It counts every sale the same. The client who fits perfectly and the client who drains you add equally to it. The offer you scored 18 and the offer you scored 9 look identical. An owner who steers only by revenue will, over time, be pulled toward whatever sells, which is exactly the drift you found in Module 1.</p>
+<p>Revenue is the clearest example. It counts every sale the same. The client who fits perfectly and the client who drains you add equally to it. The offer you scored 18 and the offer you scored 9 look identical. An owner who steers only by revenue will, over time, be pulled toward whatever sells, which is exactly the drift you found in The Audit, Debriefed.</p>
 <p>Revenue is not a bad number. It is an incomplete one. Used alone, it measures how big the business is and tells you nothing about whether it is working for you.</p>
 <blockquote>Revenue tells you how big the business is. It does not tell you whether it is working.</blockquote>
 
@@ -37,7 +37,7 @@ module.exports = {
 <p>It does not need to be precise to be useful. A simple count kept honestly is far better than no count. Mission that is never measured tends to become a paragraph on the website and nothing more.</p>
 <h3>Life: is the business leaving me one?</h3>
 <p>This is the number almost nobody tracks, which is why it is the first to go.</p>
-<p>Hours worked in the week. Evenings or weekends you kept free. Days fully off this quarter. Dinners at home. Choose something that reflects the life you described in Module 4, and count it as seriously as you count sales.</p>
+<p>Hours worked in the week. Evenings or weekends you kept free. Days fully off this quarter. Dinners at home. Choose something that reflects the life you described in Boundaries and Capacity, and count it as seriously as you count sales.</p>
 <p>It may feel odd to put this on a business dashboard. Consider what it means to leave it off. If the business is measured every week and your life is never measured, then every trade between them will be settled in favor of the business. Not because you decided that. Because only one side was being counted.</p>
 
 <h2>Define enough</h2>

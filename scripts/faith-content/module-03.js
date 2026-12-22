@@ -9,7 +9,7 @@ module.exports = {
   "id": 3,
   "title": "Serving While Leading",
   "subtitle": "Serve the people you lead without giving up the authority to lead them.",
-  "pillar": "Module 3 · Service",
+  "pillar": "Service",
   "duration": "10 min read",
   "published": false,
   "html": `
@@ -29,7 +29,7 @@ module.exports = {
 <h2>The basin and the title</h2>
 <p>John 13 holds both halves together, and the details repay close reading.</p>
 <p>The account begins with what Jesus knew. He knew that the Father had put all things into his hands, and that he had come from God and was returning to God. With that knowledge, he got up from the table, took a towel and a basin, and washed his disciples' feet. This was the work of the lowest servant in the house.</p>
-<p>Notice the order. He served <em>because</em> he was secure in who he was and what he had been given. He had nothing to prove and nothing to protect, so he was free to take the lowest place. This is the grounded identity of Module 1, put to work. An insecure leader cannot serve this way. They need the status too much.</p>
+<p>Notice the order. He served <em>because</em> he was secure in who he was and what he had been given. He had nothing to prove and nothing to protect, so he was free to take the lowest place. This is grounded identity, the first of the four groundings, put to work. An insecure leader cannot serve this way. They need the status too much.</p>
 <p>Then notice what he says afterward. He tells them that they call him Teacher and Lord, and that they are right to, because that is what he is. Having just washed their feet, he does not disown his authority for a moment. He holds the basin and the title together.</p>
 <p>That is the model. Service did not cancel his authority, and authority did not excuse him from service. He led as one who serves, and he served as one who leads.</p>
 

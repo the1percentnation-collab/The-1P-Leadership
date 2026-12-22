@@ -7,7 +7,7 @@ module.exports = {
   "id": 5,
   "title": "The Compounding Review",
   "subtitle": "Twenty minutes a week that turn daily effort into steady improvement.",
-  "pillar": "Module 5 · Review",
+  "pillar": "Review",
   "duration": "9 min read",
   "published": false,
   "html": `
@@ -43,7 +43,7 @@ module.exports = {
 <h3>2. What worked?</h3>
 <p>Name one or two things that made the right action easier. The morning you prepared the night before. The call you made before going into the office. Most people skip this and go straight to what went wrong. Do not. What worked is what you want more of, and you will not repeat it if you never noticed it.</p>
 <h3>3. What got in the way?</h3>
-<p>Look at the misses and ask the design question from Module 2. Was the floor too high? Was the time wrong? Was there friction? Was it an energy problem, a dip you could have planned around?</p>
+<p>Look at the misses and ask the design question from Systems Beat Willpower. Was the floor too high? Was the time wrong? Was there friction? Was it an energy problem, a dip you could have planned around?</p>
 <p>The answer is not allowed to be "I need more discipline." If that is the best explanation you can find, look again. There is almost always something in the setup.</p>
 <h3>4. What is the one adjustment?</h3>
 <p>One. Change one thing for the coming week. Move a time. Lower a floor. Remove a point of friction. Add a recovery break before your dip.</p>
@@ -51,7 +51,7 @@ module.exports = {
 
 <h2>Look ahead for five minutes</h2>
 <p>Finish by opening next week's calendar. Where are the hard days? The travel, the late meeting, the deadline. Decide now which of those are floor days, and place your most important work in your peak hours on the days that have room.</p>
-<p>This is the hard-week protocol from Module 4 in miniature. A problem you can see on Sunday is a design question. The same problem met on Wednesday at 4pm is a crisis.</p>
+<p>This is the hard-week protocol from Energy Management in miniature. A problem you can see on Sunday is a design question. The same problem met on Wednesday at 4pm is a crisis.</p>
 
 <h2>Make the review itself a default</h2>
 <p>A weekly review is the easiest habit in this course to skip, because nothing breaks the week you skip it. The cost shows up a month later as drift.</p>
