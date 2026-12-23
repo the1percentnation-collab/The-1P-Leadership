@@ -14,6 +14,12 @@
 //
 // Every question is a statement rated 1 (strongly disagree) to 5 (strongly
 // agree). `reverse: true` flips it, so "I dread Monday" counts against.
+//
+// An assessment can bring its own answer choices in `scale` (an audit asks
+// "do you know...?" and offers "Yes, and I could prove it today" down to
+// "No"). Each choice still carries a value from 1 to 5, so scoring, saving
+// and the server are the same for every assessment. `audit: true` adds the
+// list of everything the person could not answer with the top choice.
 
 export const SCALE = [
   { value: 1, label: 'Strongly disagree' },
@@ -22,6 +28,17 @@ export const SCALE = [
   { value: 4, label: 'Agree' },
   { value: 5, label: 'Strongly agree' }
 ];
+
+/** The answer choices one assessment offers, in the order they are shown. */
+export function scaleFor(def) {
+  return def && Array.isArray(def.scale) && def.scale.length ? def.scale : SCALE;
+}
+
+/** The words for one stored answer. Empty when the value is not a choice. */
+export function answerLabel(def, value) {
+  const hit = scaleFor(def).find((o) => o.value === Number(value));
+  return hit ? hit.label : '';
+}
 
 export const CATEGORIES = [
   { key: 'self', label: 'Know Yourself', blurb: 'Where you stand right now, in honest numbers.' },
@@ -309,7 +326,47 @@ export function buildReport(def, result, answers) {
     strength,
     focus,
     secondary,
-    plan
+    plan,
+    gaps: answers ? gapsFor(def, answers) : null
+  };
+}
+
+/**
+ * An audit's findings: every question the person could not answer with the
+ * top choice, in the assessment's own order and grouped by area, with the
+ * answer they gave. "I think so" is a finding on purpose: an audit counts
+ * what can be shown, not what is assumed. Null unless `def.audit`.
+ *
+ *   total / open   questions answered, and how many of those are findings
+ *   tally          how many findings per answer, in the order choices show
+ *   areas          every area that has a finding, with its questions
+ */
+export function gapsFor(def, answers) {
+  if (!def || !def.audit || !answers) return null;
+  const top = Math.max(...scaleFor(def).map((o) => o.value));
+  const counts = {};
+  const byDim = {};
+  let total = 0;
+  let open = 0;
+  def.questions.forEach((q, i) => {
+    const raw = Number(answers[i]);
+    if (!(raw >= 1 && raw <= 5)) return;
+    const t = byDim[q.dim] || (byDim[q.dim] = { total: 0, items: [] });
+    total += 1;
+    t.total += 1;
+    if (raw >= top) return;
+    open += 1;
+    counts[raw] = (counts[raw] || 0) + 1;
+    t.items.push({ text: q.text, answer: answerLabel(def, raw), value: raw });
+  });
+  if (!total) return null;
+  return {
+    total,
+    open,
+    tally: scaleFor(def).filter((o) => o.value < top && counts[o.value])
+      .map((o) => ({ label: o.label, value: o.value, count: counts[o.value] })),
+    areas: def.dimensions.filter((d) => byDim[d.key] && byDim[d.key].items.length)
+      .map((d) => ({ key: d.key, label: d.label, total: byDim[d.key].total, items: byDim[d.key].items }))
   };
 }
 
@@ -383,7 +440,7 @@ export function driversFor(def, answers, dimKey) {
     const raw = Number(a[i]);
     if (!(raw >= 1 && raw <= 5)) return;
     const effect = q.reverse ? 6 - raw : raw;
-    rated.push({ text: q.text, answer: SCALE[raw - 1].label, effect, i });
+    rated.push({ text: q.text, answer: answerLabel(def, raw), effect, i });
   });
   const lifts = rated.filter((r) => r.effect >= 4).sort((x, y) => y.effect - x.effect || x.i - y.i).slice(0, 2);
   const drags = rated.filter((r) => r.effect <= 2).sort((x, y) => x.effect - y.effect || x.i - y.i).slice(0, 2);
@@ -499,6 +556,17 @@ export function validateAssessment(def) {
     need(def.cta.text === undefined || (typeof def.cta.text === 'string' && def.cta.text.length <= 400), 'cta text is text, 400 chars max');
     need(def.cta.early === undefined || typeof def.cta.early === 'boolean', 'cta early is true or false');
   }
+  if (def.scale !== undefined) {
+    const sc = Array.isArray(def.scale) ? def.scale : [];
+    need(sc.length >= 3 && sc.length <= 5, 'scale needs 3 to 5 choices');
+    need(sc.every((o) => o && Number.isInteger(o.value) && o.value >= 1 && o.value <= 5), 'scale values are whole numbers from 1 to 5');
+    need(new Set(sc.map((o) => o && o.value)).size === sc.length, 'scale values must be different');
+    need(sc.some((o) => o && o.value === 1) && sc.some((o) => o && o.value === 5), 'scale must include 1 and 5, so 0 and 100 can be reached');
+    need(sc.every((o) => o && typeof o.label === 'string' && o.label.trim() && o.label.length <= 40), 'scale labels are text, 40 chars max');
+    // A flipped answer could land on a value the scale does not offer.
+    need(!def.questions.some((q) => q.reverse), 'a custom scale cannot have reverse questions');
+  }
+  need(def.audit === undefined || (def.audit === true && def.mode === 'score'), 'audit is only true, on a score assessment');
   if (def.category === 'money') need(def.disclaimer, 'money assessments need a disclaimer');
   need(def.polarity === undefined || (def.mode === 'profile' && def.polarity === 'lower-better'), 'polarity is only lower-better, on a profile');
   if (def.polarity === 'lower-better') need(def.clearHeadline && def.clearSummary, 'lower-better needs clearHeadline and clearSummary');

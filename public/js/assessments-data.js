@@ -21,6 +21,7 @@ import faithLeader from './assessments/faith-leader.js';
 import teamAlignment from './assessments/team-alignment.js';
 import salesMindset from './assessments/sales-mindset.js';
 import financialReadiness from './assessments/financial-readiness.js';
+import financialAudit from './assessments/financial-audit.js';
 import moneyMindset from './assessments/money-mindset.js';
 import legacyProtection from './assessments/legacy-protection.js';
 
@@ -41,6 +42,7 @@ export const ASSESSMENTS = [
   teamAlignment,
   salesMindset,
   financialReadiness,
+  financialAudit,
   moneyMindset,
   legacyProtection
 ];

@@ -9,7 +9,7 @@
 import { getAssessment } from './assessments-data.js';
 import {
   SCALE, PROFILE_QUESTIONS, LEVELS, scoreAssessment, buildReport, bandFor, suggestEmail,
-  readingOf, levelLabelFor, toneFor, howToRead,
+  readingOf, levelLabelFor, toneFor, howToRead, scaleFor, answerLabel,
   isPriorityLead, cleanProfile, resultFromSaved, resultLabel
 } from './assessment-core.js';
 import { onAuthReady, signOut } from './auth.js';
@@ -46,6 +46,9 @@ const slug = /^assessments?$/.test(fromPath) || fromPath === 'assessment.html'
   ? new URLSearchParams(location.search).get('a')
   : fromPath;
 const def = getAssessment(slug);
+// The answers on offer: the assessment's own, or the agreement scale.
+const ownScale = !!(def && def.scale);
+const choices = scaleFor(def);
 
 // ── Campaign attribution (first touch this session) ────────────────────────
 function utm() {
@@ -81,14 +84,15 @@ function renderIntro() {
   const resume = !state.finished && Object.keys(state.answers).length > 0;
   const points = def.mode === 'profile'
     ? ['<b>Your result:</b> the type that fits you best, and what it means.', '<b>Your full profile</b> across every type.', '<b>Three actions</b> to start this week.']
-    : ['<b>Your score</b> out of 100, and what it means.', '<b>Your breakdown</b> across ' + def.dimensions.length + ' areas, with your weakest one named.', '<b>Three actions</b> to start this week.'];
+    : ['<b>Your score</b> out of 100, and what it means.', '<b>Your breakdown</b> across ' + def.dimensions.length + ' areas, with your weakest one named.',
+      def.audit ? '<b>Your list:</b> every question you could not confirm, in one place.' : '<b>Three actions</b> to start this week.'];
   $('s-intro').innerHTML = `
     <div class="eyebrow">Free assessment</div>
     <h1 class="display">${esc(def.title)}</h1>
     <p class="hook">${esc(def.hook)}</p>
     <p class="lead">${esc(def.intro || def.short)}</p>
     <div class="intro-meta">
-      <span class="pill">${def.questions.length} statements</span>
+      <span class="pill">${def.questions.length} ${ownScale ? 'questions' : 'statements'}</span>
       <span class="pill">${def.minutes} minutes</span>
       <span class="pill">Free</span>
     </div>
@@ -112,9 +116,27 @@ let advancing = null;
 function renderQuestion() {
   const i = Math.min(state.index, def.questions.length - 1);
   const q = def.questions[i];
-  $('q-count').textContent = `Statement ${i + 1} of ${def.questions.length}`;
+  $('q-count').textContent = `${ownScale ? 'Question' : 'Statement'} ${i + 1} of ${def.questions.length}`;
   $('q-bar').style.width = `${(i / def.questions.length) * 100}%`;
   $('q-text').textContent = q.text;
+  const tip = document.querySelector('.kbd-tip');
+  if (tip) tip.textContent = `Tip: press 1 to ${choices.length}`;
+  const qt = $('q-text');
+  const nav = () => {
+    qt.classList.remove('q-in'); void qt.offsetWidth; qt.classList.add('q-in');
+    $('q-back').style.visibility = i === 0 ? 'hidden' : 'visible';
+    $('q-restart').style.visibility = Object.keys(state.answers).length ? 'visible' : 'hidden';
+  };
+  // An assessment with its own answers shows them as a list, every label in
+  // view: the wording of each choice is part of the question.
+  if (ownScale) {
+    $('s-quiz').classList.add('has-choices');
+    $('q-scale').classList.add('choices');
+    $('q-scale').innerHTML = choices.map((s, n) =>
+      `<button type="button" class="choice" data-v="${s.value}" aria-pressed="${state.answers[i] === s.value}"><kbd>${n + 1}</kbd><span>${esc(s.label)}</span></button>`).join('');
+    $('q-scale').querySelectorAll('.choice').forEach((b) => b.addEventListener('click', () => answer(Number(b.dataset.v))));
+    return nav();
+  }
   // A labeled 5-point agreement scale, laid out as one row of circles from
   // disagree to agree. Same validated Likert scale; faster to tap than a
   // list, and every point keeps its label for screen readers and the hint.
@@ -134,18 +156,15 @@ function renderQuestion() {
     b.addEventListener('mouseleave', () => { const c = state.answers[state.index]; hint.textContent = c ? SCALE[c - 1].label : 'Tap the circle that fits'; });
     b.addEventListener('click', () => answer(Number(b.dataset.v)));
   });
-  const qt = $('q-text');
-  qt.classList.remove('q-in'); void qt.offsetWidth; qt.classList.add('q-in');
-  $('q-back').style.visibility = i === 0 ? 'hidden' : 'visible';
-  $('q-restart').style.visibility = Object.keys(state.answers).length ? 'visible' : 'hidden';
+  nav();
 }
 
 function answer(v) {
   const i = state.index;
   state.answers[i] = v;
   save();
-  $('q-scale').querySelectorAll('.dot').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === v)));
-  if ($('q-hint')) $('q-hint').textContent = SCALE[v - 1].label;
+  $('q-scale').querySelectorAll('[data-v]').forEach((b) => b.setAttribute('aria-pressed', String(Number(b.dataset.v) === v)));
+  if ($('q-hint')) $('q-hint').textContent = answerLabel(def, v);
   clearTimeout(advancing);
   advancing = setTimeout(() => {
     if (i + 1 < def.questions.length) {
@@ -176,8 +195,10 @@ $('q-back').addEventListener('click', () => {
 
 document.addEventListener('keydown', (e) => {
   if (!$('s-quiz').classList.contains('on') || e.metaKey || e.ctrlKey || e.altKey) return;
+  // The agreement scale is its own numbers; a list of choices is numbered
+  // in the order it is shown.
   const n = Number(e.key);
-  if (n >= 1 && n <= 5) answer(n);
+  if (Number.isInteger(n) && n >= 1 && n <= choices.length) answer(ownScale ? choices[n - 1].value : n);
   if (e.key === 'Backspace' || e.key === 'ArrowLeft') $('q-back').click();
 });
 
@@ -311,6 +332,32 @@ function driversBlock(a) {
   </ul></div>`;
 }
 
+// An audit's findings: how many questions the person could not confirm, and
+// every one of them under its area, in their own answers. It leads the
+// report, because the list is what the audit is for.
+function gapsPanel(rep, step) {
+  const g = rep.gaps;
+  if (!g) return '';
+  if (!g.open) {
+    return `<section class="panel gaps clear">
+      ${step('What you could not confirm')}
+      <div class="gap-count"><b>0</b><span>of ${g.total} left open</span></div>
+      <p>You could prove every item on this audit today. That is rare. Put a full review on your calendar once a year so it stays true.</p>
+    </section>`;
+  }
+  return `<section class="panel gaps">
+    ${step('What you could not confirm')}
+    <div class="gap-count"><b>${g.open}</b><span>of ${g.total} you could not prove today</span></div>
+    <ul class="gap-tally">${g.tally.map((t) => `<li class="v${t.value}"><b>${t.count}</b> ${esc(t.label)}</li>`).join('')}</ul>
+    <p>Each of these is a question your family would have to answer without you. "I think so" is on the list on purpose: until you can put your hand on the number or the document, it is an assumption.</p>
+    ${g.areas.map((a) => `<div class="gap-area">
+      <h4>${esc(a.label)} <small>${a.items.length} of ${a.total}</small></h4>
+      <ul class="gap-list">${a.items.map((x) => `<li><span>${esc(x.text)}</span><em class="v${x.value}">${esc(x.answer)}</em></li>`).join('')}</ul>
+    </div>`).join('')}
+    <p class="note">This list is the point of the audit. Print this page and bring it to a licensed professional. Every line is a question that deserves a real answer.</p>
+  </section>`;
+}
+
 // The gate: once the last question is answered, nothing of the result
 // shows until they give a name and email. The score, the breakdown and the
 // plan all open together after claimAssessment, which saves the lead to the
@@ -345,6 +392,7 @@ function renderTeaser() {
           <li>${isProfile ? 'Your type, and what it means for you' : 'Your score out of 100, and what it means for you'}</li>
           <li>Your breakdown across all ${def.dimensions.length} areas, with the exact answers behind each one</li>
           <li>${isProfile ? 'Your type in depth: its strengths, its blind spot and your runner-up' : 'Your strongest area, and the one to focus on first'}</li>
+          ${def.audit ? '<li>Every question you could not confirm, in one list you can print and bring to a professional</li>' : ''}
           <li>A week-by-week 30-day plan with specific actions</li>
           <li>A free portal account that saves this result, so you can retake it at day 30 and see what moved</li>
         </ul>
@@ -612,6 +660,8 @@ function renderFull(r, profile, status, answers) {
       </span>
     </div>
     <div id="since"></div>
+
+    ${gapsPanel(rep, step)}
 
     <section class="panel plan-cta no-print">
       <div class="eyebrow">Your next step</div>

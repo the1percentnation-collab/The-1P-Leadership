@@ -8,7 +8,7 @@ import { loadPure } from './_load-pure.mjs';
 
 const {
   validateAssessment, scoreAssessment, bandFor, headlineFor, buildReport, levelFor, nextBand, blendFor, driversFor, suggestEmail,
-  readingOf, levelLabelFor, toneFor, howToRead, resultFromSaved, resultLabel,
+  readingOf, levelLabelFor, toneFor, howToRead, resultFromSaved, resultLabel, scaleFor, answerLabel, gapsFor,
   isPriorityLead, segmentFor, cleanProfile, CATEGORIES
 } = await loadPure('assessment-core.js');
 const { ASSESSMENTS, getAssessment } = await loadPure('assessments-data.js');
@@ -388,6 +388,83 @@ ok('limiting beliefs: when nothing scores high, the result says so plainly', () 
   assert.ok(/Comfort Zone/.test(high.headline), high.headline);
   assert.strictEqual(high.focus.levelLabel, 'Strong hold');
   assert.strictEqual(high.focus.tone, 'watch');
+});
+
+// ── Audits: an assessment's own answers, and its findings ────────────────
+
+ok('an assessment without its own scale answers on the agreement scale', () => {
+  const a = getAssessment('burnout-check');
+  assert.deepStrictEqual(scaleFor(a).map((o) => o.value), [1, 2, 3, 4, 5]);
+  assert.strictEqual(answerLabel(a, 4), 'Agree');
+  assert.strictEqual(gapsFor(a, all(a, 1)), null);
+  assert.strictEqual(buildReport(a, scoreAssessment(a, all(a, 1)), all(a, 1)).gaps, null);
+});
+
+ok('a custom scale is checked: 3 to 5 choices, values 1 to 5 with both ends, no reverse questions', () => {
+  const fa = getAssessment('financial-audit');
+  const errs = (over) => validateAssessment(Object.assign({}, fa, over)).join(' | ');
+  assert.strictEqual(errs({}), '');
+  assert.ok(/3 to 5 choices/.test(errs({ scale: [{ value: 5, label: 'Yes' }, { value: 1, label: 'No' }] })));
+  assert.ok(/must include 1 and 5/.test(errs({ scale: [{ value: 4, label: 'Yes' }, { value: 3, label: 'Maybe' }, { value: 1, label: 'No' }] })));
+  assert.ok(/must be different/.test(errs({ scale: [{ value: 5, label: 'Yes' }, { value: 1, label: 'Maybe' }, { value: 1, label: 'No' }] })));
+  assert.ok(/whole numbers/.test(errs({ scale: [{ value: 5, label: 'Yes' }, { value: 2.5, label: 'Maybe' }, { value: 1, label: 'No' }] })));
+  assert.ok(/40 chars/.test(errs({ scale: [{ value: 5, label: 'Yes' }, { value: 3, label: '' }, { value: 1, label: 'No' }] })));
+  assert.ok(/reverse/.test(errs({ questions: fa.questions.map((q, i) => (i ? q : Object.assign({ reverse: true }, q))) })));
+  assert.ok(/audit is only true/.test(errs({ audit: 'yes' })));
+  assert.ok(/audit is only true/.test(validateAssessment(Object.assign({}, getAssessment('leadership-style'), { audit: true })).join(' | ')));
+});
+
+ok('the financial audit asks questions, offers proof down to no, and covers the six areas', () => {
+  const fa = getAssessment('financial-audit');
+  assert.strictEqual(fa.category, 'money');
+  assert.ok(fa.audit && fa.disclaimer);
+  assert.deepStrictEqual(fa.dimensions.map((d) => d.key), ['cashFlow', 'reserves', 'income', 'family', 'retirement', 'documents']);
+  assert.deepStrictEqual(fa.scale.map((o) => o.value), [5, 3, 2, 1]);
+  assert.ok(fa.questions.every((q) => /\?$/.test(q.text)), 'every item is a question');
+  assert.strictEqual(answerLabel(fa, 3), 'I think so');
+  assert.strictEqual(answerLabel(fa, 4), '', 'a value the scale does not offer has no words');
+});
+
+ok('audit findings: everything short of proof is listed, in order, under its area', () => {
+  const fa = getAssessment('financial-audit');
+  // Proof on cash flow, "I think so" on family, "No" everywhere else.
+  const answers = Object.fromEntries(fa.questions.map((q, i) => [i, q.dim === 'cashFlow' ? 5 : q.dim === 'family' ? 3 : 1]));
+  const g = gapsFor(fa, answers);
+  const n = (k) => fa.questions.filter((q) => q.dim === k).length;
+  assert.strictEqual(g.total, fa.questions.length);
+  assert.strictEqual(g.open, fa.questions.length - n('cashFlow'));
+  assert.deepStrictEqual(g.areas.map((a) => a.key), ['reserves', 'income', 'family', 'retirement', 'documents']);
+  assert.deepStrictEqual(g.tally, [
+    { label: 'I think so', value: 3, count: n('family') },
+    { label: 'No', value: 1, count: g.open - n('family') }
+  ]);
+  const fam = g.areas.find((a) => a.key === 'family');
+  assert.strictEqual(fam.total, n('family'));
+  assert.deepStrictEqual(fam.items.map((x) => x.text), fa.questions.filter((q) => q.dim === 'family').map((q) => q.text));
+  assert.ok(fam.items.every((x) => x.answer === 'I think so' && x.value === 3));
+  assert.deepStrictEqual(buildReport(fa, scoreAssessment(fa, answers), answers).gaps, g);
+  assert.strictEqual(buildReport(fa, scoreAssessment(fa, answers)).gaps, null, 'no answers, no list');
+});
+
+ok('audit: "I think so" to everything is the middle band with every question still open', () => {
+  const fa = getAssessment('financial-audit');
+  const r = scoreAssessment(fa, all(fa, 3));
+  assert.strictEqual(r.overall, 50);
+  assert.strictEqual(r.band.label, 'Partly Covered');
+  assert.strictEqual(gapsFor(fa, all(fa, 3)).open, fa.questions.length);
+  const proven = gapsFor(fa, all(fa, 5));
+  assert.strictEqual(proven.open, 0);
+  assert.deepStrictEqual([proven.tally, proven.areas], [[], []]);
+  assert.strictEqual(scoreAssessment(fa, all(fa, 5)).band.label, 'Prepared');
+  assert.strictEqual(scoreAssessment(fa, all(fa, 1)).band.label, 'Exposed');
+  assert.strictEqual(gapsFor(fa, {}), null, 'nothing answered, nothing to list');
+});
+
+ok('audit: the answers behind an area are quoted in the audit\'s own words', () => {
+  const fa = getAssessment('financial-audit');
+  const d = driversFor(fa, Object.fromEntries(fa.questions.map((_, i) => [i, i % 2 ? 5 : 1])), 'family');
+  assert.ok(d.lifts.length && d.lifts.every((x) => x.answer === 'Yes, and I could prove it today'));
+  assert.ok(d.drags.length && d.drags.every((x) => x.answer === 'No'));
 });
 
 // ── Segmenting ───────────────────────────────────────────────────────────

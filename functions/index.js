@@ -19289,6 +19289,7 @@ const ASSESSMENT_SLUGS = {
   'team-alignment': { title: 'The Team Alignment Assessment', category: 'team' },
   'sales-mindset': { title: 'The Sales Mindset Score', category: 'team' },
   'financial-readiness': { title: 'The Financial Readiness Score', category: 'money' },
+  'financial-audit': { title: 'The Financial Preparedness Audit', category: 'money' },
   'money-mindset': { title: 'What Is Your Money Personality?', category: 'money' },
   'legacy-protection': { title: 'The Legacy Protection Check', category: 'money' }
 };
