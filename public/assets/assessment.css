@@ -423,3 +423,46 @@ details.dim summary .tag{font-style:normal;font-family:var(--font-mono);font-siz
 .since-list li.up em{color:#8fb2ff;}
 .since-list li.down em{color:#ff6b6e;}
 .since a{color:var(--white);text-decoration:underline;}
+
+/* ── Audit: a list of answer choices, and the findings panel ─ */
+.scale > button.choice{min-height:60px;line-height:1.3;}
+.scale > button.choice[aria-pressed="true"] kbd{border-color:var(--red);color:var(--white);}
+.scale > button.choice:focus-visible{outline:2px solid var(--red);outline-offset:2px;}
+.panel.gaps{border-color:var(--border-red);background:linear-gradient(135deg,rgba(230,3,6,0.12),transparent 65%),var(--surface);}
+.panel.gaps.clear{border-color:rgba(21,94,239,0.4);background:linear-gradient(135deg,rgba(21,94,239,0.1),transparent 70%),var(--surface);}
+.panel.gaps > p{color:var(--gray-300);font-size:15px;max-width:640px;}
+.gap-count{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin:2px 0 12px;}
+.gap-count b{font-family:var(--font-display);font-weight:400;font-size:clamp(72px,14vw,104px);line-height:0.9;color:var(--red);}
+.gaps.clear .gap-count b{color:#9dbcff;}
+.gap-count span{font-size:20px;font-weight:500;color:var(--white);}
+.gap-tally{list-style:none;display:flex;flex-wrap:wrap;gap:8px;margin:0 0 16px;}
+.gap-tally li{font-family:var(--font-mono);font-size:11px;letter-spacing:0.08em;text-transform:uppercase;color:var(--gray-300);border:1px solid var(--border-strong);border-radius:999px;padding:6px 12px;}
+.gap-tally li b{color:var(--white);margin-right:4px;}
+.gap-area{margin-top:22px;border-top:1px solid var(--border);padding-top:16px;}
+.gap-area h4{display:flex;justify-content:space-between;align-items:baseline;gap:12px;font-size:16px;font-weight:600;margin-bottom:10px;}
+.gap-area h4 small{font-family:var(--font-mono);font-size:11px;font-weight:400;letter-spacing:0.08em;color:var(--gray-400);white-space:nowrap;}
+.gap-list{list-style:none;display:grid;gap:8px;}
+.gap-list li{display:flex;justify-content:space-between;align-items:flex-start;gap:14px;padding:12px 14px;border:1px solid var(--border);border-radius:10px;background:var(--surface-2);}
+.gap-list li > span{color:var(--gray-300);font-size:15px;}
+.gap-list em{flex:0 0 auto;font-style:normal;font-family:var(--font-mono);font-size:10px;letter-spacing:0.08em;text-transform:uppercase;white-space:nowrap;border-radius:999px;padding:4px 10px;margin-top:1px;
+  color:#e8e8e8;border:1px solid var(--border-strong);background:rgba(255,255,255,0.05);}
+.gap-list em.v1,.gap-list em.v2{color:#ff8a8c;border-color:rgba(230,3,6,0.45);background:rgba(230,3,6,0.1);}
+.gaps .note{margin-top:18px;color:var(--white);font-weight:500;}
+@media (max-width:560px){
+  .gap-list li{flex-direction:column;gap:8px;}
+  .gap-count span{font-size:17px;}
+  /* Two by two on a phone, so every choice sits above the fold and clear of
+     the cookie notice a first-time visitor still has open. */
+  .scale.choices{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;}
+  .scale > button.choice{min-height:66px;padding:12px 14px;font-size:14.5px;gap:10px;}
+  .has-choices .q-text{font-size:22px;margin:22px 0 18px;min-height:5.2em;}
+}
+@media (hover:none){ .scale > button.choice kbd{display:none;} }
+@media print{
+  .gap-count b{color:#B30205 !important;}
+  .gap-count span,.gap-area h4,.gap-tally li b{color:#111 !important;}
+  .gap-tally li,.gap-list li > span,.gap-list em,.gap-area h4 small{color:#333 !important;}
+  .gap-tally li,.gap-list li,.gap-list em{background:#fff !important;border:1px solid #ccc !important;}
+  .gap-area{break-inside:avoid;}
+  .panel.gaps{break-inside:auto;}
+}
