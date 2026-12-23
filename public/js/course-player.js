@@ -138,14 +138,18 @@ export function mountCoursePlayer(config) {
         </div>
         <a class="course-done-btn" href="${esc(config.reviewHref)}">★ Rate the course →</a>
       </div>` : '';
+    // A label that wraps on a phone keeps its arrow with the last word.
+    const arrow = (label) => esc(label).replace(/ →$/, '&nbsp;→');
     // Reaching the end with the course finished: the dead "✓ Course Complete"
     // button becomes the way to the certificate.
     const footCta = showCert
-      ? `<a class="cp-btn cp-btn-primary" href="${esc(config.certificateHref)}">Get your certificate →</a>`
-      : `<button class="cp-btn ${isDone ? 'cp-btn-done' : 'cp-btn-primary'}" id="cp-complete" ${isDone && isLast ? 'disabled' : ''}>${esc(completeLabel)}</button>`;
+      ? `<a class="cp-btn cp-btn-primary" href="${esc(config.certificateHref)}">${arrow('Get your certificate →')}</a>`
+      : `<button class="cp-btn ${isDone ? 'cp-btn-done' : 'cp-btn-primary'}" id="cp-complete" ${isDone && isLast ? 'disabled' : ''}>${arrow(completeLabel)}</button>`;
 
+    // is-finished: the panels below make the column taller than a phone
+    // screen, so styles.css lets it scroll there (and only there).
     return `
-      <div class="cp-module">
+      <div class="cp-module ${certPanel || reviewPanel ? 'is-finished' : ''}">
         <div class="cp-module-head">
           <div class="cp-module-head-row">
             <div class="cp-module-head-main">
@@ -227,6 +231,17 @@ export function mountCoursePlayer(config) {
     if (pane) pane.scrollTop = 0;
   }
 
+  // On a phone the finished column scrolls and its "Course complete" and
+  // review panels start below the lesson pane. At the moment of finishing,
+  // bring them up so the member lands on them. Does nothing where the column
+  // does not scroll (desktop) or the course is not finished.
+  function revealFinish() {
+    const col = container.querySelector('.cp-module.is-finished');
+    const panel = col && col.querySelector('.course-done');
+    if (!panel || getComputedStyle(col).overflowY !== 'auto') return;
+    col.scrollTop += panel.getBoundingClientRect().top - col.getBoundingClientRect().top - 8;
+  }
+
   function bindTabContent() {
     const mod = current();
     const activeTab = tabs.find((t) => t.id === state.tab) || tabs[0];
@@ -280,7 +295,7 @@ export function mountCoursePlayer(config) {
         complete.disabled = true;
         try { await progress.markComplete(mod.id); } catch (e) { console.warn('[course-player] markComplete failed', e); }
       }
-      if (!isLast) goTo(modules[i + 1].id); else render();
+      if (!isLast) goTo(modules[i + 1].id); else { render(); revealFinish(); }
     });
 
     bindTabContent();

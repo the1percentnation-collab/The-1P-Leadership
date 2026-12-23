@@ -218,6 +218,31 @@ const reachable = (page, sel) => page.evaluate((q) => {
   const hit = !!at && (at === el || el.contains(at));
   return { hit, top: r.top, bottom: r.bottom, vh: window.innerHeight, over: at ? (at.id ? '#' + at.id : '.' + String(at.className).split(' ')[0]) : 'nothing (off screen)' };
 }, sel);
+/**
+ * The finished last lesson on a phone: the review ask and the certificate
+ * panel can each be scrolled into view and tapped, and the footer (Previous
+ * and the certificate button) is on screen wherever the column is scrolled.
+ */
+async function finishScreenWorks(page, c, when) {
+  const footCert = `.cp-footbar a.cp-btn-primary[href="/certificate.html?course=${c.slug}"]`;
+  const footer = async (where) => {
+    for (const sel of ['#cp-prev', footCert]) {
+      const r = await reachable(page, sel);
+      assert(r.hit, `${when}, ${where}: ${sel} sits at ${Math.round(r.top)}-${Math.round(r.bottom)}px of a ${r.vh}px screen, under ${r.over}`);
+    }
+  };
+  await footer('before scrolling');
+  for (const kind of ['review', 'certificate']) {
+    const sel = `a.course-done-btn[href="/${kind}.html?course=${c.slug}"]`;
+    await page.locator(sel).scrollIntoViewIfNeeded();
+    const r = await reachable(page, sel);
+    assert(r.hit, `${when}: the ${kind} button sits at ${Math.round(r.top)}-${Math.round(r.bottom)}px of a ${r.vh}px screen, under ${r.over}`);
+    // Scrolled there by the column, not by the page sliding under the tab bar.
+    eq(await page.evaluate(() => Math.round(window.scrollY)), 0, `${when}: px the page itself scrolled to show the ${kind} button`);
+    await footer(`scrolled to the ${kind} button`);
+  }
+  assert((await noSidewaysScroll(page)) <= 1, `${when}: the finish screen scrolls sideways`);
+}
 const noSidewaysScroll = (page) => page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
 const text = (s) => s.replace(/<[^>]+>/g, ' ').replace(/&amp;/g, '&').replace(/\s+/g, ' ').trim();
 
@@ -370,6 +395,31 @@ for (const c of COURSES) {
     assert(b.hit, `the button sits at ${Math.round(b.top)}-${Math.round(b.bottom)}px of a ${b.vh}px screen, under ${b.over}`);
     const p = await reachable(page, '#cp-prev');
     assert(p.hit, `Previous sits under ${p.over}`);
+    // The whole button, not only its middle: a long label used to run on
+    // under the chat bubble in the corner.
+    const bar = await page.evaluate(() => {
+      const box = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom }; };
+      const fab = document.querySelector('.opn-fab');
+      return { btn: box(document.getElementById('cp-complete')), prev: box(document.getElementById('cp-prev')), fab: fab && box(fab), vw: window.innerWidth };
+    });
+    assert(bar.fab, 'the chat bubble is not on the page, so this check proves nothing');
+    const clear = bar.btn.right <= bar.fab.left || bar.btn.bottom <= bar.fab.top || bar.btn.top >= bar.fab.bottom;
+    assert(clear, `the Mark Complete button ends at ${Math.round(bar.btn.right)}px, under the chat bubble that starts at ${Math.round(bar.fab.left)}px`);
+    assert(bar.prev.right <= bar.btn.left, 'Previous and Mark Complete overlap');
+    // An ordinary lesson scrolls inside its own pane, and only there: the
+    // column around it stays fixed, with the footer at the bottom.
+    const scroll = await page.evaluate(() => {
+      const col = document.querySelector('.cp-module'); const pane = document.getElementById('cp-tab-content');
+      pane.scrollTop = 400; col.scrollTop = 400;
+      const out = { finished: col.classList.contains('is-finished'), colOver: col.scrollHeight - col.clientHeight, col: col.scrollTop, pane: pane.scrollTop, page: document.scrollingElement.scrollHeight - window.innerHeight };
+      pane.scrollTop = 0; col.scrollTop = 0;
+      return out;
+    });
+    assert(!scroll.finished, 'an unfinished lesson is laid out as the finish screen');
+    eq(scroll.colOver, 0, 'px the lesson column overflows by');
+    eq(scroll.col, 0, 'px the lesson column scrolled');
+    eq(scroll.pane, 400, 'px the lesson pane scrolled');
+    assert(scroll.page <= 1, `the page itself scrolls by ${scroll.page}px`);
   });
 
   await t(`member on a phone: ${c.title} workbook answers reach the account`, async () => {
@@ -410,11 +460,35 @@ for (const c of COURSES) {
     await page.waitForSelector(`a.cp-btn-primary[href="/certificate.html?course=${c.slug}"]`, { timeout: 15000 });
     assert((await page.textContent('.cp-module')).includes('Rate the course'), 'no review ask at the end');
     if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${c.slug}-phone-finish.png`) });
-    // On a phone the finish panel's own button is the way to the certificate.
-    // (The review ask and the footer below it are pushed off a screen this
-    // short; that is the shared player's layout, checked on the laptop below.)
-    const cert = await reachable(page, `a.course-done-btn[href="/certificate.html?course=${c.slug}"]`);
+    // The finish screen is taller than a phone: the lesson, the "Course
+    // complete" panel, the review ask and the footer. The column scrolls, and
+    // finishing lands on the panel, so its button is on screen untouched.
+    const certSel = `a.course-done-btn[href="/certificate.html?course=${c.slug}"]`;
+    const reviewSel = `a.course-done-btn[href="/review.html?course=${c.slug}"]`;
+    const cert = await reachable(page, certSel);
     assert(cert.hit, `the certificate button sits at ${Math.round(cert.top)}-${Math.round(cert.bottom)}px of a ${cert.vh}px screen, under ${cert.over}`);
+    await finishScreenWorks(page, c, 'after finishing');
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${c.slug}-phone-finish-review.png`) });
+
+    // Coming back to the finished lesson later (the 28-day tracker lives on
+    // it): it opens at the top like any lesson, with a pane tall enough to
+    // read, and the panels and footer are a scroll away.
+    await page.goto(`${ORIGIN}/courses?course=${c.slug}&module=${lastLesson.id}`);
+    eq(await settled(page, 'player'), 'player');
+    await playerAt(page, lastLesson.title);
+    await page.waitForSelector(reviewSel, { state: 'attached', timeout: 15000 });
+    const back = await page.evaluate(() => {
+      const col = document.querySelector('.cp-module'); const pane = document.getElementById('cp-tab-content');
+      return { top: col.scrollTop, pane: pane.clientHeight, paneScrolls: pane.scrollHeight > pane.clientHeight, paneTop: pane.getBoundingClientRect().top, vh: window.innerHeight };
+    });
+    eq(back.top, 0, 'px the finished lesson is scrolled on opening');
+    assert(back.pane >= 140 && back.paneScrolls, `the lesson pane is ${back.pane}px tall on the finished lesson`);
+    assert(back.paneTop < back.vh * 0.6, `the lesson pane starts at ${Math.round(back.paneTop)}px of a ${back.vh}px screen`);
+    if (SHOTS) await page.screenshot({ path: path.join(SHOTS, `${c.slug}-phone-finish-return.png`) });
+    await finishScreenWorks(page, c, 'on coming back');
+    // And the review ask is a real tap away.
+    await page.tap(reviewSel);
+    await page.waitForURL((u) => u.pathname.startsWith('/review') && u.searchParams.get('course') === c.slug, { timeout: 15000 });
     const done = await admin(async (db) => (await getDocs(collection(db, `users/${memberUid}/progress`))).docs
       .filter((d) => d.id.startsWith(`${c.slug}__m`) && d.data().completed).length);
     eq(done, c.lessons.length, 'completed lessons on the account');
