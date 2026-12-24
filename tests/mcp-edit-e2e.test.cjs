@@ -77,6 +77,10 @@ async function seed() {
   b.set(db.doc('courses/focus/modules/1'), { title: 'Focus One', sortOrder: 1, published: true, html: LONG });
   b.set(db.doc('courses/1p-clc-leader'), { title: '1P Certified Leader Coach', status: 'live' });
   b.set(db.doc('config/membership'), { includedSlugs: ['focus'] });
+  b.set(db.doc('books/i-cant-audio'), { title: "I Can't", format: 'audio', status: 'live', tracks: [] });
+  b.set(db.doc('products/icant-audiobook'), { name: "I Can't: The Audiobook", type: 'digital', price: 9.99, status: 'live', grantsBooks: ['i-cant-audio'] });
+  b.set(db.doc('products/icant-paperback'), { name: "I Can't: Signed Paperback", type: 'physical', requiresShipping: true, price: 20, status: 'live' });
+  b.set(db.doc('coupons/TAKEN'), { code: 'TAKEN', percentOff: 20, appliesTo: null, redemptions: 3, active: true });
 
   b.set(db.doc('users/carm1'), { displayName: 'Carmela Ruiz', email: 'carmela@example.com', enrolledCourseSlugs: ['1p-clc'] });
   b.set(db.doc('users/carm1/progress/1p-clc__m1'), { completed: true, completedAt: new Date(), notes: 'keep me' });
@@ -156,10 +160,10 @@ const post = (base, p, key) => fetch(`${base}${p}`, {
 
   const c = await connect(base, 'mcp-edit', EDIT_KEY);
 
-  await ok('edit endpoint lists 5 lookups + 6 change tools, flagged correctly', async () => {
+  await ok('edit endpoint lists 5 lookups + 7 change tools, flagged correctly', async () => {
     const { tools } = await c.listTools();
     const names = tools.map((t) => t.name).sort();
-    assert.deepStrictEqual(names, ['course_overview', 'find_member', 'get_member_progress', 'grant_course_access',
+    assert.deepStrictEqual(names, ['course_overview', 'create_promo_code', 'find_member', 'get_member_progress', 'grant_course_access',
       'list_beta_testers', 'list_members', 'mark_module_complete', 'remove_course_access', 'review_capstone',
       'set_modules_published', 'upsert_beta_tester']);
     const ro = tools.filter((t) => t.annotations.readOnlyHint === true).map((t) => t.name);
@@ -278,6 +282,51 @@ const post = (base, p, key) => fetch(`${base}${p}`, {
     assert.deepStrictEqual(u.unpublished, ['2']);
     assert.strictEqual((await get('courses/1p-clc/modules/2')).published, false);
     // dry run is audited too (it is a call on a change tool); refusals are not.
+    assert.strictEqual(await auditCount(), before + 3);
+  });
+
+  await ok('create_promo_code: one item only, free codes are capped and digital, never overwrites', async () => {
+    const before = await auditCount();
+    const free = { code: 'danielaudio', percentOff: 100, productId: 'audiobook', maxUses: 1 };
+    await refused(c, 'create_promo_code', { ...free, code: 'no spaces' }, /3 to 40 characters/);
+    await refused(c, 'create_promo_code', { code: 'X1Y', percentOff: 100, maxUses: 1 }, /exactly one item/);
+    await refused(c, 'create_promo_code', { ...free, courseId: 'focus' }, /exactly one item/);
+    await refused(c, 'create_promo_code', { ...free, maxUses: undefined }, /needs maxUses/);
+    await refused(c, 'create_promo_code', { ...free, productId: 'paperback' }, /cannot be given away/);
+    await refused(c, 'create_promo_code', { ...free, productId: "i can't" }, /matches several products/);
+    await refused(c, 'create_promo_code', { ...free, productId: 'nope' }, /No product matches/);
+    await refused(c, 'create_promo_code', { ...free, expiresOn: '2020-01-01' }, /already passed/);
+    await refused(c, 'create_promo_code', { ...free, expiresOn: '2031-02-31' }, /real date/);
+    await refused(c, 'create_promo_code', { ...free, code: 'taken' }, /already exists/);
+    assert.strictEqual((await get('coupons/TAKEN')).redemptions, 3, 'an existing code is left exactly as it was');
+    assert.strictEqual(await get('coupons/DANIELAUDIO'), null);
+    assert.strictEqual(await auditCount(), before, 'refusals write nothing');
+
+    const r = await good(c, 'create_promo_code', free);
+    assert.strictEqual(r.code, 'DANIELAUDIO');
+    assert.strictEqual(r.discount, 'Free (comp)');
+    assert.strictEqual(r.validFor, "I Can't: The Audiobook");
+    assert.strictEqual(r.link, 'https://the1pnation.com/listen?book=i-cant-audio&promo=DANIELAUDIO');
+    assert.strictEqual(r.emailSent, false);
+    // The shape checkout's resolveCoupon and the Manage Store table read.
+    const d = await get('coupons/DANIELAUDIO');
+    assert.deepStrictEqual(
+      { code: d.code, percentOff: d.percentOff, amountOff: d.amountOff, appliesTo: d.appliesTo, maxRedemptions: d.maxRedemptions, redemptions: d.redemptions, active: d.active, expiresAt: d.expiresAt, createdBy: d.createdBy },
+      { code: 'DANIELAUDIO', percentOff: 100, amountOff: null, appliesTo: { kind: 'product', ids: ['icant-audiobook'] }, maxRedemptions: 1, redemptions: 0, active: true, expiresAt: null, createdBy: 'mcp-edit' });
+    assert.ok(d.createdAt);
+    await refused(c, 'create_promo_code', free, /already exists/);
+
+    // A discount for a course: no cap needed, expiry runs through that day in Chicago, no listen link.
+    const p = await good(c, 'create_promo_code', { code: 'FOCUS-20', percentOff: 20, courseId: 'focus tax', expiresOn: '2031-03-05' });
+    assert.strictEqual(p.discount, '20% off');
+    assert.strictEqual(p.validFor, 'The Focus Tax');
+    assert.strictEqual(p.maxUses, null);
+    assert.ok(!('link' in p));
+    const f = await get('coupons/FOCUS-20');
+    assert.deepStrictEqual(f.appliesTo, { kind: 'course', ids: ['focus'] });
+    assert.strictEqual(f.expiresAt.toDate().toISOString(), '2031-03-06T05:59:59.000Z');
+    // A paperback can still carry a discount, just not a free code.
+    await good(c, 'create_promo_code', { code: 'PAPER10', percentOff: 10, productId: 'icant-paperback' });
     assert.strictEqual(await auditCount(), before + 3);
   });
 
