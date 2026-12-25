@@ -14,6 +14,7 @@
 //   review_capstone         approve a recorded session or send it back
 //   upsert_beta_tester      add a tester or update their details and status
 //   set_modules_published   publish or unpublish lessons of a course
+//   create_promo_code       a promo or free code for one course or product
 //
 // Every change writes one row to mcpAuditLog (Admin SDK only; no client rule
 // grants access to it) with the tool, its arguments, who it touched and what
@@ -22,13 +23,21 @@
 const { z } = require('zod');
 const data = require('./data');
 const certCore = require('../cert-core');
+const audioCore = require('../audio-core');
 
 const AUDIT_COLLECTION = 'mcpAuditLog';
 const ACTOR = 'mcp-edit';
 const MIN_LESSON_CHARS = 5000;
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SITE = 'https://the1pnation.com';
+// The same alphabet the promo code form on Manage Store keeps.
+const CODE_RE = /^[A-Z0-9][A-Z0-9_-]{2,39}$/;
+// Central Standard Time. A code that expires "on" a day runs through the end
+// of that day in Chicago (an hour past midnight in summer, never short).
+const CHICAGO_OFFSET_HOURS = 6;
 
 const CHANGE = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false };
+const CREATE = { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false };
 const REMOVAL = { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false };
 
 /** A refusal the caller should read, as opposed to a server fault. */
@@ -437,10 +446,126 @@ function registerEditTools(server, db, deps) {
       result: { ok: true, course: c.title, [published ? 'published' : 'unpublished']: toChange.map((l) => l.id), lessons: report.map((l) => ({ ...l, state: toChange.some((t) => t.id === l.id) ? (published ? 'published' : 'draft') : l.state })) }
     };
   });
+
+  // ── Promo codes ──────────────────────────────────────────────────────────
+
+  async function product(query) {
+    const snap = await db.collection('products').get();
+    const all = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    const q = data.lower(query);
+    const exact = all.filter((p) => data.lower(p.id) === q || data.lower(p.name) === q);
+    const hits = exact.length ? exact
+      : all.filter((p) => data.lower(p.name).includes(q) || data.lower(p.id).includes(q));
+    if (!hits.length) throw new Refusal(`No product matches "${query}". Nothing was changed.`);
+    if (hits.length > 1) {
+      throw new Refusal(`"${query}" matches several products: ${hits.map((p) => p.name || p.id).join('; ')}. `
+        + 'Say which one. Nothing was changed.');
+    }
+    return hits[0];
+  }
+
+  /** YYYY-MM-DD → the last second of that day in Chicago, or a Refusal. */
+  function endOfDay(expiresOn) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(expiresOn || '').trim());
+    const day = m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
+    if (!day || day.getUTCMonth() !== +m[2] - 1 || day.getUTCDate() !== +m[3]) {
+      throw new Refusal('expiresOn must be a real date written as YYYY-MM-DD. Nothing was changed.');
+    }
+    const at = new Date(day.getTime() + (24 + CHICAGO_OFFSET_HOURS) * 3600 * 1000 - 1000);
+    if (at.getTime() <= Date.now()) throw new Refusal('That expiry date has already passed. Nothing was changed.');
+    return at;
+  }
+
+  tool('create_promo_code', {
+    title: 'Create promo code',
+    description: 'Create a promo code for ONE course or ONE product, live at checkout the moment it is made. '
+      + 'percentOff 100 makes a free (comp) code: the person pays nothing and never sees a payment page. A '
+      + 'free code must carry maxUses, and on a product it only works for a digital library product such as '
+      + 'the audiobook (items that ship cannot be given away by code). Never replaces an existing code. For '
+      + 'the audiobook the result includes a link that applies the code; share that link with the person. '
+      + 'No email is sent.',
+    inputSchema: {
+      code: z.string().min(3).max(40).describe('The code, e.g. DANIELAUDIO. Letters, numbers, dashes, underscores.'),
+      percentOff: z.number().int().min(1).max(100).describe('Percent off. 100 means free.'),
+      productId: z.string().min(1).max(200).optional().describe('Product id or name, e.g. "audiobook". Give this or courseId.'),
+      courseId: z.string().min(1).max(200).optional().describe('Course slug or title. Give this or productId.'),
+      maxUses: z.number().int().min(1).max(10000).optional().describe('How many times it can be redeemed. Required for a free code.'),
+      expiresOn: z.string().max(10).optional().describe('Last day it works, YYYY-MM-DD (Chicago). Omit for no expiry.')
+    },
+    annotations: CREATE
+  }, async ({ code, percentOff, productId, courseId, maxUses, expiresOn }) => {
+    const id = String(code || '').trim().toUpperCase();
+    if (!CODE_RE.test(id)) {
+      throw new Refusal('A code is 3 to 40 characters: letters, numbers, dashes or underscores, starting with a letter or number. Nothing was changed.');
+    }
+    if (!!productId === !!courseId) {
+      throw new Refusal('Name exactly one item the code is for: a productId or a courseId. Nothing was changed.');
+    }
+    const free = percentOff === 100;
+    if (free && !maxUses) {
+      throw new Refusal('A free code needs maxUses, so it cannot be passed around without limit. Nothing was changed.');
+    }
+    const expiresAt = expiresOn ? endOfDay(expiresOn) : null;
+
+    let scope;
+    let validFor;
+    let link = null;
+    if (productId) {
+      const p = await product(productId);
+      validFor = p.name || p.id;
+      // createProductCheckout refuses a 100% code on anything else, so a code
+      // made here for a shipped item would only fail in the buyer's hands.
+      if (free && !audioCore.isDigitalLibraryProduct(p)) {
+        throw new Refusal(`${validFor} cannot be given away with a code: only a digital library product such as `
+          + 'the audiobook can be free. Use a percentOff below 100. Nothing was changed.');
+      }
+      scope = { kind: 'product', ids: [p.id] };
+      const books = audioCore.productBooks(p);
+      if (books.length === 1) {
+        const b = await db.collection('books').doc(books[0]).get();
+        if (b.exists && audioCore.isAudioBook(b.data())) {
+          link = `${SITE}/listen?book=${encodeURIComponent(books[0])}&promo=${encodeURIComponent(id)}`;
+        }
+      }
+    } else {
+      const { c } = await course(courseId);
+      validFor = c.title;
+      scope = { kind: 'course', ids: [c.slug] };
+    }
+
+    // create(), not set(): a code somebody already holds is never overwritten.
+    try {
+      await db.collection('coupons').doc(id).create({
+        code: id,
+        percentOff,
+        amountOff: null,
+        appliesTo: scope,
+        maxRedemptions: maxUses || null,
+        redemptions: 0,
+        active: true,
+        expiresAt,
+        createdAt: FV.serverTimestamp(),
+        createdBy: ACTOR
+      });
+    } catch (e) {
+      if (e && (e.code === 6 || /already exists/i.test(String(e.message)))) {
+        throw new Refusal(`The code ${id} already exists. Pick another code. Nothing was changed.`);
+      }
+      throw e;
+    }
+    return {
+      target: { code: id, ...scope },
+      result: {
+        ok: true, code: id, discount: free ? 'Free (comp)' : `${percentOff}% off`, validFor,
+        maxUses: maxUses || null, expires: expiresAt ? data.isoChicago(expiresAt) : null,
+        ...(link ? { link } : {}), emailSent: false
+      }
+    };
+  });
 }
 
 const EDIT_INSTRUCTIONS = ' This connector can also change data: grant or remove course access, mark a module '
-  + 'complete, review a capstone, add or update a beta tester, and publish or unpublish lessons. Look the '
+  + 'complete, review a capstone, add or update a beta tester, publish or unpublish lessons, and create a promo or free code. Look the '
   + 'member up first and confirm who and what before making a change. Every change is recorded in an audit log. '
   + 'A response containing notDone means nothing was changed; relay its reason.';
 

@@ -73,7 +73,7 @@ cd tests && npm run e2e:mcp       # emulator: every tool via the MCP client, 401
 
 ## Edit connector (`/mcp-edit`)
 
-A second endpoint that has every lookup above plus six tools that change data. It is a separate
+A second endpoint that has every lookup above plus seven tools that change data. It is a separate
 Cloud Function (`mcpEdit`) with its own key, so the read-only key can never change anything.
 
 | Tool | What it changes |
@@ -84,6 +84,7 @@ Cloud Function (`mcpEdit`) with its own key, so the read-only key can never chan
 | `review_capstone` | Approves a submitted recorded session or sends it back with feedback. |
 | `upsert_beta_tester` | Adds a tester or updates name, phone, note, cohort, courses, status. Never grants access. |
 | `set_modules_published` | Publishes or unpublishes lessons. Refuses lessons under 5,000 characters. Has a dry run. |
+| `create_promo_code` | Creates a promo code for one course or one product. `percentOff` 100 is a free (comp) code and must carry `maxUses`. Never overwrites a code. For the audiobook it returns a `/listen?book=...&promo=CODE` link. |
 
 Rules it follows:
 
@@ -107,4 +108,4 @@ Set-up:
 To switch all editing off, disable the secret's version in Secret Manager and redeploy, or remove the
 connector in claude.ai. The read-only connector keeps working either way.
 
-Test: `cd tests && npm run e2e:mcp-edit` (12 checks against the Firestore emulator).
+Test: `cd tests && npm run e2e:mcp-edit` (13 checks against the Firestore emulator).

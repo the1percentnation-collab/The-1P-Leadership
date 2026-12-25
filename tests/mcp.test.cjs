@@ -96,8 +96,8 @@ ok('change tools live only in edit.js and are never marked read-only', () => {
   const edit = fs.readFileSync(fn('mcp/edit.js'), 'utf8');
   assert.ok(!/readOnlyHint: true/.test(edit));
   const tools = edit.match(/^  tool\('/gm) || [];
-  const flagged = edit.match(/annotations: (CHANGE|REMOVAL)/g) || [];
-  assert.strictEqual(tools.length, 6);
+  const flagged = edit.match(/annotations: (CHANGE|REMOVAL|CREATE)/g) || [];
+  assert.strictEqual(tools.length, 7);
   assert.strictEqual(flagged.length, tools.length);
   // The read endpoint builds its server without `edit`, so none are registered.
   const idx = fs.readFileSync(fn('mcp/index.js'), 'utf8');
