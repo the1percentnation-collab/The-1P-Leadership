@@ -568,6 +568,8 @@ export const COURSES = [
     ]
   },
   {
+    // Lessons live in Firestore (courses/mindset-foundations/modules). They
+    // are written by scripts/seed-mindset.js from scripts/mindset-content.
     slug: 'mindset-foundations',
     title: 'Mindset Foundations',
     short: 'Mindset',
@@ -577,8 +579,9 @@ export const COURSES = [
     category: 'Mindset & Personal Growth',
     price: 197,
     priceLabel: '$197',
+    contentSource: 'firestore',
     whatYoullLearn: [
-      'Take a mindset baseline assessment first — so the change you make is measurable, not a feeling.',
+      'Take a mindset baseline assessment first, so the change you make is measurable, not a feeling.',
       'See the operating system underneath your behavior: how beliefs drive decisions before you notice.',
       'Redefine success on your terms instead of inheriting someone else\'s scoreboard.',
       'Build a setback response that turns failure into data instead of identity.',
@@ -587,7 +590,7 @@ export const COURSES = [
     ],
     requirements: METHOD_REQUIREMENTS,
     includes: [
-      '5 modules of on-demand lessons',
+      '5 modules of short written lessons, plus Start Here and the 1% Challenge',
       'Baseline + final mindset self-assessments',
       'A rewirement practice after every module',
       '4-week 1% Challenge with daily tracking',
@@ -606,35 +609,39 @@ export const COURSES = [
       {
         title: 'Start Here: Your Baseline',
         lessons: [
-          { t: 'How this course works: Learn → Rewire → Measure', d: '4 min' },
-          { t: 'The Mindset Baseline Assessment', d: '10 min', kind: 'assessment' }
+          { t: 'How this course works: Learn, Rewire, Measure', d: '8 min' },
+          { t: 'The Mindset Baseline: ten statements, rated honestly', d: '10 min', kind: 'assessment' }
         ]
       },
       {
         title: 'The Five Foundations',
         lessons: [
-          { t: 'Module 1 — The Operating System: how beliefs drive behavior', d: '20 min' },
+          { t: 'Module 1: The Operating System. How beliefs drive behavior', d: '9 min' },
           { t: 'Rewirement: The decision replay', d: '8 min', kind: 'practice' },
-          { t: 'Module 2 — Success, Redefined: whose scoreboard are you on?', d: '22 min' },
+          { t: 'Module 2: Success, Redefined. Whose scoreboard are you on?', d: '10 min' },
           { t: 'Rewirement: Write your own definition', d: '10 min', kind: 'practice' },
-          { t: 'Module 3 — The Setback Response: failure as data', d: '20 min' },
+          { t: 'Module 3: The Setback Response. Failure as data', d: '9 min' },
           { t: 'Rewirement: The 24-hour reset rule', d: '8 min', kind: 'practice' },
-          { t: 'Module 4 — Self-Talk & Identity: the voice becomes the person', d: '22 min' },
+          { t: 'Module 4: Self-Talk and Identity. The voice becomes the person', d: '10 min' },
           { t: 'Rewirement: The evidence journal', d: '10 min', kind: 'practice' },
-          { t: 'Module 5 — The Consistency Loop: make showing up automatic', d: '20 min' },
+          { t: 'Module 5: The Consistency Loop. Make showing up automatic', d: '9 min' },
           { t: 'Rewirement: Your minimum daily rep', d: '8 min', kind: 'practice' }
         ]
       },
       {
         title: 'The 1% Challenge',
         lessons: [
-          { t: 'Choose your 4-week rewirement', d: '6 min', kind: 'practice' },
+          { t: 'Choose your 4-week rewirement and track it daily', d: '8 min', kind: 'practice' },
           { t: 'Retake the Mindset Baseline: measure the change', d: '10 min', kind: 'assessment' }
         ]
       }
     ]
   },
   {
+    // Lessons live in Firestore (courses/business-alignment/modules). They
+    // are written by scripts/seed-business.js from scripts/business-content.
+    // Inside the course the baseline is "the Business Alignment Audit", so it
+    // is not mistaken for the free 45-minute Alignment Audit for teams.
     slug: 'business-alignment',
     title: 'Business Alignment',
     short: 'Business',
@@ -644,29 +651,30 @@ export const COURSES = [
     category: 'Business & Purpose',
     price: 297,
     priceLabel: '$297',
+    contentSource: 'firestore',
     whatYoullLearn: [
-      'Run the alignment audit first — a baseline of where your business and your values diverge.',
+      'Run the Business Alignment Audit first: a baseline of where your business and your values diverge.',
       'Translate your values into offers, pricing, and positioning that feel like you.',
       'Set boundaries and capacity limits that protect the life the business is supposed to fund.',
       'Connect money, mission, and metrics so growth doesn\'t drift you off course.',
-      'Install an operating rhythm — weekly and quarterly — that keeps the business aligned by default.',
+      'Install an operating rhythm, weekly and quarterly, that keeps the business aligned by default.',
       'Finish with the 4-week 1% Challenge and a re-run audit that shows the realignment.'
     ],
     requirements: [
       'A business, side hustle, or serious business idea to apply the work to.',
-      '15–20 minutes a day for the rewirement practices, plus one honest audit at the start and end.',
-      'A willingness to change what the audit reveals — including offers and prices.'
+      '15 to 20 minutes a day for the rewirement practices, plus one honest audit at the start and end.',
+      'A willingness to change what the audit reveals, including offers and prices.'
     ],
     includes: [
-      '6 modules of on-demand lessons',
-      'The Alignment Audit (baseline + final)',
+      '6 modules of short written lessons, plus Start Here and the 1% Challenge',
+      'The Business Alignment Audit (baseline + final)',
       'A rewirement practice after every module',
       '4-week 1% Challenge with daily tracking',
       'Lifetime access on desktop and mobile'
     ],
     description: [
       'Plenty of businesses grow while their owners shrink. This course is for builders who want the ' +
-      'other thing: a business that reflects their values and sustains their life — and still performs.',
+      'other thing: a business that reflects their values and sustains their life, and still performs.',
       METHOD_PARAGRAPH,
       'Six modules walk the full realignment: audit where you actually are, turn values into value, ' +
       'rebuild offers, set capacity boundaries, wire money to mission with honest metrics, and install ' +
@@ -675,50 +683,54 @@ export const COURSES = [
     ],
     curriculum: [
       {
-        title: 'Start Here: The Alignment Audit',
+        title: 'Start Here: The Business Alignment Audit',
         lessons: [
-          { t: 'How this course works: Learn → Rewire → Measure', d: '4 min' },
-          { t: 'The Alignment Audit — your baseline', d: '15 min', kind: 'assessment' }
+          { t: 'How this course works: Learn, Rewire, Measure', d: '8 min' },
+          { t: 'The Business Alignment Audit: twelve statements, your baseline', d: '15 min', kind: 'assessment' }
         ]
       },
       {
         title: 'Realign the Business',
         lessons: [
-          { t: 'Module 1 — The Alignment Audit, debriefed: where you drifted', d: '22 min' },
+          { t: 'Module 1: The Audit, Debriefed. Where you drifted', d: '9 min' },
           { t: 'Rewirement: Name the one misalignment costing you most', d: '10 min', kind: 'practice' },
-          { t: 'Module 2 — Values Into Value: positioning that feels like you', d: '25 min' },
+          { t: 'Module 2: Values Into Value. Positioning that feels like you', d: '10 min' },
           { t: 'Rewirement: Rewrite one piece of your messaging', d: '12 min', kind: 'practice' },
-          { t: 'Module 3 — Offers That Reflect You', d: '25 min' },
+          { t: 'Module 3: Offers That Reflect You. Keep, fix, reprice or retire', d: '10 min' },
           { t: 'Rewirement: The offer alignment scorecard', d: '12 min', kind: 'practice' },
-          { t: 'Module 4 — Boundaries & Capacity: protect the life the business funds', d: '22 min' },
+          { t: 'Module 4: Boundaries and Capacity. Protect the life the business funds', d: '10 min' },
           { t: 'Rewirement: Set one boundary this week', d: '8 min', kind: 'practice' },
-          { t: 'Module 5 — Money, Mission & Metrics', d: '25 min' },
+          { t: 'Module 5: Money, Mission and Metrics. Three numbers to steer by', d: '10 min' },
           { t: 'Rewirement: Your three aligned metrics', d: '10 min', kind: 'practice' },
-          { t: 'Module 6 — The Aligned Operating Rhythm', d: '22 min' },
+          { t: 'Module 6: The Aligned Operating Rhythm. Weekly and quarterly', d: '9 min' },
           { t: 'Rewirement: Book your weekly alignment review', d: '8 min', kind: 'practice' }
         ]
       },
       {
         title: 'The 1% Challenge',
         lessons: [
-          { t: 'Choose your 4-week rewirement', d: '6 min', kind: 'practice' },
-          { t: 'Re-run the Alignment Audit: measure the shift', d: '15 min', kind: 'assessment' }
+          { t: 'Twenty-eight days on your one realignment, tracked daily', d: '8 min', kind: 'practice' },
+          { t: 'Run the Business Alignment Audit again: measure the shift', d: '15 min', kind: 'assessment' }
         ]
       }
     ]
   },
   {
+    // Lessons live in Firestore (courses/faith-leadership/modules). They are
+    // written by scripts/seed-faith.js from scripts/faith-content, from a
+    // Christian perspective, with Scripture paraphrased and cited.
     slug: 'faith-leadership',
     title: 'Faith & Leadership',
     short: 'Faith',
-    subtitle: 'Lead from purpose — grounded in principle, not performance.',
+    subtitle: 'Lead from purpose, grounded in principle, not performance.',
     status: 'coming-soon',
     eyebrow: 'Self-paced · 4 Modules',
     category: 'Faith & Purpose',
     price: 197,
     priceLabel: '$197',
+    contentSource: 'firestore',
     whatYoullLearn: [
-      'Take a grounded-identity baseline first — where your leadership runs on principle vs. performance.',
+      'Take a grounded-identity baseline first: where your leadership runs on principle and where it runs on performance.',
       'Anchor your identity in something sturdier than results, titles, or applause.',
       'Lead by principle when performance pressure says to cut the corner.',
       'Serve the people you lead without losing the authority to lead them.',
@@ -727,7 +739,7 @@ export const COURSES = [
     ],
     requirements: METHOD_REQUIREMENTS,
     includes: [
-      '4 modules of on-demand lessons',
+      '4 modules of short written lessons, plus Start Here and the 1% Challenge',
       'Baseline + final grounded-identity assessments',
       'A rewirement practice after every module',
       '4-week 1% Challenge with daily tracking',
@@ -735,45 +747,47 @@ export const COURSES = [
     ],
     description: [
       'Performance-driven leadership burns hot and burns out. Purpose-driven leadership endures. This ' +
-      'course is about leading from the second place — grounded in principle and faith, not the ' +
+      'course is about leading from the second place, grounded in principle and faith, not the ' +
       'scoreboard.',
       METHOD_PARAGRAPH,
       'Four modules move from identity to endurance: who you are before what you produce, principle ' +
       'over performance under pressure, serving while leading, and staying faithful through the long ' +
-      'seasons. Each module ends with a rewirement — a practice done in your real week, with the real ' +
+      'seasons. Each module ends with a rewirement, a practice done in your real week, with the real ' +
       'people you lead.'
     ],
     curriculum: [
       {
         title: 'Start Here: Your Baseline',
         lessons: [
-          { t: 'How this course works: Learn → Rewire → Measure', d: '4 min' },
-          { t: 'The Grounded Identity Assessment', d: '10 min', kind: 'assessment' }
+          { t: 'How this course works: Learn, Rewire, Measure', d: '8 min' },
+          { t: 'The Grounded Identity Baseline: eight statements, rated honestly', d: '10 min', kind: 'assessment' }
         ]
       },
       {
         title: 'The Four Groundings',
         lessons: [
-          { t: 'Module 1 — Grounded Identity: who you are before what you produce', d: '22 min' },
+          { t: 'Module 1: Grounded Identity. Who you are before what you produce', d: '9 min' },
           { t: 'Rewirement: The identity inventory', d: '10 min', kind: 'practice' },
-          { t: 'Module 2 — Principle Over Performance', d: '22 min' },
+          { t: 'Module 2: Principle Over Performance. Decide before the moment', d: '10 min' },
           { t: 'Rewirement: Name your non-negotiables', d: '10 min', kind: 'practice' },
-          { t: 'Module 3 — Serving While Leading', d: '20 min' },
+          { t: 'Module 3: Serving While Leading. The basin and the title', d: '10 min' },
           { t: 'Rewirement: One act of unseen service this week', d: '8 min', kind: 'practice' },
-          { t: 'Module 4 — Enduring Faithfully: leadership for long seasons', d: '22 min' },
+          { t: 'Module 4: Enduring Faithfully. Leadership for long seasons', d: '10 min' },
           { t: 'Rewirement: Your endurance practice', d: '10 min', kind: 'practice' }
         ]
       },
       {
         title: 'The 1% Challenge',
         lessons: [
-          { t: 'Choose your 4-week rewirement', d: '6 min', kind: 'practice' },
-          { t: 'Retake the Grounded Identity Assessment', d: '10 min', kind: 'assessment' }
+          { t: 'Choose your 4-week rewirement and track it daily', d: '8 min', kind: 'practice' },
+          { t: 'Retake the Grounded Identity Baseline: measure the change', d: '10 min', kind: 'assessment' }
         ]
       }
     ]
   },
   {
+    // Lessons live in Firestore (courses/performance-discipline/modules). They
+    // are written by scripts/seed-performance.js from scripts/performance-content.
     slug: 'performance-discipline',
     title: 'Performance & Discipline',
     short: 'Performance',
@@ -783,17 +797,18 @@ export const COURSES = [
     category: 'Productivity & Habits',
     price: 247,
     priceLabel: '$247',
+    contentSource: 'firestore',
     whatYoullLearn: [
-      'Take a discipline baseline first — your real consistency, measured, before any tactics.',
+      'Take a discipline baseline first: your real consistency, measured, before any tactics.',
       'Drop the discipline myth: why willpower fails and what reliable people use instead.',
       'Design systems that make the right action the easy action.',
-      'Lock in your daily non-negotiables — the minimum reps that compound.',
+      'Lock in your daily non-negotiables, the minimum reps that compound.',
       'Manage energy, not just time, so performance survives hard weeks.',
       'Finish with the 4-week 1% Challenge and a retaken baseline that proves the consistency.'
     ],
     requirements: METHOD_REQUIREMENTS,
     includes: [
-      '5 modules of on-demand lessons',
+      '5 modules of short written lessons, plus Start Here and the 1% Challenge',
       'Baseline + final discipline self-assessments',
       'A rewirement practice after every module',
       '4-week 1% Challenge with daily tracking',
@@ -801,41 +816,41 @@ export const COURSES = [
     ],
     description: [
       'Discipline isn\'t a personality trait you were born without. It\'s a structure you haven\'t built ' +
-      'yet. This course builds it — one small, tracked, daily rep at a time.',
+      'yet. This course builds it, one small, tracked, daily rep at a time.',
       METHOD_PARAGRAPH,
       'Five modules cover the full system: why willpower was never the answer, how to design your ' +
       'environment and defaults, choosing daily non-negotiables, managing energy through hard weeks, ' +
       'and running the compounding review that keeps 1% daily improvement actually compounding. Every ' +
-      'module ends with a rewirement you execute that day — because a course about discipline should ' +
+      'module ends with a rewirement you execute that day, because a course about discipline should ' +
       'make you practice some.'
     ],
     curriculum: [
       {
         title: 'Start Here: Your Baseline',
         lessons: [
-          { t: 'How this course works: Learn → Rewire → Measure', d: '4 min' },
-          { t: 'The Discipline Baseline Assessment', d: '10 min', kind: 'assessment' }
+          { t: 'How this course works: Learn, Rewire, Measure', d: '8 min' },
+          { t: 'The Discipline Baseline: ten statements, rated honestly', d: '10 min', kind: 'assessment' }
         ]
       },
       {
         title: 'The Five Systems',
         lessons: [
-          { t: 'Module 1 — The Discipline Myth: why willpower fails', d: '20 min' },
+          { t: 'Module 1: The Discipline Myth. Why willpower fails', d: '9 min' },
           { t: 'Rewirement: The willpower audit', d: '8 min', kind: 'practice' },
-          { t: 'Module 2 — Systems Beat Willpower: design your defaults', d: '22 min' },
+          { t: 'Module 2: Systems Beat Willpower. Design your defaults', d: '10 min' },
           { t: 'Rewirement: Remove one point of friction tonight', d: '8 min', kind: 'practice' },
-          { t: 'Module 3 — The Daily Non-Negotiables', d: '20 min' },
-          { t: 'Rewirement: Pick your minimum daily rep', d: '8 min', kind: 'practice' },
-          { t: 'Module 4 — Energy Management: perform through hard weeks', d: '22 min' },
+          { t: 'Module 3: The Daily Non-Negotiables. A target and a floor', d: '9 min' },
+          { t: 'Rewirement: Set your daily non-negotiables', d: '8 min', kind: 'practice' },
+          { t: 'Module 4: Energy Management. Perform through hard weeks', d: '10 min' },
           { t: 'Rewirement: The energy ledger', d: '10 min', kind: 'practice' },
-          { t: 'Module 5 — The Compounding Review', d: '20 min' },
+          { t: 'Module 5: The Compounding Review. Twenty minutes a week', d: '9 min' },
           { t: 'Rewirement: Book your weekly review', d: '8 min', kind: 'practice' }
         ]
       },
       {
         title: 'The 1% Challenge',
         lessons: [
-          { t: 'Choose your 4-week rewirement', d: '6 min', kind: 'practice' },
+          { t: 'Run your non-negotiables for 28 days, tracked daily', d: '8 min', kind: 'practice' },
           { t: 'Retake the Discipline Baseline: measure the change', d: '10 min', kind: 'assessment' }
         ]
       }
