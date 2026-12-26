@@ -405,6 +405,10 @@ main, footer { position: relative; z-index: 1; }
 .prose p strong, .prose .accent { color: var(--white); font-weight: 500; }
 .pull { margin: 28px 0 30px; padding-left: 20px; border-left: 2px solid var(--red); font-size: 20px; line-height: 1.45; color: var(--white); max-width: 50ch; }
 .cta-row { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; }
+/* Two equal buttons, side by side at every width. */
+.cta-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: stretch; max-width: 480px; }
+.cta-pair .btn { justify-content: center; text-align: center; }
+@media (max-width: 480px) { .cta-pair .btn { padding-left: 4px; padding-right: 4px; font-size: clamp(12px, 3.6vw, 14px); white-space: nowrap; } }
 
 /* ===== Final CTA band ===== */
 .final { position: relative; overflow: hidden; background: var(--red); padding-block: clamp(56px, 8vw, 96px); }
