@@ -35,6 +35,8 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/site.css">
+  <link rel="stylesheet" href="/assets/site-3d.css">
+  <script type="module" src="/assets/site-3d.js"></script>
   <script>
     /* Arm the reveal animations for motion-OK visitors. site-fx.js confirms by
        setting window.__1pFx; if it never loads, nothing stays hidden. */
@@ -152,23 +154,33 @@
 <!-- Next launch, from the catalog (js/home-courses.js). Hidden when nothing has a date. -->
 <section id="launch-banner" class="launch-banner" hidden></section>
 
-<!-- 2. THE PROBLEM -->
-<section class="section band">
-  <div class="wrap problem-grid">
-    <div class="fade-up">
+<!-- 2. THE PROBLEM
+     A scroll scene: scattered pieces turn the same way and assemble into the
+     "1%" (assets/site-3d.js). With reduced motion or no WebGL it is an ordinary
+     section showing the same heading and copy. -->
+<section class="align3d band" id="align3d">
+  <div class="align3d-sticky">
+    <div class="align3d-glow" aria-hidden="true"></div>
+    <div class="align3d-canvas" id="align3d-canvas" aria-hidden="true"></div>
+    <div class="wrap align3d-copy">
       <span class="tag">The Problem We Solve</span>
-      <h2 class="display h-lg" style="margin-top:20px">Achievement<br>without <span class="red">alignment.</span></h2>
+      <h2 class="display align3d-title">Scattered by default.<br><span class="red">Aligned</span> by design.</h2>
+      <div class="align3d-lines">
+        <p><span class="s">Nothing in your life is missing.</span> <span class="s">It's pulling in different directions.</span> <span class="s key">The A.L.I.G.N. framework gives every piece a place and a purpose.</span></p>
+      </div>
+      <div class="align3d-meter" aria-hidden="true"><span class="lbl">Alignment</span><span class="bar"><i></i></span><span class="num">0%</span></div>
     </div>
-    <div class="problem-copy fade-up fade-up-delay-1">
-      <p class="strong">The title is right. The numbers are fine. From the outside, it works.</p>
-      <p>Inside, it costs more every year. More effort for less meaning. Days that are full but not aligned with who you are. And when you lead people, they feel it too. That gap does not close with another motivational talk. It closes with clarity and a structure you can run.</p>
-      <ul class="symptoms">
-        <li><a href="/assessments/alignment-scorecard" data-assess-spot="problem-you"><span class="who">You</span><span class="what">Successful on paper, stuck in practice.</span><span class="go" aria-hidden="true">&rarr;</span></a></li>
-        <li><a href="/corporate#audit"><span class="who">Leaders</span><span class="what">Carrying the culture with no framework behind them.</span><span class="go" aria-hidden="true">&rarr;</span></a></li>
-        <li><a href="/assessments/team-alignment" data-assess-spot="problem-teams"><span class="who">Teams</span><span class="what">Busy, but not moving in the same direction.</span><span class="go" aria-hidden="true">&rarr;</span></a></li>
-      </ul>
-      <p class="problem-note">Not sure which one is you? <a href="/assessments" data-assess-spot="problem-note">Take a free 5-minute assessment</a> and see exactly where the gap is.</p>
-    </div>
+  </div>
+</section>
+
+<section class="section band section--tight sym-band">
+  <div class="wrap">
+    <ul class="symptoms sym-cards fade-up">
+      <li><a href="/assessments/alignment-scorecard" data-assess-spot="problem-you"><span class="who">You</span><span class="what">Successful on paper, stuck in practice.</span><span class="go" aria-hidden="true">&rarr;</span></a></li>
+      <li><a href="/corporate#audit"><span class="who">Leaders</span><span class="what">Carrying the culture with no framework behind them.</span><span class="go" aria-hidden="true">&rarr;</span></a></li>
+      <li><a href="/assessments/team-alignment" data-assess-spot="problem-teams"><span class="who">Teams</span><span class="what">Busy, but not moving in the same direction.</span><span class="go" aria-hidden="true">&rarr;</span></a></li>
+    </ul>
+    <p class="problem-note">Not sure which one is you? <a href="/assessments" data-assess-spot="problem-note">Take a free 5-minute assessment</a> and see exactly where the gap is.</p>
   </div>
 </section>
 
@@ -219,7 +231,7 @@
           <div class="small-muted">Already a member? <a href="/login">Sign in to your portal</a></div>
         </div>
       </article>
-      <div class="shelf fade-up" data-carousel>
+      <div class="shelf fade-up" data-carousel data-coverflow>
         <div class="shelf-head">
           <div>
             <span class="card-label">Books, Audio &amp; Certification</span>

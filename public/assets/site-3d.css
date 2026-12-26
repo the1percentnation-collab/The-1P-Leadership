@@ -1,0 +1,62 @@
+/* ============================================================
+   THE ONE PERCENT NATION: 3D layer for the homepage
+   Loaded after site.css by index.html, driven by site-3d.js.
+
+   Everything here is additive. If the script or WebGL is missing, the page
+   falls back to the normal flat layout: the pinned scene is an ordinary
+   section and the product shelf is the ordinary flat shelf.
+============================================================ */
+
+/* ----- Pinned scroll scene: bars pull into alignment and form the 1% ----- */
+.align3d { position: relative; border-top: 1px solid var(--line); padding-block: clamp(64px, 9vw, 112px); }
+.align3d-canvas, .align3d-glow, .align3d-meter { display: none; }
+/* Each headline line stays on one row ("Scattered by default." is the longer). */
+.align3d-title { margin-top: 20px; font-size: clamp(44px, 5.6vw, 78px); text-wrap: nowrap; }
+.align3d-lines { margin-top: 28px; max-width: 46ch; }
+.align3d-lines p { color: var(--gray-300); font-size: 18px; margin: 0; }
+.align3d-lines .key { color: var(--white); font-weight: 500; }
+
+.align3d.is-live { height: 400vh; padding-block: 0; }
+.align3d.is-live .align3d-sticky { position: sticky; top: 0; height: 100vh; height: 100svh; overflow: hidden; display: flex; align-items: center; }
+.align3d.is-live .align3d-canvas { display: block; position: absolute; inset: 0; }
+.align3d.is-live .align3d-canvas canvas { display: block; width: 100%; height: 100%; }
+.align3d.is-live .align3d-glow { display: block; position: absolute; inset: 0; pointer-events: none; opacity: var(--glow, 0);
+  background: radial-gradient(ellipse 34% 44% at var(--glow-x, 72%) var(--glow-y, 50%), rgba(230, 3, 6, 0.22), transparent 70%); }
+.align3d.is-live .align3d-copy { position: relative; z-index: 1; width: 100%; }
+/* Keeps the copy readable while bars drift behind it. */
+.align3d.is-live .align3d-sticky::before { content: ''; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: linear-gradient(90deg, rgba(8, 8, 8, 0.92) 0%, rgba(8, 8, 8, 0.8) 30%, rgba(8, 8, 8, 0) 58%); }
+.align3d.is-live .align3d-lines .s { will-change: opacity; }
+.align3d.is-live .align3d-meter { display: flex; align-items: center; gap: 14px; margin-top: 44px; max-width: 360px;
+  font-family: var(--font-mono); font-size: 11px; letter-spacing: 0.16em; text-transform: uppercase; color: var(--gray-500); }
+.align3d-meter .bar { flex: 1; height: 2px; background: var(--line-strong); position: relative; overflow: hidden; }
+.align3d-meter .bar i { position: absolute; inset: 0; background: var(--red); transform-origin: left; transform: scaleX(var(--m, 0)); box-shadow: 0 0 12px rgba(230, 3, 6, 0.8); }
+.align3d-meter .num { min-width: 4ch; text-align: right; color: var(--white); }
+
+@media (max-width: 860px) {
+  .align3d.is-live .align3d-sticky { align-items: flex-start; padding-top: calc(var(--nav-h) + 28px); }
+  .align3d.is-live .align3d-sticky::before { background: linear-gradient(180deg, rgba(8, 8, 8, 0.92) 0%, rgba(8, 8, 8, 0.82) 38%, rgba(8, 8, 8, 0) 60%); }
+  .align3d-lines p { font-size: 16.5px; }
+  /* Phones: the shape needs the room, so the meter steps aside. */
+  .align3d.is-live .align3d-meter { display: none; }
+}
+/* Phones: scale the headline to the screen so neither line wraps. Wrapping is
+   allowed again here, so if the display font fails to load the wider fallback
+   wraps instead of running off the screen. */
+@media (max-width: 600px) {
+  .align3d-title { font-size: min(52px, calc((100vw - var(--gutter-l) - var(--gutter-r)) / 7.6)); text-wrap: wrap; }
+}
+
+/* ----- The three symptom routes as cards ----- */
+.sym-band { border-top: 0; padding-top: 0; }
+.sym-cards { margin: 0; border-top: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+.sym-cards li { min-width: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--charcoal); transition: border-color .2s, box-shadow .3s; }
+.sym-cards li:hover { border-color: var(--red-line); box-shadow: 0 20px 60px -20px rgba(230, 3, 6, 0.35); }
+.sym-cards a { margin: 0; padding: 24px; grid-template-columns: 1fr auto; gap: 10px 16px; height: 100%; border-radius: inherit; }
+.sym-cards .what { grid-column: 1; font-size: 19px; line-height: 1.35; }
+.sym-cards .go { grid-column: 2; grid-row: 1 / span 2; align-self: center; }
+.sym-band .problem-note { margin: 22px 0 0; font-size: 15.5px; color: var(--gray-500); }
+@media (max-width: 860px) { .sym-cards { grid-template-columns: 1fr; } }
+
+/* ----- Product shelf as a cover-flow: the script owns each card's transform ----- */
+[data-coverflow] .shelf-card { transition: border-color .2s, box-shadow .3s; will-change: transform; }
