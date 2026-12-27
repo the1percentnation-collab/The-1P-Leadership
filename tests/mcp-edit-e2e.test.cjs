@@ -48,6 +48,7 @@ async function advanceBetaStatus(_db, email, status, extra) {
 }
 const helpers = {
   admin,
+  getCompanyId: async () => 'co',
   applyGrant: async (_db, uid, slug, course, { note, grantedBy }) => {
     await db.doc(`users/${uid}`).set({ enrolledCourseSlugs: FV.arrayUnion(slug) }, { merge: true });
     await db.collection(`users/${uid}/purchases`).doc(`grant-${slug}`).set({ courseSlug: slug, mode: 'grant', note, grantedBy, status: 'granted' });
@@ -160,11 +161,11 @@ const post = (base, p, key) => fetch(`${base}${p}`, {
 
   const c = await connect(base, 'mcp-edit', EDIT_KEY);
 
-  await ok('edit endpoint lists 5 lookups + 7 change tools, flagged correctly', async () => {
+  await ok('edit endpoint lists 5 lookups + 8 change tools, flagged correctly', async () => {
     const { tools } = await c.listTools();
     const names = tools.map((t) => t.name).sort();
     assert.deepStrictEqual(names, ['course_overview', 'create_promo_code', 'find_member', 'get_member_progress', 'grant_course_access',
-      'list_beta_testers', 'list_members', 'mark_module_complete', 'remove_course_access', 'review_capstone',
+      'import_prospects', 'list_beta_testers', 'list_members', 'mark_module_complete', 'remove_course_access', 'review_capstone',
       'set_modules_published', 'upsert_beta_tester']);
     const ro = tools.filter((t) => t.annotations.readOnlyHint === true).map((t) => t.name);
     assert.strictEqual(ro.length, 5);
@@ -328,6 +329,21 @@ const post = (base, p, key) => fetch(`${base}${p}`, {
     // A paperback can still carry a discount, just not a free code.
     await good(c, 'create_promo_code', { code: 'PAPER10', percentOff: 10, productId: 'icant-paperback' });
     assert.strictEqual(await auditCount(), before + 3);
+  });
+
+  await ok('import_prospects: adds, holds the unsure, skips the known, and is safe to repeat', async () => {
+    const contacts = db.collection('companies/co/contacts');
+    await contacts.doc('jane').set({ name: 'Jane Smith', email: 'jane@example.com', stage: 'new', tags: [], createdAt: new Date() });
+    const people = [{ name: 'Jane Smith', email: 'jane@example.com' }, { name: 'Jane Smith', email: 'other@example.com' }, { name: 'New Person', phone: '(405) 555-0111' }];
+    const args = { people, listTag: 'Public agent list' };
+    const dry = await good(c, 'import_prospects', { ...args, dryRun: true });
+    assert.deepStrictEqual([dry.added, dry.addedForReview, dry.alreadyInCrm, (await contacts.get()).size], [1, 1, 1, 1]);
+    const r = await good(c, 'import_prospects', args);
+    assert.deepStrictEqual([r.added, r.addedForReview, r.alreadyInCrm, (await contacts.get()).size], [1, 1, 1, 3]);
+    assert.ok((await contacts.get()).docs.every((d) => !('_automationSuppressed' in d.data())));
+    const again = await good(c, 'import_prospects', args);
+    assert.deepStrictEqual([again.added, again.addedForReview, (await contacts.get()).size], [0, 0, 3]);
+    assert.ok(!/example\.com|555/.test(JSON.stringify((await db.collection('mcpAuditLog').where('tool', '==', 'import_prospects').get()).docs.map((d) => d.data()))));
   });
 
   await ok('every audit row names its tool, target and time; nothing sensitive in it', async () => {

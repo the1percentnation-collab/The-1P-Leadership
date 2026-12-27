@@ -73,7 +73,7 @@ cd tests && npm run e2e:mcp       # emulator: every tool via the MCP client, 401
 
 ## Edit connector (`/mcp-edit`)
 
-A second endpoint that has every lookup above plus seven tools that change data. It is a separate
+A second endpoint that has every lookup above plus eight tools that change data. It is a separate
 Cloud Function (`mcpEdit`) with its own key, so the read-only key can never change anything.
 
 | Tool | What it changes |
@@ -85,6 +85,7 @@ Cloud Function (`mcpEdit`) with its own key, so the read-only key can never chan
 | `upsert_beta_tester` | Adds a tester or updates name, phone, note, cohort, courses, status. Never grants access. |
 | `set_modules_published` | Publishes or unpublishes lessons. Refuses lessons under 5,000 characters. Has a dry run. |
 | `create_promo_code` | Creates a promo code for one course or one product. `percentOff` 100 is a free (comp) code and must carry `maxUses`. Never overwrites a code. For the audiobook it returns a `/listen?book=...&promo=CODE` link. |
+| `import_prospects` | Adds a list of people to the CRM as prospects. See `docs/crm-duplicates.md`. The audit row holds counts, not names. |
 
 Rules it follows:
 

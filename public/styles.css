@@ -10463,6 +10463,28 @@ a.profile-view-link-val:hover { color: var(--white); text-decoration: underline;
   .crm-import-drop { padding: 26px 14px; }
 }
 
+/* Duplicates: the two cards of a pair side by side, stacked on a phone. */
+.crm-dup-pair { max-width: 900px; margin-bottom: 16px; }
+.crm-dup-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+.crm-dup-card { min-width: 0; padding: 14px; background: var(--surface2); border: 1px solid var(--border); border-radius: 8px; }
+.crm-dup-card.kept { border-color: rgba(86, 212, 168, 0.55); }
+.crm-dup-name { display: inline-block; padding: 4px 0 8px; font-weight: 600; font-size: 16px; color: var(--white); overflow-wrap: anywhere; }
+.crm-dup-card dl { margin: 0; }
+.crm-dup-row { display: grid; grid-template-columns: 92px minmax(0, 1fr); gap: 8px; padding: 3px 0; font-size: 13px; line-height: 1.5; }
+.crm-dup-row dt { color: var(--gray-light); }
+.crm-dup-row dd { margin: 0; color: var(--white-dim); overflow-wrap: anywhere; }
+.crm-dup-row dd.same { color: #E8C547; }
+.crm-dup-flag { margin-top: 8px; font-size: 12px; line-height: 1.5; color: #E8C547; }
+.crm-dup-keep { display: flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 8px; font-size: 13px; color: var(--white-dim); cursor: pointer; }
+.crm-dup-keep input { width: 18px; height: 18px; margin: 0; accent-color: #56D4A8; }
+.crm-dup-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.crm-dup-actions .btn { min-height: 44px; }
+.crm-dup-confirm { margin-top: 14px; padding: 14px; border: 1px solid var(--border-red); border-radius: 8px; }
+.crm-dup-confirm p { margin: 0 0 8px; font-size: 13px; line-height: 1.6; color: var(--white-dim); overflow-wrap: anywhere; }
+@media (max-width: 560px) {
+  .crm-dup-actions .btn { flex: 1 1 100%; justify-content: center; }
+}
+
 @media print {
   @page { size: landscape; margin: 0.35in; }
 

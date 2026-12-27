@@ -53,6 +53,8 @@ const goLive = require('./sequence-golive.js');
 const { cleanAttribution, channelOf, describeAttribution, storedAttribution, campaignTag } = require('./attribution.js');
 const captureRules = require('./capture-core.js');
 const indeedIntake = require('./indeed-intake.js');
+// Possible duplicate contacts, and the weekly prospect list.
+const duplicates = require('./crm-duplicates.js');
 const handSales = require('./hand-sales-core.js');
 const messenger = require('./messenger.js');
 const audioCore = require('./audio-core.js');
@@ -1270,6 +1272,51 @@ exports.importContacts = onCall(async (request) => {
 });
 
 /**
+ * listCrmDuplicates({ companyId })
+ * What the CRM's Duplicates page shows: the pairs waiting for a decision.
+ * Reads only. The matching and the merge live in functions/crm-duplicates.js.
+ */
+exports.listCrmDuplicates = onCall({ timeoutSeconds: 120, memory: '512MiB' }, async (request) => {
+  const companyId = String((request.data && request.data.companyId) || '').trim();
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  const db = admin.firestore();
+  await assertCompanyAdmin(db, companyId, request);
+  return duplicates.listDuplicates(db, companyId);
+});
+
+/**
+ * resolveCrmDuplicate({ companyId, decision, keepId, otherId })
+ *   'merge'     fold otherId into keepId, and remove otherId
+ *   'separate'  not a duplicate: change neither card, do not ask again
+ *   'clear'     keepId is tagged for review but has no match: take the tag off
+ * The only caller that can merge two contacts is an admin pressing a button.
+ */
+exports.resolveCrmDuplicate = onCall({ timeoutSeconds: 300, memory: '512MiB' }, async (request) => {
+  const d = request.data || {};
+  const companyId = String(d.companyId || '').trim();
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  const db = admin.firestore();
+  const { uid } = await assertCompanyAdmin(db, companyId, request);
+  await rateLimitCaller(db, request, { action: 'resolveCrmDuplicate', max: 300, windowSec: 600 });
+  const FV = admin.firestore.FieldValue;
+  const actor = { uid, name: (request.auth.token && (request.auth.token.name || request.auth.token.email)) || null };
+  const keepId = String(d.keepId || '').trim();
+  const otherId = String(d.otherId || '').trim();
+  try {
+    if (d.decision === 'merge') {
+      return await duplicates.mergeContacts(db, FV, companyId, { keepId, removeId: otherId, actor, appointmentHash: appointmentSyncHash });
+    }
+    if (d.decision === 'separate') return await duplicates.keepSeparate(db, FV, companyId, { aId: keepId, bId: otherId, actor });
+    if (d.decision === 'clear') return await duplicates.clearFlag(db, FV, companyId, { contactId: keepId });
+  } catch (e) {
+    if (e instanceof duplicates.DuplicateError) throw new HttpsError('failed-precondition', e.message);
+    console.error('[resolveCrmDuplicate]', d.decision, e && e.message);
+    throw new HttpsError('internal', 'That did not finish. Refresh the page and try again; nothing is lost.');
+  }
+  throw new HttpsError('invalid-argument', 'Unknown decision.');
+});
+
+/**
  * deleteUser({ uid })
  *
  * Fully removes a user from the platform — Firestore user doc + subcollections
@@ -2129,6 +2176,10 @@ async function recordInboundEmail(db, msg) {
       .collection('contacts').doc(routed.contactId);
     const snap = await ref.get();
     if (snap.exists) { companyId = routed.companyId; contactRef = ref; }
+    else {
+      const moved = await duplicates.mergedInto(db, routed.companyId, routed.contactId);
+      if (moved) { companyId = routed.companyId; contactRef = ref.parent.doc(moved.contactId); }
+    }
   }
 
   // 2) Otherwise match the sender against the contacts of the academy
@@ -2353,12 +2404,17 @@ exports.unsubscribe = onRequest({ cors: true }, async (req, res) => {
   if (!companyId || !contactId || !token) return deny();
 
   try {
-    const ref = db.collection('companies').doc(companyId)
+    let ref = db.collection('companies').doc(companyId)
       .collection('contacts').doc(contactId);
     const snap = await ref.get();
-    if (!snap.exists) return deny();
-
-    const stored = (snap.data() || {}).unsubToken;
+    let stored = (snap.data() || {}).unsubToken;
+    if (!snap.exists) {
+      // Sent before this card was merged into another: opt that one out.
+      const moved = await duplicates.mergedInto(db, companyId, contactId);
+      if (!moved) return deny();
+      ref = ref.parent.doc(moved.contactId);
+      stored = moved.unsubToken;
+    }
     // Constant-time compare so the endpoint cannot be used as an oracle.
     if (!stored || stored.length !== token.length
         || !crypto.timingSafeEqual(Buffer.from(stored), Buffer.from(token))) {
@@ -2513,6 +2569,9 @@ async function collectRecipients(db, companyId, filter) {
   for (const row of rows) {
     const c = row.data || {};
     if (isEmailSuppressed(c)) continue;
+    // Someone from a prospect list who never opted in is mailed only by a
+    // campaign aimed at a tag, never swept up in "all contacts" or a stage.
+    if (mode !== 'tags' && c.noOptIn === true && c.marketingConsent !== true && !c.memberUid) continue;
     let token = null;
     try { token = await ensureUnsubToken(row.ref, c.unsubToken); }
     catch (e) { /* a contact with no token still gets the generic footer */ }
@@ -3897,8 +3956,9 @@ async function applyEmailEvent(db, ev, bump, { source }) {
     try {
       const FV = admin.firestore.FieldValue;
       const contactsCol = db.collection('companies').doc(companyId).collection('contacts');
+      const moved = contactId ? await duplicates.mergedInto(db, companyId, contactId) : null;
       const match = contactId
-        ? [await contactsCol.doc(contactId).get()].filter((d) => d.exists)
+        ? [await contactsCol.doc(moved ? moved.contactId : contactId).get()].filter((d) => d.exists)
         : (await contactsCol.where('email', '==', String(email).toLowerCase()).limit(5).get()).docs;
       for (const d of match) {
         await d.ref.set({
