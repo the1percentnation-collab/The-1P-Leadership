@@ -200,12 +200,12 @@ async function reload() {
 }
 
 async function resolveCompanyId(uid, info) {
-  let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (info.isAdmin) {
+  let companyId = new URLSearchParams(location.search).get('companyId') || info.crmHome;
+  if (info.hasCrm) {
     try {
       // Multi-company aware: honors ?companyId=, then the pick remembered
       // from the switcher, then the user's own company.
-      const resolved = await resolveCrmCompany(uid, { own: info.companyId || null });
+      const resolved = await resolveCrmCompany(uid, { own: info.crmHome });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }
@@ -217,7 +217,7 @@ async function main() {
   const u = await onAuthReady();
   if (!u) { location.replace('/login.html?next=' + encodeURIComponent('/tasks.html')); return; }
   const info = await getRoleInfo(true);
-  if (!info.isAdmin) { location.replace('/index.html'); return; }
+  if (!info.hasCrm) { location.replace('/index.html'); return; }
   state.uid = u.uid; state.role = info.role;
 
   const content = renderCrmShell({ active: 'tasks', title: 'Tasks', user: u, role: info.role });

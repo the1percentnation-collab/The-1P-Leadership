@@ -442,9 +442,9 @@ function quickActionsHtml(c) {
     : (c.smsOptedOut === true ? 'Opted out of SMS' : null);
   return `
     <button class="crm-quick-btn" draggable="false" data-quick-call="${c.id}"
-            ${callBlock ? 'disabled' : ''} title="${escapeHtml(callBlock || 'Call ' + (c.name || 'contact'))}">&#9742; Call</button>
+            ${callBlock ? 'disabled' : ''} title="${escapeHtml(callBlock || 'Call ' + (c.name || 'contact'))}">&#9742; Call</button>${state.agentCrm ? '' : `
     <button class="crm-quick-btn" draggable="false" data-quick-text="${c.id}"
-            ${smsBlock ? 'disabled' : ''} title="${escapeHtml(smsBlock || 'Text ' + (c.name || 'contact'))}">&#128172; Text</button>`;
+            ${smsBlock ? 'disabled' : ''} title="${escapeHtml(smsBlock || 'Text ' + (c.name || 'contact'))}">&#128172; Text</button>`}`;
 }
 
 /**
@@ -834,12 +834,12 @@ async function refreshContacts() {
 }
 
 async function resolveCompanyId(uid, info) {
-  let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (info.isAdmin) {
+  let companyId = new URLSearchParams(location.search).get('companyId') || info.crmHome;
+  if (info.hasCrm) {
     try {
       // Multi-company aware: honors ?companyId=, remembers the last pick,
       // and never silently lands an admin of two companies in the wrong one.
-      const resolved = await resolveCrmCompany(uid, { own: info.companyId || null });
+      const resolved = await resolveCrmCompany(uid, { own: info.crmHome });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }
@@ -861,9 +861,10 @@ async function main() {
   const info = await getRoleInfo(true);
   state.uid = u.uid;
   state.role = info.role;
+  state.agentCrm = info.agentCrm;
 
-  if (!info.isAdmin) {
-    // Bootstrap guard — CRM is admin/owner only.
+  if (!info.hasCrm) {
+    // The CRM is for company admins and for members with an agent CRM.
     location.replace('/index.html');
     return;
   }
@@ -945,7 +946,7 @@ async function main() {
   // The softphone is shared with the contact page and the dialer queue; the
   // The softphone client is only built on the first real call.
   try {
-    await dialer.configure({ companyId, uid: u.uid });
+    await dialer.configure({ companyId, uid: u.uid, manualOnly: info.agentCrm });
   } catch (e) { console.warn('[crm] dialer configure failed', e); }
   // A logged call bumps lastActivityAt, which reorders both views.
   onDialerEvent('disposition', () => { refreshContacts().catch(() => {}); });

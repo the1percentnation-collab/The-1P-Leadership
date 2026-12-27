@@ -33,7 +33,7 @@ const EMAIL_RE = /^[^@\s]+@[^@\s]+\.[^@\s]+$/;
 
 // CRM fields an import can fill. `key` matches the payload the callable reads.
 const FIELDS = [
-  { key: 'email',       label: 'Email',        required: true,  hints: ['email', 'e-mail', 'email address', 'emailaddress', 'primary email'] },
+  { key: 'email',       label: 'Email',        required: false, hints: ['email', 'e-mail', 'email address', 'emailaddress', 'primary email'] },
   // `avoid` keeps the loose "name" match off columns that merely contain the
   // word. Without it a Mailchimp export (First Name / Last Name / Email
   // Address) maps Name to the first-name column and the surname is dropped.
@@ -132,6 +132,23 @@ function mapRow(row, rowNum) {
   };
 }
 
+const phoneDigits = (p) => String(p || '').replace(/\D/g, '').replace(/^1(?=\d{10}$)/, '');
+
+/** Why a row cannot be imported, or null. The server applies the same test. */
+function rowProblem(r) {
+  if (r.email) return EMAIL_RE.test(r.email) ? null : 'Invalid email address';
+  if (!r.phone) return 'No email address or phone number';
+  return phoneDigits(r.phone).length >= 7 ? null : 'Invalid phone number';
+}
+
+/**
+ * What makes two rows the same contact: the email, or without one the phone
+ * and name together, since a household often shares a number.
+ */
+function rowKey(r) {
+  return r.email || `${phoneDigits(r.phone)}|${r.name.toLowerCase()}`;
+}
+
 /** All rows mapped, in file order. Row numbers count the header as line 1. */
 function mappedRows() {
   return state.rows.map((r, i) => mapRow(r, i + 2));
@@ -144,15 +161,15 @@ function mappedRows() {
 function renderUpload() {
   $('crm-content').innerHTML = `
     <div class="crm-section-sub">
-      Bulk-add contacts from a CSV. Existing contacts are matched on email, so
-      re-importing an updated list tops up what is already here instead of
-      duplicating it.
+      Bulk-add contacts from a CSV. Existing contacts are matched on email, or
+      on phone and name when there is no email, so re-importing an updated list
+      tops up what is already here instead of duplicating it.
     </div>
     <div class="card" style="max-width:760px;">
       <div class="crm-import-drop" id="drop-zone">
         <div class="crm-import-drop-icon">⇪</div>
         <div class="crm-import-drop-main">Drop a CSV here, or <button class="crm-linkish" id="browse">choose a file</button></div>
-        <div class="crm-import-drop-sub">Up to ${MAX_ROWS.toLocaleString()} rows. Email column required.</div>
+        <div class="crm-import-drop-sub">Up to ${MAX_ROWS.toLocaleString()} rows. Each row needs an email or a phone number.</div>
         <input type="file" id="file-input" accept=".csv,text/csv,text/plain" hidden>
       </div>
       <div id="upload-err"></div>
@@ -290,11 +307,11 @@ function headerOptions(selected) {
 
 function renderMap() {
   const rows = mappedRows();
-  const valid = rows.filter((r) => EMAIL_RE.test(r.email));
+  const valid = rows.filter((r) => !rowProblem(r));
   const invalid = rows.length - valid.length;
-  const unique = new Set(valid.map((r) => r.email)).size;
+  const unique = new Set(valid.map(rowKey)).size;
   const dupesInFile = valid.length - unique;
-  const emailMapped = state.mapping.email >= 0;
+  const canMatch = state.mapping.email >= 0 || state.mapping.phone >= 0;
 
   $('crm-content').innerHTML = `
     <div class="crm-section-sub">
@@ -323,7 +340,7 @@ function renderMap() {
       <label class="crm-field-label" style="display:block;margin-bottom:10px;">Options</label>
       <div class="crm-import-opts">
         <div class="crm-field">
-          <label>When the email already exists</label>
+          <label>When the contact already exists</label>
           <select class="c-input" id="dup-mode">
             <option value="update" ${state.duplicateMode === 'update' ? 'selected' : ''}>Update the existing contact</option>
             <option value="skip" ${state.duplicateMode === 'skip' ? 'selected' : ''}>Skip the row, change nothing</option>
@@ -350,25 +367,25 @@ function renderMap() {
 
     <div class="card" style="max-width:900px;">
       <label class="crm-field-label" style="display:block;margin-bottom:10px;">Preview</label>
-      ${!emailMapped
-        ? `<div class="auth-error">Map the Email column to continue. It is how contacts are matched and mailed.</div>`
+      ${!canMatch
+        ? `<div class="auth-error">Map the Email or Phone column to continue. It is how contacts are matched.</div>`
         : `
         <div class="crm-import-stats">
           <span class="crm-import-stat ok">${unique.toLocaleString()} to import</span>
           ${dupesInFile ? `<span class="crm-import-stat warn">${dupesInFile.toLocaleString()} duplicate row${dupesInFile === 1 ? '' : 's'} in the file (last wins)</span>` : ''}
-          ${invalid ? `<span class="crm-import-stat err">${invalid.toLocaleString()} row${invalid === 1 ? '' : 's'} with no valid email (skipped)</span>` : ''}
+          ${invalid ? `<span class="crm-import-stat err">${invalid.toLocaleString()} row${invalid === 1 ? '' : 's'} with no valid email or phone (skipped)</span>` : ''}
         </div>
         <div class="crm-import-table-wrap">
           <table class="crm-import-table">
             <thead><tr><th>Row</th><th>Name</th><th>Email</th><th>Phone</th><th>Company</th><th>Tags</th></tr></thead>
             <tbody>
               ${rows.slice(0, 10).map((r) => {
-                const bad = !EMAIL_RE.test(r.email);
+                const bad = rowProblem(r);
                 const tags = r.tags.concat(state.importTag ? [state.importTag] : []);
                 return `<tr class="${bad ? 'bad' : ''}">
                   <td class="crm-import-rownum">${r.rowNum}</td>
                   <td>${escapeHtml(r.name || '—')}</td>
-                  <td>${bad ? `<span class="crm-import-bad">${escapeHtml(r.email || 'missing')}</span>` : escapeHtml(r.email)}</td>
+                  <td>${bad ? `<span class="crm-import-bad" title="${escapeHtml(bad)}">${escapeHtml(r.email || 'missing')}</span>` : escapeHtml(r.email || '—')}</td>
                   <td>${escapeHtml(r.phone || '—')}</td>
                   <td>${escapeHtml(r.companyName || '—')}</td>
                   <td>${tags.length ? escapeHtml(tags.join(', ')) : '—'}</td>
@@ -381,7 +398,7 @@ function renderMap() {
       `}
       <div class="crm-save-row" style="margin-top:18px;">
         <span id="run-status" class="crm-save-status"></span>
-        <button class="btn btn-primary" id="run-import" ${!emailMapped || !unique ? 'disabled' : ''}>
+        <button class="btn btn-primary" id="run-import" ${!canMatch || !unique ? 'disabled' : ''}>
           Import ${unique ? unique.toLocaleString() + ' contact' + (unique === 1 ? '' : 's') : 'contacts'}
         </button>
       </div>
@@ -415,17 +432,17 @@ function renderMap() {
 
 async function runImport() {
   const mapped = mappedRows();
-  const all = mapped.filter((r) => EMAIL_RE.test(r.email));
+  const all = mapped.filter((r) => !rowProblem(r));
 
   // Rows the server will never see, because they are filtered here. They still
   // belong in the final report and in the downloadable problem file — an
   // import that silently drops 40 rows is how a list quietly goes missing.
   const preErrors = mapped
-    .filter((r) => !EMAIL_RE.test(r.email))
+    .filter((r) => rowProblem(r))
     .map((r) => ({
       rowNum: r.rowNum,
       email: r.email,
-      message: r.email ? 'Invalid email address' : 'No email address'
+      message: rowProblem(r)
     }));
 
   if (!all.length) {
@@ -436,13 +453,14 @@ async function runImport() {
   }
 
   // Collapse duplicates here as well as on the server: two chunks that each
-  // contain the same address would otherwise race, and the second would not
+  // contain the same contact would otherwise race, and the second would not
   // see the contact the first had just created.
   const seen = new Set();
   const rows = [];
   for (let i = all.length - 1; i >= 0; i--) {      // last occurrence wins
-    if (seen.has(all[i].email)) continue;
-    seen.add(all[i].email);
+    const key = rowKey(all[i]);
+    if (seen.has(key)) continue;
+    seen.add(key);
     rows.unshift(all[i]);
   }
 
@@ -564,15 +582,15 @@ async function main() {
   const u = await onAuthReady();
   if (!u) { location.replace('/login.html?next=' + encodeURIComponent('/crm-import.html')); return; }
   const info = await getRoleInfo(true);
-  if (!info.isAdmin) { location.replace('/index.html'); return; }
+  if (!info.hasCrm) { location.replace('/index.html'); return; }
   state.uid = u.uid;
 
   const content = renderCrmShell({ active: 'contacts', title: 'Import Contacts', user: u, role: info.role });
 
-  let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (info.isAdmin) {
+  let companyId = new URLSearchParams(location.search).get('companyId') || info.crmHome;
+  if (info.hasCrm) {
     try {
-      const resolved = await resolveCrmCompany(u.uid, { own: info.companyId || null });
+      const resolved = await resolveCrmCompany(u.uid, { own: info.crmHome });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }

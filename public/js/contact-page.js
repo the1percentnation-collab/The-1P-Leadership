@@ -99,12 +99,12 @@ function setStatus(msg, cls) {
 }
 
 async function resolveCompanyId(uid, info) {
-  let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (info.isAdmin) {
+  let companyId = new URLSearchParams(location.search).get('companyId') || info.crmHome;
+  if (info.hasCrm) {
     try {
       // Multi-company aware: honors ?companyId=, then the pick remembered
       // from the switcher, then the user's own company.
-      const resolved = await resolveCrmCompany(uid, { own: info.companyId || null });
+      const resolved = await resolveCrmCompany(uid, { own: info.crmHome });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }
@@ -213,7 +213,7 @@ function renderContactHeader() {
 // disabled rather than failing on submit.
 function renderBetaToggle() {
   const box = $('ct-beta');
-  if (!box) return;
+  if (!box || state.agentCrm) return;
   const c = state.contact;
   const on = Array.isArray(c.tags) && c.tags.includes(BETA_TAG);
   box.checked = on;
@@ -1137,8 +1137,10 @@ async function startCall() {
     return;
   }
   // Follow-ups the outcome implies, while the context is still fresh.
-  if (result && result.followUp === 'appointment') openContactApptModal();
-  if (result && result.followUp === 'task') openContactTaskModal();
+  const followUp = result && result.followUp;
+  if (followUp === 'appointment' && !state.agentCrm) openContactApptModal();
+  // No calendar in an agent CRM yet, so an agreed appointment becomes a task.
+  else if (followUp === 'task' || followUp === 'appointment') openContactTaskModal();
   await reloadAll();
 }
 
@@ -1590,6 +1592,24 @@ function wire() {
   });
 }
 
+// An agent's private CRM has no email, texting, sequences or calendar yet, and
+// the beta program is the platform's own. Hide those controls rather than
+// leaving buttons that can only fail. Hidden, not removed: wire() binds them.
+const AGENT_HIDDEN = [
+  '#btn-text-contact', '#btn-send-email', '#btn-schedule-contact', '#btn-sequence-contact',
+  '#ct-beta-wrap', '#ct-beta-courses', '#ct-sms-consent', '#btn-record-consent',
+  '[data-compose="sms"]', '[data-compose="email"]',
+  '[data-tl="sms"]', '[data-tl="email"]', '[data-tl="appointment"]'
+];
+function applyAgentCrm() {
+  document.querySelectorAll(AGENT_HIDDEN.join(',')).forEach((el) => { el.style.display = 'none'; });
+  const upcoming = $('side-upcoming');
+  if (upcoming) upcoming.closest('.ct-side').style.display = 'none';
+  const recruit = $('ct-recruit');
+  if (recruit) recruit.closest('.crm-field').style.display = 'none';
+  state.composeTab = 'note';
+}
+
 async function main() {
   if (!firebaseReady) { gate('Firebase is unavailable.'); return; }
   const u = await onAuthReady();
@@ -1600,8 +1620,10 @@ async function main() {
   const info = await getRoleInfo(true);
   state.uid = u.uid;
   state.role = info.role;
+  state.agentCrm = info.agentCrm;
+  if (state.agentCrm) applyAgentCrm();
   renderTopbar({ user: u, role: info.role, currentPage: null });
-  if (!info.isAdmin) { location.replace('/index.html'); return; }
+  if (!info.hasCrm) { location.replace('/index.html'); return; }
 
   // The contact card renders its own chrome rather than going through
   // crm-shell, so it needs the assistant mounted explicitly or it would be the
@@ -1631,13 +1653,13 @@ async function main() {
 
   // The call panel lives inside the profile card, not in a fixed bottom bar.
   try {
-    await dialer.configure({ companyId, uid: u.uid, dockHost: 'ct-call-panel' });
+    await dialer.configure({ companyId, uid: u.uid, dockHost: 'ct-call-panel', manualOnly: info.agentCrm });
   } catch (e) { console.warn('[contact] dialer configure failed', e); }
   onDialerEvent('disposition', () => { refreshTimeline().catch(() => {}); });
 
   // Deep link: /contact.html?id=…&compose=sms opens straight into that composer.
   const wanted = new URLSearchParams(location.search).get('compose');
-  if (['sms', 'note', 'email'].includes(wanted)) state.composeTab = wanted;
+  if (!state.agentCrm && ['sms', 'note', 'email'].includes(wanted)) state.composeTab = wanted;
 
   $('panel').style.display = 'block';
   renderContactHeader();

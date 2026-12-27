@@ -25,12 +25,16 @@ function readPersisted(uid) {
     if (!raw) return null;
     const p = JSON.parse(raw);
     if (!p || typeof p.role !== 'string') return null;
-    return { role: p.role, companyId: p.companyId || null };
+    return { role: p.role, companyId: p.companyId || null, crmWorkspaceId: p.crmWorkspaceId || null };
   } catch (e) { return null; }
 }
 
-function writePersisted(uid, role, companyId) {
-  try { localStorage.setItem(lsKey(uid), JSON.stringify({ role, companyId: companyId || null })); }
+function writePersisted(uid, role, companyId, crmWorkspaceId) {
+  try {
+    localStorage.setItem(lsKey(uid), JSON.stringify({
+      role, companyId: companyId || null, crmWorkspaceId: crmWorkspaceId || null
+    }));
+  }
   catch (e) { /* private mode / quota — cache is a nicety, not a requirement */ }
 }
 
@@ -38,7 +42,11 @@ function dropPersisted(uid) {
   try { localStorage.removeItem(lsKey(uid)); } catch (e) {}
 }
 
-function shape(user, role, companyId) {
+function shape(user, role, companyId, crmWorkspaceId) {
+  const isAdmin = role === 'admin' || role === 'owner' || role === 'staff';
+  // A member with a private CRM of their own (functions/agent-workspaces.js).
+  // They are not an admin of anything else, so this never implies isAdmin.
+  const agentCrm = !isAdmin && !!crmWorkspaceId;
   return {
     user,
     role,
@@ -47,8 +55,13 @@ function shape(user, role, companyId) {
     // isAdmin: runs a company (their own team, seats and CRM).
     // isStaff: works for the platform itself. Store, courses, certification
     // and the other platform consoles gate on this, never on isAdmin.
-    isAdmin: role === 'admin' || role === 'owner' || role === 'staff',
-    isStaff: role === 'owner' || role === 'staff'
+    isAdmin,
+    isStaff: role === 'owner' || role === 'staff',
+    agentCrm,
+    // The CRM pages an agent may use gate on hasCrm. Everything else, the CRM
+    // pages that send or spend included, stays on isAdmin.
+    hasCrm: isAdmin || agentCrm,
+    crmHome: agentCrm ? crmWorkspaceId : (companyId || null)
   };
 }
 
@@ -66,7 +79,7 @@ export function cachedRoleInfo() {
   const user = auth && auth.currentUser;
   if (!user) return null;
   const p = readPersisted(user.uid);
-  return p ? shape(user, p.role, p.companyId) : null;
+  return p ? shape(user, p.role, p.companyId, p.crmWorkspaceId) : null;
 }
 
 export async function getRoleInfo(forceRefresh = false) {
@@ -85,6 +98,7 @@ export async function getRoleInfo(forceRefresh = false) {
 
   let docRole = null;
   let companyId = null;
+  let crmWorkspaceId = null;
   let docRead = false;
   try {
     const snap = await getDoc(doc(db, 'users', user.uid));
@@ -93,6 +107,7 @@ export async function getRoleInfo(forceRefresh = false) {
       const data = snap.data();
       docRole = data.role || null;
       companyId = data.companyId || null;
+      crmWorkspaceId = data.crmWorkspaceId || null;
     }
   } catch (e) {
     console.warn('[roles] users doc read failed, using last known role:', e);
@@ -109,9 +124,11 @@ export async function getRoleInfo(forceRefresh = false) {
     : (docRole || (persisted && persisted.role) || 'user');
   const resolvedCompanyId = companyId || (persisted && persisted.companyId) || null;
 
-  const info = shape(user, role, resolvedCompanyId);
+  const resolvedWorkspaceId = crmWorkspaceId || (persisted && persisted.crmWorkspaceId) || null;
+
+  const info = shape(user, role, resolvedCompanyId, resolvedWorkspaceId);
   _cache = { uid: user.uid, info };
-  if (docRead || claimsRole === 'owner') writePersisted(user.uid, role, resolvedCompanyId);
+  if (docRead || claimsRole === 'owner') writePersisted(user.uid, role, resolvedCompanyId, resolvedWorkspaceId);
   return info;
 }
 
