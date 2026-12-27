@@ -226,7 +226,7 @@ ok('a public page without the arrival script is one a visitor cannot land on fro
   // agreements). A new public page must load the script or be listed here.
   const PRIVATE = new Set(['404', 'admin', 'agreements', 'beta-admin', 'bug-reports', 'calendar', 'campaigns', 'certificate',
     'certification-admin', 'chatbot-kb', 'class-admin', 'commit', 'community', 'contact', 'conversations', 'course',
-    'crm-ai-log', 'crm-dashboard', 'crm-import', 'crm-settings', 'crm', 'dashboard', 'dialer', 'digest-unsubscribe',
+    'crm-ai-log', 'crm-dashboard', 'crm-duplicates', 'crm-import', 'crm-settings', 'crm', 'dashboard', 'dialer', 'digest-unsubscribe',
     'enrolled', 'invite', 'invoice', 'library', 'manage-affiliates', 'manage-announcements', 'manage-courses',
     'manage-library', 'manage-products', 'manage-store', 'members', 'onboarding', 'opportunities', 'owner', 'plan',
     'profile', 'recruiting', 'review', 'scorecards', 'sequences', 'sign', 'tasks', 'unsubscribe']);

@@ -25,6 +25,7 @@ function esc(s) {
 const NAV = [
   { key: 'dashboard',     href: '/crm-dashboard.html', label: 'Dashboard',     icon: '◧' },
   { key: 'contacts',      href: '/crm.html',           label: 'Contacts',      icon: '☷' },
+  { key: 'duplicates',    href: '/crm-duplicates.html', label: 'Duplicates',   icon: '⧉' },
   { key: 'dialer',        href: '/dialer.html',        label: 'Dialer',        icon: '☎' },
   { key: 'opportunities', href: '/opportunities.html', label: 'Opportunities', icon: '◆' },
   { key: 'recruiting',    href: '/recruiting.html',    label: 'Recruiting',    icon: '⚑' },

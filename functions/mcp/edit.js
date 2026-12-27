@@ -24,6 +24,7 @@ const { z } = require('zod');
 const data = require('./data');
 const certCore = require('../cert-core');
 const audioCore = require('../audio-core');
+const { registerProspectTools } = require('./prospects');
 
 const AUDIT_COLLECTION = 'mcpAuditLog';
 const ACTOR = 'mcp-edit';
@@ -66,13 +67,16 @@ function registerEditTools(server, db, deps) {
     }
   }
 
-  function tool(name, config, run) {
+  // logArgs: what may be written to the logs, for a tool whose arguments are
+  // people's details. auditResult does the same for what it returns.
+  function tool(name, { logArgs = null, ...config }, run) {
     server.registerTool(name, config, async (args) => {
       const a = args || {};
-      console.log(JSON.stringify({ mcpEditTool: name, args: a, at: new Date().toISOString() }));
+      const logged = logArgs ? logArgs(a) : a;
+      console.log(JSON.stringify({ mcpEditTool: name, args: logged, at: new Date().toISOString() }));
       try {
         const out = await run(a);
-        await audit(name, a, out.target, out.result);
+        await audit(name, logged, out.target, out.auditResult || out.result);
         return { content: [{ type: 'text', text: JSON.stringify(out.result) }] };
       } catch (e) {
         if (e instanceof Refusal) {
@@ -562,6 +566,9 @@ function registerEditTools(server, db, deps) {
       }
     };
   });
+
+  // The prospect list import lives in its own file (prospects.js).
+  registerProspectTools({ tool, Refusal, db, deps, flags: CREATE });
 }
 
 const EDIT_INSTRUCTIONS = ' This connector can also change data: grant or remove course access, mark a module '

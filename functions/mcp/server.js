@@ -19,6 +19,7 @@ const { McpServer } = require('@modelcontextprotocol/sdk/server/mcp.js');
 const { StreamableHTTPServerTransport } = require('@modelcontextprotocol/sdk/server/streamableHttp.js');
 const data = require('./data');
 const { registerEditTools, EDIT_INSTRUCTIONS } = require('./edit');
+const { PROSPECT_INSTRUCTIONS } = require('./prospects');
 
 const MAX_BODY_BYTES = 100 * 1024;
 const SERVER_INFO = { name: '1p-portal', version: '1.0.0' };
@@ -96,7 +97,7 @@ function buildServer(db, { edit = null } = {}) {
       + 'capstones and beta testers. Use find_member to turn a name into a uid, then get_member_progress. '
       + 'Dates are ISO 8601 in America/Chicago. Course ids are slugs such as 1p-clc (Certified Life Coach), '
       + '1p-clc-leader (Certified Leader Coach) and icant; a course title or part of one also works.'
-      + (edit ? EDIT_INSTRUCTIONS : '')
+      + (edit ? EDIT_INSTRUCTIONS + PROSPECT_INSTRUCTIONS : '')
   });
 
   server.registerTool('find_member', {

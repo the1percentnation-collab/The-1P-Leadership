@@ -23,6 +23,8 @@
 //
 // Pure: no Firestore, no clock of its own. Tested in tests/quiet-leads.test.cjs.
 
+const { isUnsolicited } = require('./crm-duplicates.js');
+
 const DAY_MS = 24 * 3600 * 1000;
 const QUIET_DAYS_DEFAULT = 30;
 const QUIET_DAYS_MIN = 7;
@@ -103,6 +105,7 @@ function quietSkipReason(contact, seq, { nowMs, inSequence, alreadyHad, recruitT
   if (!String(c.email || '').includes('@')) return 'no email';
   if (c.emailOptOut === true || hasAny(c, ['Unsubscribed'])) return 'unsubscribed';
   if (c._automationSuppressed === true) return 'automation paused for this contact';
+  if (isUnsolicited(c)) return 'from a prospect list, has not opted in';
   if (QUIET_CLOSED_STAGES.includes(c.stage)) return `stage ${c.stage}`;
   if (hasAny(c, [CUSTOMER_TAG])) return 'customer';
   if (c.recruitTrack || hasAny(c, recruitTags)) return 'recruit';

@@ -679,6 +679,7 @@ function iconForActivity(type) {
     case 'contact_created': return '✦';
     case 'lead_form': return '⬇';
     case 'import': return '⬆';
+    case 'contact_merged': return '⧉';
     case 'sequence_enrolled': return '⇶';
     case 'sequence_stopped': return '⏹';
     case 'sequence_skipped': return '⚠';

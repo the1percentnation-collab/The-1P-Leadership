@@ -59,7 +59,7 @@ module.exports = function mcpFunctions({
       getKey: () => mcpEditKey.value(),
       getReadKey: () => mcpApiKey.value(),
       mount: 'mcp-edit',
-      edit: { admin, ...editHelpers }
+      edit: { admin, getCompanyId, ...editHelpers }
     })),
 
     ownerDigest: onRequest({
