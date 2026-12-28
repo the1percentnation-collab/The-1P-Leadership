@@ -196,10 +196,10 @@ await t('the owner and other agents are refused by the server too', async () => 
   await write(ws(cat), { adminUids: [cat.uid, owner.uid] });
   refused(await call('deleteContact', { companyId: `agent-${cat.uid}`, contactId: 'x' }, owner.token), 'PERMISSION_DENIED');
 });
-await t('email, texting, calling, campaigns and the assistant are closed to agents', async () => {
+await t('texting, calling, the main campaigns and the assistant are closed to agents', async () => {
   const companyId = `agent-${ann.uid}`;
   const tries = {
-    sendContactEmail: { contactId: 'secret', subject: 'x', bodyText: 'x' }, sendSms: { contactId: 'secret', body: 'x' },
+    sendSms: { contactId: 'secret', body: 'x' },
     sendCampaign: { campaignId: 'x' }, sendCampaignTest: { campaignId: 'x' }, getVoiceToken: {}, authorizeCall: { contactId: 'secret' },
     crmAssistantChat: { message: 'hi' }, runAutomationNowForCompany: {}, googleOAuthStart: {}
   };
@@ -207,6 +207,12 @@ await t('email, texting, calling, campaigns and the assistant are closed to agen
     const j = await call(name, { companyId, ...data }, ann.token);
     assert(j.error && /not available in agent CRMs/.test(j.error.message), `${name}: ${errOf(j)}`);
   }
+});
+await t('an email from a contact card waits for the agent to connect their own Gmail', async () => {
+  const before = emails.length;
+  const j = await call('sendContactEmail', { companyId: `agent-${ann.uid}`, contactId: 'secret', subject: 'x', bodyText: 'x' }, ann.token);
+  assert(j.error && /Connect your Gmail/.test(j.error.message), errOf(j));
+  assert(emails.length === before, 'it went out on the platform account');
 });
 await t('nothing is sent for an agent CRM even if the records to send exist', async () => {
   const past = new Date(Date.now() - 3600 * 1000);

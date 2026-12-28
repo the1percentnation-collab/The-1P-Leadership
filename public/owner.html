@@ -134,6 +134,30 @@
           </table>
         </div>
 
+        <div class="card" id="agent-emails-card">
+          <h2>Approved agent emails</h2>
+          <p style="font-size:13px; color:var(--gray-light); margin-bottom:12px;">
+            Agents can only send campaigns using these. They pick one and choose who gets it, but
+            cannot change the words. Withdrawing one also stops any campaign still sending it.
+          </p>
+          <table class="data-table" style="margin-bottom:16px;">
+            <thead><tr><th>Name</th><th>Subject</th><th>Status</th><th></th></tr></thead>
+            <tbody id="ate-body"></tbody>
+          </table>
+          <form id="ate-form">
+            <div class="field"><label for="ate-name">Name agents see</label><input id="ate-name" class="c-input" type="text" maxlength="80" required /></div>
+            <div class="field"><label for="ate-subject">Subject</label><input id="ate-subject" class="c-input" type="text" maxlength="200" required /></div>
+            <div class="field"><label for="ate-text">Email text</label><textarea id="ate-text" class="c-textarea" rows="9" maxlength="20000" required></textarea></div>
+            <p style="font-size:13px; color:var(--gray-light); margin:0 0 12px;">
+              Use {{firstName}} for the contact and {{agentName}} for the agent. Their signature, mailing
+              address and an unsubscribe link are added for you.
+            </p>
+            <button class="btn btn-primary" type="submit" id="ate-save">Approve email</button>
+            <button class="btn btn-ghost" type="button" id="ate-cancel" hidden>Cancel</button>
+          </form>
+          <div id="ate-result" role="status" style="margin-top:10px;"></div>
+        </div>
+
         <div class="card">
           <h2>All companies</h2>
           <table class="data-table">

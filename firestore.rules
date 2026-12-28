@@ -525,7 +525,13 @@ service cloud.firestore {
                          || (isSignedIn()
                              && request.auth.uid in resource.data.adminUids
                              && !request.resource.data.diff(resource.data).affectedKeys()
-                                   .hasAny(['adminUids', 'seatCount', 'seatsUsed', 'tier']))));
+                                   .hasAny(['adminUids', 'seatCount', 'seatsUsed', 'tier'])
+                             // The From address is the owner's to set: mail
+                             // goes out on the platform's domain, so a company
+                             // admin who could type one could write as anyone
+                             // on it. Saving the rest of the form is fine.
+                             && request.resource.data.get(['email', 'fromEmail'], '')
+                                == resource.data.get(['email', 'fromEmail'], ''))));
 
       // companies/{cid}/invites/{inviteId} — company admins and owner only.
       //

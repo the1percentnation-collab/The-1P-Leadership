@@ -858,6 +858,10 @@ async function touchLastContacted(contactRef, { channel, direction }) {
 }
 
 const agentWorkspaces = agentCrm.createAgentWorkspaces({ admin, HttpsError, ownerEmail: OWNER_EMAIL });
+// Agents' email leaves through their own Gmail, never through sendEmail().
+const agentEmail = require('./agent-email.js').createAgentEmail({
+  admin, HttpsError, googleConfig, isEmailSuppressed, ensureUnsubToken, lastContactedFields, appBaseUrl: APP_BASE_URL
+});
 
 /**
  * The gate on every callable that works inside one company.
@@ -1622,6 +1626,9 @@ exports.deleteMyAccount = onCall({ secrets: STRIPE_SECRETS }, async (request) =>
   // people's details, so a failure here stops the deletion and can be retried
   // rather than leaving those records behind with no one able to reach them.
   try {
+    if ((await db.collection('companies').doc(agentCrm.workspaceIdFor(uid)).get()).exists) {
+      await agentEmail.disconnect(db, agentCrm.workspaceIdFor(uid));
+    }
     await agentWorkspaces.erase(uid);
   } catch (e) {
     console.error('[deleteMyAccount] CRM erase failed:', e && e.message);
@@ -1733,6 +1740,29 @@ exports.requestDataExport = onCall(async (request) => {
  */
 exports.listAgentCrms = onCall((request) => agentWorkspaces.list(request));
 exports.setAgentCrm = onCall((request) => agentWorkspaces.set(request));
+
+/**
+ * agentEmail({ companyId, action, ... }): the agent's own Email page, for the
+ * agent only. Actions are in agent-email.js.
+ */
+exports.agentEmail = onCall({ timeoutSeconds: 120 }, async (request) => {
+  const db = admin.firestore();
+  const data = request.data || {};
+  const cid = (data.companyId || '').toString().trim();
+  if (!cid || cid.includes('/')) throw new HttpsError('invalid-argument', 'companyId is required.');
+  const { uid, company } = await assertCompanyAdmin(db, cid, request, { agentOk: true });
+  await rateLimitCaller(db, request, { action: 'agentEmail', max: 120, windowSec: 600 });
+  return agentEmail.handle(db, { cid, uid, company, displayName: request.auth.token && request.auth.token.name, data });
+});
+
+/** agentEmailTemplates({ action }): the campaign emails agents may send. Owner only. */
+exports.agentEmailTemplates = onCall(async (request) => {
+  if (!request.auth) throw new HttpsError('unauthenticated', 'Sign in required.');
+  if (!request.auth.token || request.auth.token.role !== 'owner') {
+    throw new HttpsError('permission-denied', 'Only the owner can manage agent emails.');
+  }
+  return agentEmail.templates(admin.firestore(), request.auth.uid, request.data || {});
+});
 
 /**
  * bootstrapOwner()
@@ -1932,10 +1962,16 @@ exports.sendContactEmail = onCall(
     if (!subject) throw new HttpsError('invalid-argument', 'Subject is required.');
     if (!bodyHtml && !bodyText) throw new HttpsError('invalid-argument', 'Body is required.');
 
-    const { uid } = await assertCompanyAdmin(db, companyId, request);
+    const { uid, company } = await assertCompanyAdmin(db, companyId, request, { agentOk: true });
 
     // Throttle single-contact sends: 60 per admin per 10 minutes.
     await rateLimitCaller(db, request, { action: 'sendContactEmail', max: 60, windowSec: 600 });
+
+    // An agent's email goes out through their own Gmail and stops here.
+    // Everything below sends on the platform's account.
+    if (agentCrm.isAgentWorkspace(company)) {
+      return agentEmail.sendToContact(db, { companyId, contactId, uid, subject, bodyText: bodyText || htmlToText(bodyHtml), threadKey: threadKeyIn });
+    }
 
     const contactRef = db.collection('companies').doc(companyId).collection('contacts').doc(contactId);
     const contactSnap = await contactRef.get();
@@ -2464,6 +2500,7 @@ exports.unsubscribe = onRequest({ cors: true }, async (req, res) => {
       updatedAt: FV.serverTimestamp(),
       lastActivityAt: FV.serverTimestamp()
     }, { merge: true });
+    await agentEmail.noteUnsubscribe(db, companyId, (snap.data() || {}).email);
 
     try {
       await ref.collection('activities').add({
@@ -12126,6 +12163,12 @@ exports.googleOAuthCallback = onRequest({ cors: false, invoker: 'public' }, asyn
   if (Date.now() - createdMs > 10 * 60 * 1000) return back(returnTo, { google: 'error', reason: 'the link expired' });
   if (oauthError || !code) return back(returnTo, { google: 'error', reason: oauthError || 'no code' });
 
+  // An agent connecting their own Gmail to send from. Nothing below applies.
+  if (st.purpose === 'agent-gmail') {
+    try { return await agentEmail.connectCallback(db, st, code, back); }
+    catch (e) { console.error('[googleOAuthCallback] agent gmail', e && e.message); return back(returnTo, { gmail: 'error' }); }
+  }
+
   const cfg = googleConfig();
   try {
     const tokenRes = await fetch('https://oauth2.googleapis.com/token', {
@@ -13812,7 +13855,7 @@ async function runTick(db, { dryRun = false, now = new Date() } = {}) {
   // are one list written three times. They are matched by position, so a step
   // added to the calls alone shifts every later result onto the wrong name
   // and drops the last one. tests/tick-steps.test.cjs fails when they differ.
-  const [sequences, quietLeads, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns] = await Promise.all([
+  const [sequences, quietLeads, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns, agentCampaigns] = await Promise.all([
     step('sequences', processDueEnrollments(db, { dryRun })),
     // Leads nobody has reached, and who have not reached us, for a sequence's
     // number of days. Once a day per sequence; a dry run counts them.
@@ -13835,10 +13878,12 @@ async function runTick(db, { dryRun = false, now = new Date() } = {}) {
     // Keeps each course's published-lesson count honest, whoever edited it.
     step('lessonCounts', syncLessonCounts(db, { dryRun })),
     // Approved campaigns whose send time has arrived.
-    step('campaigns', sendDueCampaigns(db, { dryRun }))
+    step('campaigns', sendDueCampaigns(db, { dryRun })),
+    // Agents' campaigns, each through that agent's own Gmail.
+    step('agentCampaigns', dryRun ? { skipped: 'dryRun' } : agentEmail.runDue(db))
   ]);
 
-  const steps = { sequences, quietLeads, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns };
+  const steps = { sequences, quietLeads, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns, agentCampaigns };
   const failedSteps = Object.keys(steps).filter((k) => steps[k] && steps[k].error);
   const summary = { ok: failedSteps.length === 0, dryRun, ms: Date.now() - startedAt, ...steps };
   if (failedSteps.length) summary.failedSteps = failedSteps;

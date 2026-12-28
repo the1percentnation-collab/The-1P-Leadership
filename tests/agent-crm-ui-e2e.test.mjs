@@ -52,6 +52,21 @@ const server = http.createServer((req, res) => {
 });
 await new Promise((r) => server.listen(PORT, '127.0.0.1', r));
 
+// ── Google, as far as the functions can tell ─────────────────────────────
+const gmail = [];
+const google = http.createServer((req, res) => {
+  let body = '';
+  req.on('data', (c) => { body += c; });
+  req.on('end', () => {
+    let out = { data: { id: 'x' } };
+    if (req.url === '/google/token') out = { access_token: 'at', refresh_token: 'rt', expires_in: 3600, scope: 'openid email https://www.googleapis.com/auth/gmail.send' };
+    else if (req.url === '/google/v1/userinfo') out = { email: 'dana.sends@gmail.test' };
+    else if (req.url.startsWith('/google/gmail/')) { gmail.push(Buffer.from(JSON.parse(body).raw, 'base64url').toString('utf8')); out = { id: `g${gmail.length}`, threadId: 't1' }; }
+    res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(out));
+  });
+});
+await new Promise((r) => google.listen(8766, '127.0.0.1', r));
+
 // ── People ────────────────────────────────────────────────────────────────
 const env = await initializeTestEnvironment({
   projectId: PROJECT,
@@ -127,7 +142,7 @@ await t('the agent sees My CRM, and only the pages that are open', async () => {
   await shot(dp, 'agent-sidebar');
   await go(dp, '/crm.html');
   await dp.locator('#btn-new-contact').waitFor();
-  assert((await nav(dp)).join() === 'Dashboard,Contacts,Opportunities,Tasks', (await nav(dp)).join());
+  assert((await nav(dp)).join() === 'Dashboard,Contacts,Opportunities,Tasks,Email', (await nav(dp)).join());
 });
 await t('the agent imports a phone-only list', async () => {
   await dp.locator('#btn-import-csv').evaluate((a) => a.click());
@@ -151,7 +166,7 @@ await t('the board offers a call and no texting', async () => {
 await t('the contact card has notes and tasks, with locked features gone', async () => {
   await go(dp, `/contact.html?id=${contactId}&compose=sms`);
   await dp.locator('#cp-note').waitFor();
-  for (const sel of ['#btn-text-contact', '#btn-send-email', '#btn-schedule-contact', '#btn-sequence-contact', '#ct-beta-wrap', '#btn-record-consent', '#ct-recruit', '[data-compose="sms"]', '#side-upcoming']) {
+  for (const sel of ['#btn-text-contact', '#btn-schedule-contact', '#btn-sequence-contact', '#ct-beta-wrap', '#btn-record-consent', '#ct-recruit', '[data-compose="sms"]', '#side-upcoming']) {
     assert(!(await dp.locator(sel).isVisible()), `${sel} is showing`);
   }
   await dp.fill('#cp-note', 'Met at the workshop');
@@ -180,6 +195,68 @@ await t('deals, tasks and the dashboard open', async () => {
   await dp.getByText('Needs contacting').first().waitFor();
   await shot(dp, 'agent-dashboard');
 });
+await t('the owner approves an email for agents to send', async () => {
+  await go(op, '/owner.html');
+  await op.getByText('None yet. Agents cannot send').waitFor();
+  await op.fill('#ate-name', 'Year-end check-in');
+  await op.fill('#ate-subject', 'Quick question, {{firstName}}');
+  await op.fill('#ate-text', 'Hi {{firstName}},\n\nDo you have 15 minutes this week?\n\n{{agentName}}');
+  await op.click('#ate-save');
+  await op.locator('#ate-body').getByText('Approved').waitFor();
+  await op.locator('#agent-emails-card').scrollIntoViewIfNeeded();
+  await shot(op, 'owner-agent-emails');
+});
+await t('the agent connects Gmail and sets their name and address', async () => {
+  // Google's consent screen, answered yes. The callback returns to the live
+  // site's address, so only its path is followed here.
+  await dp.route('https://accounts.google.com/**', async (route) => {
+    const state = new URL(route.request().url()).searchParams.get('state');
+    const cb = await fetch(`${FN}/googleOAuthCallback?code=abc&state=${state}`, { redirect: 'manual' });
+    const to = new URL(cb.headers.get('location'));
+    await route.fulfill({ status: 200, contentType: 'text/html', body: `<script>location.replace(${JSON.stringify(ORIGIN + to.pathname + to.search)})</script>` });
+  });
+  await go(dp, '/agent-email.html');
+  await dp.locator('#ae-connect').waitFor();
+  await shot(dp, 'email-connect');
+  await dp.click('#ae-connect');
+  await dp.getByText('Connected dana.sends@gmail.test').waitFor();
+  assert(!dp.url().includes('finish='), 'the one-time code stayed in the address bar');
+  await dp.getByText('Save your mailing address above').waitFor();
+  await dp.fill('#ae-postal', '1 Main St, Dallas, TX 75201');
+  await dp.click('#ae-save');
+  await dp.getByText('Saved.').waitFor();
+});
+await t('the agent emails one contact from the contact card', async () => {
+  await write(`${WS}/contacts/${contactId}`, { email: 'pat@list.test', tags: ['Client'] });
+  await go(dp, `/contact.html?id=${contactId}&compose=email`);
+  await dp.fill('#cp-em-subject', 'Good to meet you');
+  await dp.fill('#cp-em-body', 'Thanks for coming.');
+  await dp.click('#cp-em-send');
+  await dp.locator('#tl-feed').getByText('Good to meet you').waitFor();
+  assert(gmail.length === 1 && /^To: pat@list\.test/m.test(gmail[0]), 'it did not go to Gmail');
+  assert(!/anthony-brown/.test(await dp.locator('#tl-feed').innerHTML()), "the founder's photo is on an agent's email");
+  await shot(dp, 'agent-contact-email');
+});
+await t('the agent sends a campaign to a tag, after seeing the number', async () => {
+  await go(dp, '/agent-email.html');
+  await dp.locator('#ae-preview').getByText('Do you have 15 minutes').waitFor();
+  assert(await dp.locator('#ae-send').isDisabled(), 'it can be sent to nobody in particular');
+  await dp.selectOption('#ae-mode', 'tags');
+  await dp.locator('#ae-tags').getByText('Client').click();
+  await dp.getByText('1 person will get this.').waitFor();
+  await shot(dp, 'email-campaign');
+  await dp.click('#ae-send');
+  await dp.getByText('1 of 1 sent').waitFor();
+  assert(gmail.length === 2, `${gmail.length} messages`);
+  await dp.getByText('Your campaigns').scrollIntoViewIfNeeded();
+  await shot(dp, 'email-sent');
+  await dp.setViewportSize({ width: 390, height: 844 });
+  await go(dp, '/agent-email.html');
+  await dp.locator('#ae-send').waitFor();
+  assert(await dp.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'it scrolls sideways on a phone');
+  await shot(dp, 'email-phone');
+  await dp.setViewportSize({ width: 1280, height: 900 });
+});
 await t('locked CRM pages and the back office turn the agent away', async () => {
   for (const url of ['/campaigns.html', '/sequences.html', '/conversations.html', '/dialer.html', '/calendar.html', '/crm-settings.html', '/recruiting.html', '/crm-ai-log.html', '/admin.html']) {
     await go(dp, url);
@@ -201,6 +278,7 @@ const ownerRefusals = problems.splice(0).filter((p) => !(p.startsWith(owner.emai
 await t("the owner's own CRM still has everything", async () => {
   await go(op, '/crm.html?companyId=co-main');
   await op.getByText('Main Lead').first().waitFor();
+  assert(!(await nav(op)).includes('Email'), 'the agent email page is in the main menu');
   assert((await nav(op)).includes('Campaigns') && (await nav(op)).includes('Settings'));
   assert(await op.locator('[data-quick-text]').count() > 0, 'texting is gone from the main CRM');
   await go(op, '/contact.html?id=m1&companyId=co-main');
@@ -240,6 +318,7 @@ await t('no page threw or was refused data it asked for', async () => {
 
 await browser.close();
 server.close();
+google.close();
 await env.cleanup();
 console.log(`\n${results.filter(Boolean).length}/${results.length} passed`);
 process.exit(results.every(Boolean) ? 0 : 1);

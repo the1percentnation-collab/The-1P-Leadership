@@ -742,6 +742,8 @@ function emailMessageHtml(m) {
 }
 
 function emailBodyHtml(m) {
+  // The chip shows the founder's photo. An agent signs as themselves.
+  if (state.agentCrm) return `<div class="em-msg-body">${escapeHtml(m.bodyText || '')}</div>`;
   const [body, sig] = m.direction === 'out' ? splitSignature(m.bodyText || '') : [m.bodyText || '', ''];
   const signer = sig.split('\n').map((l) => l.trim()).find(Boolean) || '';
   return `<div class="em-msg-body">${escapeHtml(body)}</div>`
@@ -1001,13 +1003,15 @@ function renderComposer() {
     </div>
     <div class="tl-compose-meta">
       <span id="cp-em-tpl"></span><span class="spacer"></span>
-      <a href="#" id="cp-em-sig-toggle">Photo signature added</a>
+      ${state.agentCrm
+        ? '<a href="/agent-email.html" style="color:inherit;">Sent from your Gmail. Replies go there.</a>'
+        : '<a href="#" id="cp-em-sig-toggle">Photo signature added</a>'}
       <span>To ${escapeHtml(c.email)}</span>
     </div>
     <iframe id="cp-em-sig" class="em-sig-preview" sandbox title="Signature preview" style="display:none;"></iframe>
     <div id="cp-em-err" class="auth-error" style="display:none;margin-top:8px;"></div>
     <div id="cp-em-ok" class="auth-ok" style="display:none;margin-top:8px;"></div>`;
-  $('cp-em-sig-toggle').addEventListener('click', async (e) => {
+  if (!state.agentCrm) $('cp-em-sig-toggle').addEventListener('click', async (e) => {
     e.preventDefault();
     const frame = $('cp-em-sig');
     if (frame.style.display !== 'none') { frame.style.display = 'none'; return; }
@@ -1592,14 +1596,14 @@ function wire() {
   });
 }
 
-// An agent's private CRM has no email, texting, sequences or calendar yet, and
+// An agent's private CRM has no texting, sequences or calendar yet, and
 // the beta program is the platform's own. Hide those controls rather than
 // leaving buttons that can only fail. Hidden, not removed: wire() binds them.
 const AGENT_HIDDEN = [
-  '#btn-text-contact', '#btn-send-email', '#btn-schedule-contact', '#btn-sequence-contact',
+  '#btn-text-contact', '#btn-schedule-contact', '#btn-sequence-contact',
   '#ct-beta-wrap', '#ct-beta-courses', '#ct-sms-consent', '#btn-record-consent',
-  '[data-compose="sms"]', '[data-compose="email"]',
-  '[data-tl="sms"]', '[data-tl="email"]', '[data-tl="appointment"]'
+  '[data-compose="sms"]',
+  '[data-tl="sms"]', '[data-tl="appointment"]'
 ];
 function applyAgentCrm() {
   document.querySelectorAll(AGENT_HIDDEN.join(',')).forEach((el) => { el.style.display = 'none'; });
@@ -1659,7 +1663,7 @@ async function main() {
 
   // Deep link: /contact.html?id=…&compose=sms opens straight into that composer.
   const wanted = new URLSearchParams(location.search).get('compose');
-  if (!state.agentCrm && ['sms', 'note', 'email'].includes(wanted)) state.composeTab = wanted;
+  if ((state.agentCrm ? ['note', 'email'] : ['sms', 'note', 'email']).includes(wanted)) state.composeTab = wanted;
 
   $('panel').style.display = 'block';
   renderContactHeader();

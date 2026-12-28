@@ -942,6 +942,20 @@ await t('an agent CANNOT unlock their CRM, share it, or set its sending identity
   assertFails(updateDoc(doc(ann, WS), { seatCount: 50 })),
   assertFails(deleteDoc(doc(ann, WS)))
 ]));
+await t('nobody can read a Gmail token, an agent campaign or the approved emails from a browser', () => Promise.all(
+  [ann, bob, owner, stf, anon].flatMap((db) => [
+    ...['private/gmail', 'private/gmailUsage', 'agentCampaigns/x', 'agentCampaigns/x/queue/d1', 'suppressed/x'].flatMap((p) => [
+      assertFails(getDoc(doc(db, `${WS}/${p}`))), assertFails(setDoc(doc(db, `${WS}/${p}`), { status: 'waiting' }))]),
+    ...['agentEmailTemplates/x', 'oauthFinish/x', 'oauthStates/x'].flatMap((p) => [
+      assertFails(getDoc(doc(db, p))), assertFails(setDoc(doc(db, p), { active: true }))]),
+    assertFails(setDoc(doc(db, `${WS}/integrations/gmail`), { connected: true }))
+  ])));
+await t('a company admin CANNOT change the address email is sent from; the owner can', async () => {
+  await assertSucceeds(updateDoc(doc(owner, 'companies/co1'), { 'email.fromEmail': 'team@x.com', 'email.fromName': 'Team' }));
+  await assertFails(updateDoc(doc(adm, 'companies/co1'), { 'email.fromEmail': 'boss@x.com' }));
+  await assertFails(updateDoc(doc(adm, 'companies/co1'), { email: { fromEmail: 'boss@x.com' } }));
+  await assertSucceeds(updateDoc(doc(adm, 'companies/co1'), { 'email.fromEmail': 'team@x.com', 'email.signature': 'Hi' }));
+});
 await t('an agent gains nothing outside their own CRM', () => Promise.all([
   assertFails(getDoc(doc(ann, 'companies/co1/contacts/c1'))),
   assertFails(getDocs(collection(ann, 'users'))),
