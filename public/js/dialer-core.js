@@ -43,6 +43,7 @@ const state = {
   keypadOpen: false,
   resolve: null,          // resolves callContact() once a disposition is recorded
   hotkeys: false,
+  manualOnly: false,
   dockHost: null          // element to render the call panel into; null = fixed bottom bar
 };
 
@@ -189,7 +190,10 @@ export function softphoneReady() {
  * agent's own mode preference. Does NOT build the Telnyx client — that happens
  * on the first actual call, so a page view costs nothing.
  */
-export async function configure({ companyId, uid, hotkeys = false, dockHost = null } = {}) {
+export async function configure({ companyId, uid, hotkeys = false, dockHost = null, manualOnly = false } = {}) {
+  // Agent CRMs have no line of their own yet and may not use the platform's:
+  // calls open the agent's phone and only the outcome is logged here.
+  state.manualOnly = !!manualOnly;
   state.companyId = companyId || state.companyId;
   state.uid = uid || state.uid;
   state.hotkeys = !!hotkeys;
@@ -220,6 +224,7 @@ export function setMode(mode) {
 }
 
 export function currentMode() {
+  if (state.manualOnly) return 'manual';
   return (state.prefs && state.prefs.callMode) || 'softphone';
 }
 
@@ -248,7 +253,7 @@ export async function callContact(contact, { mode } = {}) {
   state.contact = contact;
   state.muted = false;
   state.keypadOpen = false;
-  const wanted = mode || currentMode();
+  const wanted = state.manualOnly ? 'manual' : (mode || currentMode());
 
   // Log the attempt first: if the browser crashes mid-call the attempt is
   // still on the record, which is the whole point of a dialer.
@@ -267,7 +272,8 @@ export async function callContact(contact, { mode } = {}) {
   const done = new Promise((resolve) => { state.resolve = resolve; });
 
   try {
-    if (wanted === 'bridge') await placeBridgeCall(contact);
+    if (wanted === 'manual') await placeManualCall(contact);
+    else if (wanted === 'bridge') await placeBridgeCall(contact);
     else await placeSoftphoneCall(contact);
   } catch (e) {
     // A consent refusal is not a transport problem: falling back to the device
