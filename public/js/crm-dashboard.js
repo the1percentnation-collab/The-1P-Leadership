@@ -311,7 +311,8 @@ function sourceReport() {
  * its own once the backfill has run.
  */
 function backfillBannerHtml() {
-  if (!state.contacts.length) return '';
+  // A script run for the main CRM. A new agent CRM has no history to backfill.
+  if (state.agentCrm || !state.contacts.length) return '';
   const missing = state.contacts.filter((c) => c.lastContactedAt === undefined).length;
   if (missing < state.contacts.length * 0.5) return '';
   return `<div class="card rep-banner">
@@ -373,7 +374,7 @@ function renderToday() {
     </div>
     ${today.total
       ? shown.map(todayRowHtml).join('')
-      : '<div class="today-clear">No scorecard is owed, no one is waiting on a reply and nothing is due. Use the time for the work only you can do.</div>'}
+      : `<div class="today-clear">${state.agentCrm ? 'Nothing is due.' : 'No scorecard is owed, no one is waiting on a reply and nothing is due.'} Use the time for the work only you can do.</div>`}
     ${rest > 0 ? `<button type="button" class="today-more" id="today-more">Show ${rest} more</button>` : ''}
   </div>`;
   const more = $('today-more');
@@ -409,17 +410,18 @@ async function main() {
   const u = await onAuthReady();
   if (!u) { location.replace('/login.html?next=' + encodeURIComponent('/crm-dashboard.html')); return; }
   const info = await getRoleInfo(true);
-  if (!info.isAdmin) { location.replace('/index.html'); return; }
+  if (!info.hasCrm) { location.replace('/index.html'); return; }
   state.uid = u.uid;
+  state.agentCrm = info.agentCrm;
 
   const content = renderCrmShell({ active: 'dashboard', title: 'Dashboard', user: u, role: info.role });
 
-  let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (info.isAdmin) {
+  let companyId = new URLSearchParams(location.search).get('companyId') || info.crmHome;
+  if (info.hasCrm) {
     try {
       // Multi-company aware: honors ?companyId=, remembers the last pick,
       // and never silently lands an admin of two companies in the wrong one.
-      const resolved = await resolveCrmCompany(u.uid, { own: info.companyId || null });
+      const resolved = await resolveCrmCompany(u.uid, { own: info.crmHome });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }
@@ -439,7 +441,7 @@ async function main() {
   state.opps = opps; state.tasks = tasks; state.contacts = contacts; state.admins = admins; state.appts = appts;
   // Today's two extra reads. Neither may hold the page up or break it.
   const [scorecards, convs] = await Promise.all([
-    loadScorecards(companyId === info.companyId),
+    info.agentCrm ? [] : loadScorecards(companyId === info.companyId),
     listConversations(companyId, { max: 200 }).catch(() => [])
   ]);
   state.scorecards = scorecards; state.convs = convs;

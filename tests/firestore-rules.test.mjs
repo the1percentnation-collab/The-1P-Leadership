@@ -854,6 +854,105 @@ await t('a member CANNOT make themselves staff',
     assertFails(updateDoc(doc(adm, 'users/adm'), { role: 'staff' }))
   ]));
 
+// ── Agent CRMs: private to the agent, the platform owner included ─────────
+const WS = 'companies/agent-ann';
+const WS_COLS = ['contacts', 'pipelines', 'opportunities', 'tasks', 'smartLists', 'messageTemplates',
+  'appointments', 'conversations', 'calls', 'sequences', 'enrollments', 'campaigns', 'voicemailDrops',
+  'invites', 'members', 'aiPlans', 'integrations'];
+await env.withSecurityRulesDisabled(async (ctx) => {
+  const db = ctx.firestore();
+  await setDoc(doc(db, 'users/ann'), { email: 'ann@x.com', role: 'user', companyId: null, crmWorkspaceId: 'agent-ann' });
+  await setDoc(doc(db, 'users/bob'), { email: 'bob@x.com', role: 'user', companyId: null, crmWorkspaceId: 'agent-bob' });
+  // Someone whose profile was pointed at the workspace must gain nothing.
+  await setDoc(doc(db, 'users/spy'), { email: 'spy@x.com', role: 'user', companyId: 'agent-ann' });
+  await setDoc(doc(db, WS), { kind: 'agent', status: 'active', agentUid: 'ann', adminUids: ['ann'], name: "Ann's CRM", seatCount: 1, seatsUsed: 0 });
+  await setDoc(doc(db, 'companies/agent-bob'), { kind: 'agent', status: 'active', agentUid: 'bob', adminUids: ['bob'], name: "Bob's CRM" });
+  // The owner's uid planted in adminUids: still refused.
+  await setDoc(doc(db, 'companies/agent-odd'), { kind: 'agent', status: 'active', agentUid: 'x', adminUids: ['own'], name: 'Odd' });
+  await setDoc(doc(db, 'companies/agent-odd/contacts/c1'), { name: 'Client' });
+  for (const c of WS_COLS) await setDoc(doc(db, `${WS}/${c}/d1`), { name: 'Client', status: 'draft', authorUid: 'ann', mode: 'manual' });
+  for (const c of ['notes', 'activities', 'emails']) await setDoc(doc(db, `${WS}/contacts/d1/${c}/n1`), { body: 'private', authorUid: 'ann', actorUid: 'ann' });
+  await setDoc(doc(db, `${WS}/conversations/d1/messages/m1`), { body: 'private' });
+});
+const ann = env.authenticatedContext('ann', { email: 'ann@x.com' }).firestore();
+const bob = env.authenticatedContext('bob', { email: 'bob@x.com' }).firestore();
+const spy = env.authenticatedContext('spy', { email: 'spy@x.com' }).firestore();
+
+for (const [who, db] of [['the platform owner', owner], ['staff', stf], ['another agent', bob], ['a company admin', adm], ['a member pointed at it', spy], ['a visitor', anon]]) {
+  await t(`${who} CANNOT read or change anything inside an agent CRM`, () => Promise.all([
+    ...WS_COLS.flatMap((c) => [
+      assertFails(getDoc(doc(db, `${WS}/${c}/d1`))),
+      assertFails(getDocs(collection(db, `${WS}/${c}`))),
+      assertFails(setDoc(doc(db, `${WS}/${c}/planted`), { name: 'x', mode: 'manual', status: 'draft' })),
+      assertFails(deleteDoc(doc(db, `${WS}/${c}/d1`)))
+    ]),
+    ...['notes', 'activities', 'emails'].map((c) => assertFails(getDocs(collection(db, `${WS}/contacts/d1/${c}`)))),
+    assertFails(getDocs(collection(db, `${WS}/conversations/d1/messages`)))
+  ]));
+}
+await t('the owner is refused even if their uid is in an agent CRM adminUids',
+  () => assertFails(getDoc(doc(owner, 'companies/agent-odd/contacts/c1'))));
+await t('the owner CANNOT add themselves, unlock, delete or create an agent CRM from a browser', () => Promise.all([
+  assertFails(updateDoc(doc(owner, WS), { adminUids: ['ann', 'own'] })),
+  assertFails(updateDoc(doc(owner, WS), { kind: 'team' })),
+  assertFails(updateDoc(doc(owner, WS), { name: 'x' })),
+  assertFails(setDoc(doc(owner, WS), { name: 'x', adminUids: ['own'] })),
+  assertFails(deleteDoc(doc(owner, WS))),
+  assertFails(setDoc(doc(owner, 'companies/agent-new'), { kind: 'agent', adminUids: ['own'], name: 'x' }))
+]));
+await t('the owner CAN still list companies and work in the ones that are not private', () => Promise.all([
+  assertSucceeds(getDocs(collection(owner, 'companies'))),
+  assertSucceeds(getDoc(doc(owner, 'companies/co1/contacts/c1'))),
+  assertSucceeds(getDocs(collection(owner, 'companies/co1/contacts'))),
+  assertSucceeds(setDoc(doc(owner, 'companies/co1/campaigns/cOwner'), { status: 'draft' })),
+  assertSucceeds(updateDoc(doc(owner, 'companies/co1'), { seatCount: 11 })),
+  assertSucceeds(setDoc(doc(owner, 'companies/co-new'), { name: 'New', adminUids: ['adm'], seatCount: 5, seatsUsed: 0 }))
+]));
+await t('nobody can turn an ordinary company into an agent CRM', () => Promise.all([
+  assertFails(updateDoc(doc(owner, 'companies/co1'), { kind: 'agent' })),
+  assertFails(updateDoc(doc(adm, 'companies/co1'), { kind: 'agent' }))
+]));
+await t('an agent CAN run contacts, notes, deals and tasks in their own CRM', () => Promise.all([
+  assertSucceeds(getDoc(doc(ann, WS))),
+  assertSucceeds(getDocs(query(collection(ann, 'companies'), where('adminUids', 'array-contains', 'ann')))),
+  assertSucceeds(getDocs(collection(ann, `${WS}/contacts`))),
+  assertSucceeds(setDoc(doc(ann, `${WS}/contacts/mine`), { name: 'Lead', phone: '555-010-0000' })),
+  assertSucceeds(updateDoc(doc(ann, `${WS}/contacts/d1`), { stage: 'contacted' })),
+  assertSucceeds(setDoc(doc(ann, `${WS}/contacts/d1/notes/n2`), { body: 'hi', authorUid: 'ann' })),
+  assertSucceeds(setDoc(doc(ann, `${WS}/contacts/d1/activities/a2`), { type: 'x', actorUid: 'ann' })),
+  assertSucceeds(setDoc(doc(ann, `${WS}/pipelines/p1`), { name: 'Sales' })),
+  assertSucceeds(setDoc(doc(ann, `${WS}/opportunities/o1`), { title: 'Policy' })),
+  assertSucceeds(setDoc(doc(ann, `${WS}/tasks/t1`), { title: 'Call back', status: 'open' })),
+  assertSucceeds(updateDoc(doc(ann, WS), { crmSources: arrayUnion('Kitchen table') }))
+]));
+await t('an agent CAN log a call from their own phone, and only that kind', async () => {
+  await assertSucceeds(setDoc(doc(ann, `${WS}/calls/k1`), { mode: 'manual', status: 'queued', twilioCallSid: null }));
+  await assertSucceeds(updateDoc(doc(ann, `${WS}/calls/k1`), { status: 'completed', disposition: 'connected' }));
+  await assertFails(setDoc(doc(ann, `${WS}/calls/k2`), { mode: 'softphone', status: 'queued' }));
+  await assertFails(updateDoc(doc(ann, `${WS}/calls/k1`), { twilioCallSid: 'CA123' }));
+  await assertFails(updateDoc(doc(ann, `${WS}/calls/k1`), { mode: 'bridge' }));
+});
+await t('an agent CANNOT create anything that sends on the platform accounts', () => Promise.all(
+  ['campaigns', 'sequences', 'enrollments', 'conversations', 'appointments', 'invites', 'voicemailDrops']
+    .map((c) => assertFails(setDoc(doc(ann, `${WS}/${c}/new1`), { name: 'x', status: 'approved' })))));
+await t('an agent CANNOT unlock their CRM, share it, or set its sending identity', () => Promise.all([
+  assertFails(updateDoc(doc(ann, WS), { kind: 'team' })),
+  assertFails(updateDoc(doc(ann, WS), { adminUids: ['ann', 'bob'] })),
+  assertFails(updateDoc(doc(ann, WS), { email: { fromEmail: 'boss@x.com' } })),
+  assertFails(updateDoc(doc(ann, WS), { seatCount: 50 })),
+  assertFails(deleteDoc(doc(ann, WS)))
+]));
+await t('an agent gains nothing outside their own CRM', () => Promise.all([
+  assertFails(getDoc(doc(ann, 'companies/co1/contacts/c1'))),
+  assertFails(getDocs(collection(ann, 'users'))),
+  assertFails(getDocs(collection(ann, 'coupons')))
+]));
+await t('a member CANNOT point themselves at a CRM', () => Promise.all([
+  assertFails(updateDoc(doc(solo, 'users/solo'), { crmWorkspaceId: 'agent-ann' })),
+  assertFails(updateDoc(doc(ann, 'users/ann'), { crmWorkspaceId: 'agent-bob' })),
+  assertSucceeds(updateDoc(doc(ann, 'users/ann'), { displayName: 'Ann' }))
+]));
+
 await env.cleanup();
 
 let failed = 0;

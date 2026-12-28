@@ -59,6 +59,8 @@ const audioCore = require('./audio-core.js');
 const shippingCore = require('./shipping-core.js');
 const certCore = require('./cert-core.js');
 const emailLayout = require('./email-layout-core.js');
+// Private per-agent CRMs: who may open one, and what may not run for one.
+const agentCrm = require('./agent-workspaces.js');
 
 admin.initializeApp();
 setGlobalOptions({ region: 'us-central1', maxInstances: 10 });
@@ -774,6 +776,8 @@ async function uidAdminsCompany(db, companyId, uid) {
   try {
     const snap = await db.collection('companies').doc(companyId).get();
     if (!snap.exists) return false;
+    // Only the voice webhooks ask this, and they dial on the platform's line.
+    if (agentCrm.isAgentWorkspace(snap.data())) return false;
     const adminUids = (snap.data() && snap.data().adminUids) || [];
     if (adminUids.includes(uid)) return true;
     const userSnap = await db.collection('users').doc(uid).get();
@@ -853,13 +857,32 @@ async function touchLastContacted(contactRef, { channel, direction }) {
   }
 }
 
-async function assertCompanyAdmin(db, companyId, request) {
+const agentWorkspaces = agentCrm.createAgentWorkspaces({ admin, HttpsError, ownerEmail: OWNER_EMAIL });
+
+/**
+ * The gate on every callable that works inside one company.
+ *
+ * An agent workspace is refused unless the caller passes `agentOk`, because
+ * most of what sits behind this gate sends or spends on the platform's own
+ * accounts. A new callable is therefore closed to agents until someone decides
+ * otherwise. The platform owner is refused on one whatever `agentOk` says.
+ */
+async function assertCompanyAdmin(db, companyId, request, { agentOk = false } = {}) {
   const uid = request.auth && request.auth.uid;
   if (!uid) throw new HttpsError('unauthenticated', 'Sign in required.');
   const companySnap = await db.collection('companies').doc(companyId).get();
   if (!companySnap.exists) throw new HttpsError('not-found', 'Company not found.');
   const isOwnerClaim = request.auth.token && request.auth.token.role === 'owner';
   const adminUids = (companySnap.data() && companySnap.data().adminUids) || [];
+  if (agentCrm.isAgentWorkspace(companySnap.data())) {
+    if (!adminUids.includes(uid) || await agentWorkspaces.isPlatformOwner(db, uid, request.auth.token)) {
+      throw new HttpsError('permission-denied', "This is an agent's private CRM. Only that agent can open it.");
+    }
+    if (!agentOk) {
+      throw new HttpsError('failed-precondition', 'This is not available in agent CRMs yet.');
+    }
+    return { uid, isOwner: false, company: companySnap.data() };
+  }
   if (!isOwnerClaim && !adminUids.includes(uid)) {
     throw new HttpsError('permission-denied', 'Not an admin of this company.');
   }
@@ -970,7 +993,10 @@ exports.acceptInvite = onCall(async (request) => {
     throw new HttpsError('failed-precondition', `Invite is ${invite.status}.`);
   }
 
-  const companyId = invite.companyId || inviteRef.parent.parent.id;
+  // The company is the one the invite is filed under. Its companyId field is
+  // typed by whoever wrote it, so trusting that would let the admin of one
+  // company hand out seats in another.
+  const companyId = inviteRef.parent.parent.id;
   const companyRef = db.collection('companies').doc(companyId);
   const userRef = db.collection('users').doc(uid);
 
@@ -984,6 +1010,9 @@ exports.acceptInvite = onCall(async (request) => {
     if (!inviteSnap.exists) throw new HttpsError('not-found', 'Invite not found.');
     const c = companySnap.data();
     const i = inviteSnap.data();
+    if (agentCrm.isAgentWorkspace(c)) {
+      throw new HttpsError('failed-precondition', 'An agent CRM is private and cannot be joined.');
+    }
 
     if (i.status && i.status !== 'pending') {
       throw new HttpsError('failed-precondition', `Invite is ${i.status}.`);
@@ -1051,7 +1080,7 @@ exports.deleteContact = onCall(async (request) => {
   }
 
   const db = admin.firestore();
-  await assertCompanyAdmin(db, companyId, request);
+  await assertCompanyAdmin(db, companyId, request, { agentOk: true });
   const companyRef = db.collection('companies').doc(companyId);
 
   const contactRef = companyRef.collection('contacts').doc(contactId);
@@ -1088,12 +1117,13 @@ exports.deleteContact = onCall(async (request) => {
  * columns, then sends rows here in chunks — this endpoint owns validation,
  * de-duplication and the writes, so a hand-built payload cannot bypass them.
  *
- * Email is required per row and is the dedupe key. A contact list without
- * addresses cannot be mailed, matched to a member, or merged on the next
- * import, so a row without one is reported back as an error rather than
- * written as an orphan.
+ * A row needs an email or a phone number. Email is the dedupe key when there
+ * is one. Without it the phone number is, together with the name, because a
+ * household often shares a number and merging two people would lose one. A row
+ * with neither cannot be reached or matched on the next import, so it is
+ * reported back as an error rather than written as an orphan.
  *
- * duplicateMode decides what happens when the email already exists:
+ * duplicateMode decides what happens when the contact already exists:
  *   'update' (default) — merge the non-empty incoming fields, union the tags
  *   'skip'             — leave the existing contact untouched
  * Creating a second contact with the same email is deliberately not offered:
@@ -1124,7 +1154,7 @@ exports.importContacts = onCall(async (request) => {
   const importTag = (data.importTag || '').toString().trim().slice(0, 40) || null;
 
   const db = admin.firestore();
-  await assertCompanyAdmin(db, companyId, request);
+  await assertCompanyAdmin(db, companyId, request, { agentOk: true });
   // 40 calls / 10 min = 10k contacts, well past any real list, while still
   // bounding what a compromised admin session can shovel in.
   await rateLimitCaller(db, request, { action: 'importContacts', max: 40, windowSec: 600 });
@@ -1134,15 +1164,18 @@ exports.importContacts = onCall(async (request) => {
 
   // ── Normalize + validate, and collapse duplicates inside this chunk ──
   const errors = [];
-  const byEmail = new Map();   // email → normalized row (last one wins)
+  const byKey = new Map();   // email, or phone + name → normalized row (last one wins)
   rows.forEach((raw, i) => {
     const r = raw && typeof raw === 'object' ? raw : {};
     // rowNum is the caller's line number in the original file, so an error
     // points the user at the row they can actually go and fix.
     const rowNum = Number(r.rowNum) || (i + 1);
     const email = (r.email || '').toString().trim().toLowerCase().slice(0, 160);
-    if (!email) { errors.push({ rowNum, email: '', message: 'No email address' }); return; }
-    if (!EMAIL_RE.test(email)) { errors.push({ rowNum, email, message: 'Invalid email address' }); return; }
+    const phone = (r.phone || '').toString().trim().slice(0, 40);
+    const phoneKey = agentCrm.phoneKey(phone);
+    if (!email && !phone) { errors.push({ rowNum, email: '', message: 'No email address or phone number' }); return; }
+    if (!email && !phoneKey) { errors.push({ rowNum, email: '', message: 'Invalid phone number' }); return; }
+    if (email && !EMAIL_RE.test(email)) { errors.push({ rowNum, email, message: 'Invalid email address' }); return; }
 
     const tags = Array.isArray(r.tags)
       ? r.tags.map((t) => String(t).trim().slice(0, 40)).filter(Boolean).slice(0, 20)
@@ -1153,12 +1186,13 @@ exports.importContacts = onCall(async (request) => {
     // lookup below. Only the normalized form is ever written.
     const emailRaw = (r.email || '').toString().trim().slice(0, 160);
 
-    byEmail.set(email, {
+    const name = (r.name || '').toString().trim().slice(0, 120);
+    byKey.set(email || `${phoneKey}|${name.toLowerCase()}`, {
       rowNum,
       email,
       emailRaw,
-      name: (r.name || '').toString().trim().slice(0, 120),
-      phone: (r.phone || '').toString().trim().slice(0, 40),
+      name,
+      phone,
       companyName: (r.companyName || '').toString().trim().slice(0, 120),
       source: (r.source || '').toString().trim().slice(0, 40) || 'Import',
       stage: IMPORT_STAGES.includes(r.stage) ? r.stage : 'new',
@@ -1166,7 +1200,7 @@ exports.importContacts = onCall(async (request) => {
     });
   });
 
-  const items = Array.from(byEmail.values());
+  const items = Array.from(byKey.values());
   if (!items.length) return { ok: true, created: 0, updated: 0, skipped: 0, errors };
 
   // ── Look up existing contacts by email (10 per 'in' query) ──
@@ -1200,6 +1234,35 @@ exports.importContacts = onCall(async (request) => {
     }
   }
 
+  // Rows the email did not place are looked up by phone. A row that has an
+  // email only matches a contact that has none yet, so a list re-imported with
+  // addresses added fills them in instead of doubling every contact.
+  const byPhone = [];          // { ref, name, phone, email }
+  const variants = Array.from(new Set(items
+    .filter((it) => !(it.email && existing.has(it.email)))
+    .flatMap((it) => agentCrm.phoneVariants(it.phone))));
+  try {
+    const slices = [];
+    for (let i = 0; i < variants.length; i += 30) slices.push(variants.slice(i, i + 30));
+    for (let i = 0; i < slices.length; i += 10) {
+      const snaps = await Promise.all(slices.slice(i, i + 10).map((v) => colRef.where('phone', 'in', v).get()));
+      snaps.forEach((s) => s.docs.forEach((d) => {
+        const c = d.data() || {};
+        byPhone.push({ ref: d.ref, name: c.name, phone: c.phone, email: c.email || '' });
+      }));
+    }
+  } catch (e) {
+    throw new HttpsError('internal', 'Could not check for existing contacts. Nothing was imported from this batch.');
+  }
+  const claimed = new Set();   // one contact takes one row, or two rows would overwrite each other
+  const matchFor = (it) => {
+    if (it.email && existing.has(it.email)) return existing.get(it.email);
+    const hit = byPhone.find((c) => !claimed.has(c.ref.id) && !(it.email && c.email) && agentCrm.samePersonByPhone(c, it));
+    if (!hit) return undefined;
+    claimed.add(hit.ref.id);
+    return hit.ref;
+  };
+
   // ── Write ──
   let created = 0, updated = 0, skipped = 0;
   let batch = db.batch();
@@ -1212,7 +1275,7 @@ exports.importContacts = onCall(async (request) => {
   };
 
   for (const it of items) {
-    const ref = existing.get(it.email);
+    const ref = matchFor(it);
 
     if (ref && duplicateMode === 'skip') { skipped++; continue; }
 
@@ -1221,6 +1284,8 @@ exports.importContacts = onCall(async (request) => {
       // so a sparse export cannot blank out data already in the CRM.
       const patch = { updatedAt: FV.serverTimestamp(), lastActivityAt: FV.serverTimestamp() };
       if (it.name) patch.name = it.name;
+      // Matched by phone: this is the address the contact was missing.
+      if (it.email && !existing.has(it.email)) patch.email = it.email;
       if (it.phone) patch.phone = it.phone;
       if (it.companyName) patch.companyName = it.companyName;
       if (it.tags.length) patch.tags = FV.arrayUnion(...it.tags);
@@ -1236,8 +1301,8 @@ exports.importContacts = onCall(async (request) => {
     } else {
       const newRef = colRef.doc();
       batch.set(newRef, {
-        name: it.name || it.email,
-        email: it.email,
+        name: it.name || it.email || it.phone,
+        email: it.email || null,
         phone: it.phone || null,
         companyName: it.companyName || null,
         address: null,
@@ -1327,6 +1392,11 @@ exports.deleteUser = onCall(async (request) => {
   if (!isOwnerClaim && !isCompanyAdmin) {
     throw new HttpsError('permission-denied', 'You do not have permission to delete this user.');
   }
+
+  // Someone else is closing this account, so its private CRM is locked, not
+  // erased: those are the agent's clients, and nobody else may open or destroy
+  // them on the agent's behalf.
+  await agentWorkspaces.lock(targetUid);
 
   async function deleteCollection(colRef) {
     let deleted = 0;
@@ -1548,6 +1618,16 @@ exports.deleteMyAccount = onCall({ secrets: STRIPE_SECRETS }, async (request) =>
       `We could not cancel your subscription, so your account was not deleted. Please try again, or email ${REPLY_TO} and we will close it for you.`);
   }
 
+  // Their private CRM, if they have one, goes with them. It holds other
+  // people's details, so a failure here stops the deletion and can be retried
+  // rather than leaving those records behind with no one able to reach them.
+  try {
+    await agentWorkspaces.erase(uid);
+  } catch (e) {
+    console.error('[deleteMyAccount] CRM erase failed:', e && e.message);
+    throw new HttpsError('internal', 'We could not finish deleting your CRM, so your account is still open. Please try again.');
+  }
+
   // Wipe every per-user subcollection that holds their data.
   async function deleteCollection(colRef) {
     let deleted = 0;
@@ -1644,6 +1724,15 @@ exports.requestDataExport = onCall(async (request) => {
 
   return { ok: true, data: exportData };
 });
+
+/**
+ * Agent CRMs, managed from the owner console. Both are owner-only and neither
+ * returns anything from inside a workspace. See agent-workspaces.js.
+ *   listAgentCrms()                 → { max, workspaces: [{ id, on, agentName, agentEmail }] }
+ *   setAgentCrm({ on: true, email }) or ({ on: false, id })
+ */
+exports.listAgentCrms = onCall((request) => agentWorkspaces.list(request));
+exports.setAgentCrm = onCall((request) => agentWorkspaces.set(request));
 
 /**
  * bootstrapOwner()
@@ -2557,6 +2646,10 @@ exports.sendCampaign = onCall(
  * so the button and the tick can never both send the same campaign.
  */
 async function dispatchCampaign(db, companyId, campaignId, { sentVia = 'manual', sentBy = null } = {}) {
+    // Goes out on the platform's email account, which agent CRMs do not use.
+    if (agentCrm.isAgentWorkspace((await db.collection('companies').doc(companyId).get()).data())) {
+      throw new HttpsError('failed-precondition', 'Campaigns are not available in agent CRMs yet.');
+    }
     const campaignRef = db.collection('companies').doc(companyId).collection('campaigns').doc(campaignId);
     const campaign = await db.runTransaction(async (tx) => {
       const snap = await tx.get(campaignRef);
@@ -2784,6 +2877,7 @@ async function sendDueCampaigns(db, { dryRun = false, now = Date.now() } = {}) {
   const stuck = [];
   const companies = await db.collection('companies').get();
   for (const co of companies.docs) {
+    if (agentCrm.isAgentWorkspace(co.data())) continue;
     // A send that was killed mid-flight (timeout, crash, redeploy) never
     // reached its final write. Nothing else moves a campaign out of 'sending',
     // so it sat there with no actions. It is closed out as failed with a note;
@@ -3067,8 +3161,10 @@ async function resolveEventCompanyId(db, event) {
       if (uSnap.exists && uSnap.data().companyId) return uSnap.data().companyId;
     } catch (e) {}
     try {
-      const snap = await db.collection('companies').where('adminUids', 'array-contains', ownerUid).limit(1).get();
-      if (!snap.empty) return snap.docs[0].id;
+      // Never an agent's private CRM, even when the agent created the event.
+      const snap = await db.collection('companies').where('adminUids', 'array-contains', ownerUid).get();
+      const co = agentCrm.firstPlatformCompany(snap.docs);
+      if (co) return co.id;
     } catch (e) {}
   }
   return null;
@@ -3235,11 +3331,17 @@ async function resolveAcademyCompanyId(db) {
     const snap = await db.collection('users').where('email', '==', OWNER_EMAIL).limit(1).get();
     if (!snap.empty) {
       const owner = snap.docs[0];
+      // An agent's private CRM is never the academy's, at any of these steps:
+      // every signup, lead and purchase is filed wherever this points.
       const cid = owner.data().companyId;
-      if (cid) { _academyCompanyIdCache = cid; return cid; }
+      if (cid && !agentCrm.isAgentWorkspace((await db.collection('companies').doc(cid).get()).data())) {
+        _academyCompanyIdCache = cid;
+        return cid;
+      }
       // 2) Else a company the owner administers.
-      const cSnap = await db.collection('companies').where('adminUids', 'array-contains', owner.id).limit(1).get();
-      if (!cSnap.empty) { _academyCompanyIdCache = cSnap.docs[0].id; return cSnap.docs[0].id; }
+      const cSnap = await db.collection('companies').where('adminUids', 'array-contains', owner.id).get();
+      const led = agentCrm.firstPlatformCompany(cSnap.docs);
+      if (led) { _academyCompanyIdCache = led.id; return led.id; }
     }
   } catch (e) { console.warn('[resolveAcademyCompanyId]', e && e.message); }
   // 3) Fallback: the first company that exists. Deliberately NOT cached:
@@ -3248,10 +3350,12 @@ async function resolveAcademyCompanyId(db) {
   // wrong CRM until the next cold start, even after the owner's company is
   // linked.
   try {
-    const any = await db.collection('companies').limit(1).get();
-    if (!any.empty) {
-      console.warn(`[resolveAcademyCompanyId] owner has no company; falling back to ${any.docs[0].id}`);
-      return any.docs[0].id;
+    // A handful more than the agent limit, so agents cannot fill the page.
+    const some = await db.collection('companies').limit(agentCrm.MAX_AGENT_WORKSPACES + 50).get();
+    const any = agentCrm.firstPlatformCompany(some.docs);
+    if (any) {
+      console.warn(`[resolveAcademyCompanyId] owner has no company; falling back to ${any.id}`);
+      return any.id;
     }
   } catch (e) {}
   return null;
@@ -3268,7 +3372,7 @@ async function resolveCompanyForSource(db, sourceKey) {
       const cid = snap.exists ? snap.data()[sourceKey] : null;
       if (cid) {
         const company = await db.collection('companies').doc(cid).get();
-        if (company.exists) return cid;
+        if (company.exists && !agentCrm.isAgentWorkspace(company.data())) return cid;
       }
     } catch (e) { console.warn('[resolveCompanyForSource]', e && e.message); }
   }
@@ -12765,6 +12869,10 @@ function smsQuietUntil(nowMs, { start = 21, end = 8, timeZone = 'America/Chicago
  */
 async function executeSequenceStep(db, companyId, enrollment, step, seq) {
   const FV = admin.firestore.FieldValue;
+  const coSnap = await db.collection('companies').doc(companyId).get();
+  // Every send below is on the platform's accounts. The database rules keep
+  // agent CRMs from creating sequences; this holds if one ever gets through.
+  if (coSnap.exists && agentCrm.isAgentWorkspace(coSnap.data())) return 'skipped: not available in agent CRMs';
   const cRef = db.collection('companies').doc(companyId).collection('contacts').doc(enrollment.contactId);
   const cSnap = await cRef.get();
   if (!cSnap.exists) return 'contact missing';
@@ -12784,7 +12892,6 @@ async function executeSequenceStep(db, companyId, enrollment, step, seq) {
     const o = await db.collection('users').doc(ownerUid).get();
     if (o.exists) ownerDoc = o.data();
   }
-  const coSnap = await db.collection('companies').doc(companyId).get();
   const ctx = { contact, owner: ownerDoc, companyName: coSnap.exists ? coSnap.data().name : '' };
   body = renderMergeServer(body, ctx);
   subject = renderMergeServer(subject, ctx);
@@ -13102,10 +13209,25 @@ async function sendReminders(db) {
   const horizon = admin.firestore.Timestamp.fromMillis(now.toMillis() + 24 * 3600 * 1000);
   if (!emailConfigured()) return { tasks: 0, appointments: 0, skipped: 'email not configured' };
   let tasks = 0, appts = 0;
+  // These emails leave on the platform's account, so agent CRMs get none.
+  let agentIds;
+  try { agentIds = await agentWorkspaces.ids(db); }
+  catch (e) { console.warn('[tick] reminders skipped, agent CRMs unknown:', e && e.message); return { tasks, appointments: appts, skipped: 'lookup failed' }; }
+  const forAgent = (d) => agentIds.has(d.ref.parent.parent && d.ref.parent.parent.id);
 
   try {
-    const snap = await db.collectionGroup('tasks').where('status', '==', 'open').where('dueAt', '<=', horizon).limit(200).get();
-    for (const d of snap.docs) {
+    // Read in pages: open overdue tasks stay in this query for good, and an
+    // agent's backlog must not push the academy's own reminders out of it.
+    const PAGE = 200, MAX_PAGES = 25;
+    const due = [];
+    const q = db.collectionGroup('tasks').where('status', '==', 'open').where('dueAt', '<=', horizon).orderBy('dueAt').limit(PAGE);
+    for (let page = 0, last = null; page < MAX_PAGES; page++) {
+      const snap = await (last ? q.startAfter(last) : q).get();
+      due.push(...snap.docs.filter((d) => !forAgent(d)));
+      if (snap.size < PAGE || due.length >= PAGE) break;
+      last = snap.docs[snap.docs.length - 1];
+    }
+    for (const d of due.slice(0, PAGE)) {
       const t = d.data();
       if (t.remindedAt || !t.dueAt) continue;
       const email = await emailForUid(db, t.assigneeUid);
@@ -13132,7 +13254,7 @@ async function sendReminders(db) {
     const snap = await db.collectionGroup('appointments').where('status', '==', 'scheduled').where('startAt', '<=', horizon).limit(200).get();
     for (const d of snap.docs) {
       const a = d.data();
-      if (a.remindedAt || !a.startAt) continue;
+      if (a.remindedAt || !a.startAt || forAgent(d)) continue;
       if (a.startAt.toMillis && a.startAt.toMillis() < now.toMillis()) { await d.ref.set({ remindedAt: now }, { merge: true }); continue; }
       const email = await emailForUid(db, a.ownerUid);
       if (email) {
@@ -14150,6 +14272,7 @@ async function enrollQuietLeads(db, { dryRun = false, now = new Date() } = {}) {
   const companies = await db.collection('companies').get();
 
   for (const co of companies.docs) {
+    if (agentCrm.isAgentWorkspace(co.data())) continue;
     let seqs;
     try {
       // A dry run also counts for a paused sequence, so the number can be

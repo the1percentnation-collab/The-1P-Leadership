@@ -34,12 +34,14 @@ async function loadCompanies() {
   const body = $('companies-body');
   body.innerHTML = '';
   try {
-    const snap = await getDocs(collection(db, 'companies'));
-    if (snap.empty) {
+    // Agent CRMs are listed in their own card: nothing here applies to them.
+    const all = await getDocs(collection(db, 'companies'));
+    const docs = all.docs.filter((d) => d.data().kind !== 'agent');
+    if (!docs.length) {
       body.innerHTML = `<tr><td colspan="6" style="color:var(--gray-mid);">No companies yet.</td></tr>`;
       return;
     }
-    body.innerHTML = snap.docs.map((d) => {
+    body.innerHTML = docs.map((d) => {
       const c = d.data();
       return `<tr>
         <td>${escapeHtml(c.name || '—')}</td>
@@ -67,6 +69,50 @@ async function loadCompanies() {
   } catch (e) {
     body.innerHTML = `<tr><td colspan="6" style="color:var(--red);">Error: ${e.message || e}</td></tr>`;
   }
+}
+
+const agentMsg = (cls, text) => { $('agent-result').innerHTML = `<div class="${cls}">${escapeHtml(text)}</div>`; };
+
+async function loadAgents() {
+  const body = $('agents-body');
+  try {
+    const { max, workspaces } = (await httpsCallable(functions, 'listAgentCrms')({})).data;
+    const on = workspaces.filter((w) => w.on).length;
+    $('agent-add').disabled = on >= max;
+    $('agent-add').title = on >= max ? `All ${max} are in use. Turn one off first.` : '';
+    body.innerHTML = workspaces.length ? workspaces.map((w) => `<tr>
+        <td>${escapeHtml(w.agentName || (w.accountExists ? '—' : 'Deleted account'))}</td>
+        <td>${escapeHtml(w.agentEmail || '—')}</td>
+        <td>${w.on ? 'On' : 'Off'}</td>
+        <td>${w.accountExists ? `<button class="btn btn-ghost" data-agent="${escapeHtml(w.id)}" data-email="${escapeHtml(w.agentEmail || '')}" data-on="${w.on}" style="padding:2px 8px; font-size:11px;" ${!w.on && on >= max ? 'disabled' : ''}>Turn ${w.on ? 'off' : 'on'}</button>` : ''}</td>
+      </tr>`).join('')
+      : '<tr><td colspan="4" style="color:var(--gray-mid);">No agent CRMs yet.</td></tr>';
+    body.querySelectorAll('[data-agent]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.on !== 'true') { setAgent({ on: true, email: b.dataset.email }, b); return; }
+      if (confirm(`Turn off the CRM for ${b.dataset.email}? They lose access right away. Their contacts are kept.`)) {
+        setAgent({ on: false, id: b.dataset.agent }, b);
+      }
+    }));
+  } catch (e) {
+    body.innerHTML = `<tr><td colspan="4" style="color:var(--red);">Error: ${escapeHtml(e.message || e)}</td></tr>`;
+  }
+}
+
+async function setAgent(payload, btn) {
+  btn.disabled = true;
+  let done = false;
+  try {
+    const r = (await httpsCallable(functions, 'setAgentCrm')(payload)).data;
+    agentMsg('auth-ok', payload.on
+      ? (r.already ? `${r.name} already has a CRM.` : `${r.name} now has a CRM. It is in their sidebar as My CRM the next time they load a page.`)
+      : 'CRM turned off. Nothing in it was deleted.');
+    done = true;
+  } catch (e) {
+    agentMsg('auth-error', e.message || String(e));
+  }
+  btn.disabled = false;
+  await loadAgents();
+  return done;
 }
 
 async function createCompany(name, adminEmail, seats, tier) {
@@ -160,8 +206,16 @@ async function main() {
   });
 
   if (info.role === 'owner') {
-    await loadCompanies();
+    await Promise.all([loadCompanies(), loadAgents()]);
+  } else {
+    $('agent-crm-card').style.display = 'none';
   }
+
+  $('agent-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = $('agent-email').value.trim();
+    if (await setAgent({ on: true, email }, $('agent-add'))) $('agent-email').value = '';
+  });
 
   $('create-form').addEventListener('submit', async (e) => {
     e.preventDefault();

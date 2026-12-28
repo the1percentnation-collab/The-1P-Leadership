@@ -37,6 +37,8 @@
     "e2e:close-loop": "bash run-e2e.sh close-loop",
     "e2e:lead-sequences": "bash run-e2e.sh lead-sequences",
     "e2e:recruiting": "bash run-e2e.sh recruiting",
+    "e2e:agent-crm": "bash run-e2e.sh agent-crm",
+    "e2e:agent-crm-ui": "bash run-e2e.sh agent-crm-ui",
     "e2e:attribution": "bash run-e2e.sh attribution",
     "e2e:followup": "bash run-e2e.sh followup",
     "e2e:golive": "bash run-e2e.sh golive",
