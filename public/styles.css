@@ -9204,6 +9204,12 @@ a.profile-view-link-val:hover { color: var(--white); text-decoration: underline;
   background: rgba(255,255,255,0.03);
 }
 .lesson-body img { max-width: 100%; border-radius: 8px; margin: 12px 0; }
+/* Lesson tables arrived unstyled: no rules between rows, headings centred
+   over left-aligned cells, and the next paragraph touching the last row. */
+.lesson-body table { width: 100%; border-collapse: collapse; margin: 4px 0 20px; font-size: 14px; }
+.lesson-body th, .lesson-body td { text-align: left; vertical-align: top; padding: 9px 12px 9px 0; border-bottom: 1px solid #222; }
+.lesson-body th { color: var(--white); font-weight: 600; border-bottom-color: #3A3A3A; }
+.lesson-body th:last-child, .lesson-body td:last-child { padding-right: 0; }
 .lesson-body a { color: var(--red); }
 
 /* ════════════════════════════════════════════════════════════════
@@ -13388,6 +13394,14 @@ body.tour-open { overflow: hidden; }
 
   /* Room for the bar so the last card is never hidden behind it. */
   body.has-mnav-bar { padding-bottom: calc(var(--mnav-h) + var(--mnav-safe) + 12px) !important; }
+  /* The course page is a fixed-height app, not a scrolling document, so that
+     padding does nothing for it. Its shell stayed a full screen tall and the
+     bottom of it, the lesson's Previous and Mark Complete bar, sat behind the
+     tab bar where it could not be tapped. End the shell at the tab bar. */
+  body.academy-course.has-mnav-bar .ak-shell {
+    height: calc(100vh - var(--mnav-h) - var(--mnav-safe));
+    height: calc(100dvh - var(--mnav-h) - var(--mnav-safe));
+  }
   body.mnav-locked { overflow: hidden !important; }
 
   /* ── Retire the navigation the tab bar replaces ── */

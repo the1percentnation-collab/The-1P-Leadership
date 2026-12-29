@@ -48,14 +48,16 @@
     "test:commitment": "node commitment.test.mjs",
     "test:assessments": "node assessments.test.mjs && node assessment-prompt.test.mjs",
     "test:tools": "node focus-tax.test.mjs && node scorecard.test.mjs && node careers.test.mjs && node agreement.test.mjs && node membership.test.mjs && node drive-sync.test.mjs && node financial-services.test.cjs",
+    "e2e:core-courses": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only auth,firestore --project demo-1p \"node tests/core-courses-e2e.test.mjs\"",
     "e2e:drive-sync": "cd .. && tests/node_modules/.bin/firebase emulators:exec --only firestore --project demo-1p \"node tests/drive-sync-e2e.test.mjs\"",
-    "test:reads": "node reads.test.cjs && node money-course.test.cjs && node money-sequence.test.cjs",
+    "test:reads": "node reads.test.cjs && node money-course.test.cjs && node mindset-course.test.cjs && node performance-course.test.cjs && node business-course.test.cjs && node faith-course.test.cjs && node money-sequence.test.cjs",
     "test:plan": "node plan.test.mjs",
     "e2e:plan": "bash run-e2e.sh plan",
     "e2e:assessments": "bash run-e2e.sh assessments"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.0",
+    "dompurify": "3.1.6",
     "firebase": "^12.0.0",
     "firebase-tools": "^14.0.0"
   }
