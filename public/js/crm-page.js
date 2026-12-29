@@ -439,12 +439,13 @@ function quickActionsHtml(c) {
   const callBlock = callBlockReason(c);
   const smsBlock = !c.phone
     ? 'No phone number'
-    : (c.smsOptedOut === true ? 'Opted out of SMS' : null);
+    : (c.smsOptedOut === true ? 'Opted out of SMS'
+    : (state.agentCrm && c.doNotCall === true ? 'Marked Do not call' : null));
   return `
     <button class="crm-quick-btn" draggable="false" data-quick-call="${c.id}"
-            ${callBlock ? 'disabled' : ''} title="${escapeHtml(callBlock || 'Call ' + (c.name || 'contact'))}">&#9742; Call</button>${state.agentCrm ? '' : `
+            ${callBlock ? 'disabled' : ''} title="${escapeHtml(callBlock || 'Call ' + (c.name || 'contact'))}">&#9742; Call</button>
     <button class="crm-quick-btn" draggable="false" data-quick-text="${c.id}"
-            ${smsBlock ? 'disabled' : ''} title="${escapeHtml(smsBlock || 'Text ' + (c.name || 'contact'))}">&#128172; Text</button>`}`;
+            ${smsBlock ? 'disabled' : ''} title="${escapeHtml(smsBlock || 'Text ' + (c.name || 'contact'))}">&#128172; Text</button>`;
 }
 
 /**

@@ -156,23 +156,45 @@ await t('the agent imports a phone-only list', async () => {
   assert((await list(`${WS}/contacts`)).length === 2);
 });
 let contactId;
-await t('the board offers a call and no texting', async () => {
+await t('the board offers a call and a text', async () => {
   await go(dp, '/crm.html');
   await dp.getByText('Pat Client').first().waitFor();
-  assert(await dp.locator('[data-quick-call]').count() > 0 && await dp.locator('[data-quick-text]').count() === 0);
+  assert(await dp.locator('[data-quick-call]').count() > 0 && await dp.locator('[data-quick-text]').count() > 0);
   await shot(dp, 'agent-contacts');
   contactId = (await list(`${WS}/contacts`)).find((c) => c.name === 'Pat Client').id;
 });
 await t('the contact card has notes and tasks, with locked features gone', async () => {
-  await go(dp, `/contact.html?id=${contactId}&compose=sms`);
+  await go(dp, `/contact.html?id=${contactId}`);
   await dp.locator('#cp-note').waitFor();
-  for (const sel of ['#btn-text-contact', '#btn-schedule-contact', '#btn-sequence-contact', '#ct-beta-wrap', '#btn-record-consent', '#ct-recruit', '[data-compose="sms"]', '#side-upcoming']) {
+  for (const sel of ['#btn-schedule-contact', '#btn-sequence-contact', '#ct-beta-wrap', '#btn-record-consent', '#ct-recruit', '#side-upcoming']) {
     assert(!(await dp.locator(sel).isVisible()), `${sel} is showing`);
   }
   await dp.fill('#cp-note', 'Met at the workshop');
   await dp.locator('#tl-compose-body button').first().click();
   await dp.locator('#tl-feed').getByText('Met at the workshop').waitFor();
   await shot(dp, 'agent-contact');
+});
+await t('a text opens Messages on the agent phone and is logged only once they say so', async () => {
+  const texts = async () => (await list(`${WS}/contacts/${contactId}/activities`)).filter((a) => a.type === 'phone_text');
+  await dp.click('#btn-text-contact');
+  await dp.fill('#cp-pt', 'Hi Pat, free Tuesday & Friday?');
+  await dp.click('#cp-pt-open');
+  const href = await dp.getAttribute('#cp-pt-open', 'href');
+  assert(href === 'sms:+12145550101?&body=Hi%20Pat%2C%20free%20Tuesday%20%26%20Friday%3F', href);
+  await shot(dp, 'agent-text');
+  await dp.click('#cp-pt-no');
+  assert(!(await dp.locator('#cp-pt-ask').isVisible()) && (await texts()).length === 0, 'logged without a yes');
+  await dp.click('#cp-pt-open');
+  await dp.click('#cp-pt-yes');
+  await dp.locator('#tl-feed').getByText('free Tuesday').waitFor();
+  assert((await texts()).length === 1);
+  const c = (await list(`${WS}/contacts`)).find((x) => x.name === 'Pat Client');
+  assert(c.lastContactChannel === 'sms', `channel: ${c.lastContactChannel}`);
+  await shot(dp, 'agent-text-logged');
+  await dp.check('#ct-dnc');
+  await dp.waitForFunction(() => document.getElementById('btn-text-contact').disabled && !document.getElementById('cp-pt-open'));
+  await dp.uncheck('#ct-dnc');
+  await dp.waitForFunction(() => !document.getElementById('btn-text-contact').disabled);
 });
 await t('a call opens the agent phone and its outcome is logged', async () => {
   // Outside calling hours the page asks first; leaving mid-call may ask too.

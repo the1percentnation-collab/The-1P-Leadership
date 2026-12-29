@@ -103,7 +103,7 @@ function insertAtCaret(input, text) {
  * into `input`. `context()` is called at insert time so it always sees the
  * current contact. Returns a small controller with refresh().
  */
-export function mountTemplatePicker({ host, input, channel = 'sms', companyId, context, onInsert, replace = false, subjectInput = null } = {}) {
+export function mountTemplatePicker({ host, input, channel = 'sms', companyId, context, onInsert, replace = false, subjectInput = null, manageLink = true } = {}) {
   if (!host || !input || !companyId) return null;
 
   let templates = null;
@@ -150,7 +150,7 @@ export function mountTemplatePicker({ host, input, channel = 'sms', companyId, c
 
     const foot = `
       <div class="tpl-picker-foot">
-        <a href="/crm-settings?companyId=${encodeURIComponent(companyId)}#templates">Manage templates</a>
+        ${manageLink ? `<a href="/crm-settings?companyId=${encodeURIComponent(companyId)}#templates">Manage templates</a>` : ''}
         <span class="tpl-fields-hint" title="${MERGE_FIELDS.map((f) => '{{' + f.token + '}} — ' + f.label).join('\n')}">merge fields</span>
       </div>`;
 

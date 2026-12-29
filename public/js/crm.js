@@ -605,7 +605,8 @@ export async function listActivities(companyId, contactId, { max = 0 } = {}) {
 const MANUAL_CONTACT_CHANNELS = {
   manual_call: 'call',
   manual_meeting: 'meeting',
-  manual_email: 'email'
+  manual_email: 'email',
+  phone_text: 'sms'       // sent from an agent's own phone, logged by hand
 };
 
 /** Dispositions where a human being was actually on the other end.

@@ -20,9 +20,12 @@ It appears in their sidebar as **My CRM** the next time they load a page.
 
 Contacts, CSV import (a row needs an email or a phone number), opportunities,
 tasks, notes and the dashboard. Calls open the agent's own phone, and the
-outcome is logged. Email and campaigns, through the agent's own Gmail.
+outcome is logged. **Text** opens the agent's own Messages app with the contact
+and message filled in, then asks whether it was sent before logging it. Replies
+(and any STOP) stay on their phone, so an agent marks **Do not call** to turn
+off both calling and texting for someone. Email and campaigns, through the agent's own Gmail.
 
-Texting, browser calling, sequences, calendar, recruiting and the CRM assistant
+Texting from a CRM number, browser calling, sequences, calendar, recruiting and the CRM assistant
 are locked, in the pages, the rules and the functions. They
 run on the platform's accounts, and agents will connect and pay for their own.
 Task reminder emails are not sent for the same reason.
