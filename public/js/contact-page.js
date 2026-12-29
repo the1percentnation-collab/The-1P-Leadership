@@ -41,6 +41,7 @@ import { storedContactOrder, neighbours } from './crm-nav.js';
 import { signatureBlockHtml, DEFAULT_SIGNATURE } from './email-layout-core.js';
 import { dialer, onDialerEvent } from './dialer-core.js';
 import { mountTemplatePicker } from './merge-fields.js';
+import { smsLink } from './hand-sales-core.js';
 import { resolveCrmCompany } from './company-resolver.js';
 import { PAGE, mayHaveMore, nextCap } from './paging-core.js';
 import { describeFirstTouch } from './lead-report-core.js';
@@ -99,12 +100,12 @@ function setStatus(msg, cls) {
 }
 
 async function resolveCompanyId(uid, info) {
-  let companyId = new URLSearchParams(location.search).get('companyId') || info.companyId || null;
-  if (info.isAdmin) {
+  let companyId = new URLSearchParams(location.search).get('companyId') || info.crmHome;
+  if (info.hasCrm) {
     try {
       // Multi-company aware: honors ?companyId=, then the pick remembered
       // from the switcher, then the user's own company.
-      const resolved = await resolveCrmCompany(uid, { own: info.companyId || null });
+      const resolved = await resolveCrmCompany(uid, { own: info.crmHome });
       if (resolved.companyId) companyId = resolved.companyId;
     } catch (e) {}
   }
@@ -188,7 +189,7 @@ function renderContactHeader() {
   const callBlock = callBlockReason(c);
   const callBtn = $('btn-call-contact');
   if (callBtn) { callBtn.disabled = !!callBlock; callBtn.title = callBlock || 'Call this contact'; }
-  const smsBlock = !c.phone ? 'No phone number'
+  const smsBlock = state.agentCrm ? phoneTextBlock(c) : !c.phone ? 'No phone number'
     : (c.smsOptedOut === true ? 'Opted out of SMS'
     : (!smsReplyAllowed(c) ? 'No SMS consent on record' : null));
   const textBtn = $('btn-text-contact');
@@ -213,7 +214,7 @@ function renderContactHeader() {
 // disabled rather than failing on submit.
 function renderBetaToggle() {
   const box = $('ct-beta');
-  if (!box) return;
+  if (!box || state.agentCrm) return;
   const c = state.contact;
   const on = Array.isArray(c.tags) && c.tags.includes(BETA_TAG);
   box.checked = on;
@@ -564,7 +565,7 @@ const ACTIVITY_KIND = {
   email_sent: 'email', manual_email: 'email', email_event: 'email', campaign: 'email',
   appointment_created: 'appointment', appointment_status: 'appointment', calendar_synced: 'appointment',
   task_created: 'task', task_completed: 'task',
-  manual_call: 'call', manual_meeting: 'appointment', voicemail_received: 'call'
+  phone_text: 'sms', manual_call: 'call', manual_meeting: 'appointment', voicemail_received: 'call'
 };
 
 const KIND_ICON = {
@@ -663,6 +664,7 @@ function titleForActivity(a) {
     case 'calendar_synced': return 'Calendar synced';
     case 'task_created': return 'Task created';
     case 'task_completed': return 'Task completed';
+    case 'phone_text': return 'Text sent';
     case 'manual_call': return 'Call logged';
     case 'manual_meeting': return 'Meeting logged';
     case 'voicemail_received': return 'Voicemail';
@@ -742,6 +744,8 @@ function emailMessageHtml(m) {
 }
 
 function emailBodyHtml(m) {
+  // The chip shows the founder's photo. An agent signs as themselves.
+  if (state.agentCrm) return `<div class="em-msg-body">${escapeHtml(m.bodyText || '')}</div>`;
   const [body, sig] = m.direction === 'out' ? splitSignature(m.bodyText || '') : [m.bodyText || '', ''];
   const signer = sig.split('\n').map((l) => l.trim()).find(Boolean) || '';
   return `<div class="em-msg-body">${escapeHtml(body)}</div>`
@@ -883,12 +887,74 @@ function renderTimeline() {
 // ────────────────────────────────────────────────────────────────
 // The composer — text, note, or email, in place above the timeline
 // ────────────────────────────────────────────────────────────────
+
+// Agents text from their own phone. The CRM never sees a STOP sent to that
+// phone, so "Do not call" is the agent's one switch for both.
+function phoneTextBlock(c) {
+  if (!c.phone) return 'Add a phone number to text this contact.';
+  if (!smsLink(c.phone, '')) return 'This phone number is not complete.';
+  if (c.doNotCall === true) return 'Marked Do not call, so texting is off too.';
+  if (c.smsOptedOut === true) return 'This contact opted out of texts.';
+  return null;
+}
+
+// Opens the agent's own Messages app with the text filled in. The page cannot
+// tell whether it was sent, so it asks before it logs anything.
+function renderPhoneText(host, c) {
+  const blocked = phoneTextBlock(c);
+  if (blocked) { host.innerHTML = `<div class="crm-subpanel-empty">${escapeHtml(blocked)}</div>`; return; }
+  host.innerHTML = `
+    <div class="tl-compose-row">
+      <textarea class="c-textarea" id="cp-pt" rows="2" maxlength="1000" placeholder="Text ${escapeHtml((c.name || '').split(' ')[0] || 'them')}…"></textarea>
+      <a class="btn btn-primary" id="cp-pt-open">Open Messages</a>
+    </div>
+    <div class="tl-compose-meta"><span id="cp-pt-tpl"></span><span class="spacer"></span><span>Sends from your phone. Replies go there.</span></div>
+    <div id="cp-pt-ask" role="status" hidden style="margin-top:10px;">
+      <span>Did you send it?</span>
+      <button type="button" class="crm-chip" id="cp-pt-yes">Yes, log it</button>
+      <button type="button" class="crm-chip" id="cp-pt-no">No</button>
+    </div>
+    <div id="cp-pt-err" class="auth-error" style="display:none;margin-top:8px;"></div>`;
+  const box = $('cp-pt');
+  const link = $('cp-pt-open');
+  // Built at the click, so text put in by the template picker counts too.
+  link.href = smsLink(c.phone, '');
+  link.addEventListener('click', () => {
+    link.href = smsLink(c.phone, box.value.trim());
+    $('cp-pt-ask').hidden = false;
+  });
+  mountTemplatePicker({
+    host: $('cp-pt-tpl'), input: box, channel: 'sms', manageLink: false,
+    companyId: state.companyId, context: mergeContext
+  });
+  $('cp-pt-no').addEventListener('click', () => { $('cp-pt-ask').hidden = true; });
+  $('cp-pt-yes').addEventListener('click', async () => {
+    const yes = $('cp-pt-yes');
+    yes.disabled = true;
+    $('cp-pt-err').style.display = 'none';
+    try {
+      await addManualActivity(state.companyId, state.contactId, {
+        type: 'phone_text', description: box.value.trim() || 'Sent from your phone.'
+      });
+      await reloadAll();
+      renderComposer();
+    } catch (e) {
+      $('cp-pt-err').textContent = 'Could not log it: ' + (e.message || e);
+      $('cp-pt-err').style.display = 'block';
+      yes.disabled = false;
+    }
+  });
+  box.focus();
+}
+
 function renderComposer() {
   const host = $('tl-compose-body');
   if (!host) return;
   const c = state.contact || {};
   document.querySelectorAll('[data-compose]').forEach((b) =>
     b.classList.toggle('active', b.getAttribute('data-compose') === state.composeTab));
+
+  if (state.composeTab === 'sms' && state.agentCrm) { renderPhoneText(host, c); return; }
 
   if (state.composeTab === 'sms') {
     const blocked = !c.phone ? 'Add a phone number to text this contact.'
@@ -1001,13 +1067,15 @@ function renderComposer() {
     </div>
     <div class="tl-compose-meta">
       <span id="cp-em-tpl"></span><span class="spacer"></span>
-      <a href="#" id="cp-em-sig-toggle">Photo signature added</a>
+      ${state.agentCrm
+        ? '<a href="/agent-email.html" style="color:inherit;">Sent from your Gmail. Replies go there.</a>'
+        : '<a href="#" id="cp-em-sig-toggle">Photo signature added</a>'}
       <span>To ${escapeHtml(c.email)}</span>
     </div>
     <iframe id="cp-em-sig" class="em-sig-preview" sandbox title="Signature preview" style="display:none;"></iframe>
     <div id="cp-em-err" class="auth-error" style="display:none;margin-top:8px;"></div>
     <div id="cp-em-ok" class="auth-ok" style="display:none;margin-top:8px;"></div>`;
-  $('cp-em-sig-toggle').addEventListener('click', async (e) => {
+  if (!state.agentCrm) $('cp-em-sig-toggle').addEventListener('click', async (e) => {
     e.preventDefault();
     const frame = $('cp-em-sig');
     if (frame.style.display !== 'none') { frame.style.display = 'none'; return; }
@@ -1019,7 +1087,7 @@ function renderComposer() {
   const cancelReply = $('cp-em-cancel-reply');
   if (cancelReply) cancelReply.addEventListener('click', () => { state.emailReply = null; renderComposer(); });
   mountTemplatePicker({
-    host: $('cp-em-tpl'), input: $('cp-em-body'), channel: 'email', replace: true,
+    host: $('cp-em-tpl'), input: $('cp-em-body'), channel: 'email', replace: true, manageLink: !state.agentCrm,
     subjectInput: $('cp-em-subject'),
     companyId: state.companyId, context: mergeContext,
     onInsert: (tpl, rendered) => {
@@ -1137,8 +1205,10 @@ async function startCall() {
     return;
   }
   // Follow-ups the outcome implies, while the context is still fresh.
-  if (result && result.followUp === 'appointment') openContactApptModal();
-  if (result && result.followUp === 'task') openContactTaskModal();
+  const followUp = result && result.followUp;
+  if (followUp === 'appointment' && !state.agentCrm) openContactApptModal();
+  // No calendar in an agent CRM yet, so an agreed appointment becomes a task.
+  else if (followUp === 'task' || followUp === 'appointment') openContactTaskModal();
   await reloadAll();
 }
 
@@ -1463,6 +1533,7 @@ function wire() {
     try {
       await setDoNotCall(state.companyId, state.contactId, on);
       await Promise.all([refreshContact(), refreshTimeline()]);
+      if (state.agentCrm && state.composeTab === 'sms') renderComposer();
       setStatus(on ? 'Added to do-not-call' : 'Removed from do-not-call', 'ok');
     } catch (err) {
       e.target.checked = !on;
@@ -1590,6 +1661,23 @@ function wire() {
   });
 }
 
+// An agent's private CRM has no sequences or calendar yet, and
+// the beta program is the platform's own. Hide those controls rather than
+// leaving buttons that can only fail. Hidden, not removed: wire() binds them.
+const AGENT_HIDDEN = [
+  '#btn-schedule-contact', '#btn-sequence-contact',
+  '#ct-beta-wrap', '#ct-beta-courses', '#ct-sms-consent', '#btn-record-consent',
+  '[data-tl="appointment"]'
+];
+function applyAgentCrm() {
+  document.querySelectorAll(AGENT_HIDDEN.join(',')).forEach((el) => { el.style.display = 'none'; });
+  const upcoming = $('side-upcoming');
+  if (upcoming) upcoming.closest('.ct-side').style.display = 'none';
+  const recruit = $('ct-recruit');
+  if (recruit) recruit.closest('.crm-field').style.display = 'none';
+  state.composeTab = 'note';
+}
+
 async function main() {
   if (!firebaseReady) { gate('Firebase is unavailable.'); return; }
   const u = await onAuthReady();
@@ -1600,8 +1688,10 @@ async function main() {
   const info = await getRoleInfo(true);
   state.uid = u.uid;
   state.role = info.role;
+  state.agentCrm = info.agentCrm;
+  if (state.agentCrm) applyAgentCrm();
   renderTopbar({ user: u, role: info.role, currentPage: null });
-  if (!info.isAdmin) { location.replace('/index.html'); return; }
+  if (!info.hasCrm) { location.replace('/index.html'); return; }
 
   // The contact card renders its own chrome rather than going through
   // crm-shell, so it needs the assistant mounted explicitly or it would be the
@@ -1631,7 +1721,7 @@ async function main() {
 
   // The call panel lives inside the profile card, not in a fixed bottom bar.
   try {
-    await dialer.configure({ companyId, uid: u.uid, dockHost: 'ct-call-panel' });
+    await dialer.configure({ companyId, uid: u.uid, dockHost: 'ct-call-panel', manualOnly: info.agentCrm });
   } catch (e) { console.warn('[contact] dialer configure failed', e); }
   onDialerEvent('disposition', () => { refreshTimeline().catch(() => {}); });
 

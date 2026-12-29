@@ -111,6 +111,11 @@ const STAFF_GROUPS = [
   ] }
 ];
 
+// The one staff tool a member can have of their own: a private CRM.
+const AGENT_CRM_NAV = [
+  { key: 'crm', href: '/crm.html', label: 'My CRM', icon: 'crm' }
+];
+
 const ACCOUNT_NAV = [
   { key: 'profile', href: '/profile.html', label: 'Profile', icon: 'profile' },
   { key: 'site', href: 'https://the1pnation.com', label: 'Main site', icon: 'site', external: true }
@@ -146,6 +151,8 @@ function group(label, items, current) {
 
 function sidebarHtml({ current, role }) {
   const staff = privilegedNav(role);
+  const info = cachedRoleInfo();
+  const agentCrm = !!(info && info.agentCrm);
   return `
     <a class="ak-brand" href="/dashboard" aria-label="The One Percent Academy">
       <img class="ak-brand-mark" src="/assets/academy-logo.png" alt="">
@@ -157,6 +164,7 @@ function sidebarHtml({ current, role }) {
 
     <nav class="ak-nav" aria-label="Academy sections">
       ${group('Academy', MAIN_NAV, current)}
+      ${agentCrm ? group('Business', AGENT_CRM_NAV, current) : ''}
       ${staff.map((g) => group(g.label, g.items, current)).join('')}
       ${group('Account', ACCOUNT_NAV, current)}
       <div class="ak-nav-group ak-nav-foot">

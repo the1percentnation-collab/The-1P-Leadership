@@ -6,7 +6,9 @@ service cloud.firestore {
     // Helpers
     // ────────────────────────────────────────────────────────────────
     function isSignedIn() { return request.auth != null; }
-    function isOwner() { return isSignedIn() && request.auth.token.role == 'owner'; }
+    // `get` with a default: most logins carry no role claim, and reading a
+    // missing one is an error, which would also fail any `!isOwner()`.
+    function isOwner() { return isSignedIn() && request.auth.token.get('role', '') == 'owner'; }
     function isSelf(uid) { return isSignedIn() && request.auth.uid == uid; }
 
     // Platform staff: the owner, or a user whose users/{uid}.role == 'staff'.
@@ -90,6 +92,26 @@ service cloud.firestore {
         && request.auth.uid in get(/databases/$(database)/documents/companies/$(cid)).data.adminUids;
     }
 
+    // Agent workspaces (companies/{cid} with kind == 'agent') are one agent's
+    // private CRM. The platform owner may see that one exists and who holds it,
+    // and nothing inside it. `kind` is written only by the Admin SDK, so no
+    // browser, the owner's included, can turn the privacy off.
+    function isAgentWorkspace(cid) {
+      return exists(/databases/$(database)/documents/companies/$(cid))
+        && get(/databases/$(database)/documents/companies/$(cid)).data.get('kind', '') == 'agent';
+    }
+    // Owner access to a company's records. Never true for an agent workspace.
+    function ownerOpens(cid) { return isOwner() && !isAgentWorkspace(cid); }
+    // Who may open a company's CRM. The owner is refused on an agent workspace
+    // even if their uid somehow ends up in its adminUids.
+    function canOpenCrm(cid) {
+      return isSignedIn() && (isOwner() ? !isAgentWorkspace(cid) : isCompanyAdmin(cid));
+    }
+    // Email, texting, calling, campaigns, sequences, calendar and invites all
+    // run on the platform's own accounts, so agent workspaces cannot create
+    // the records that drive them until each agent has accounts of their own.
+    function canUseSending(cid) { return canOpenCrm(cid) && !isAgentWorkspace(cid); }
+
     // When an admin reads another user's top-level doc, we only allow reads if the user's
     // companyId matches a company the caller admins. We can't query here, so we compare to
     // the existing doc's companyId.
@@ -167,6 +189,7 @@ service cloud.firestore {
                      // could merge their profile into someone else's contact.
                      && !('crmContactId' in request.resource.data)
                      && !('crmCompanyId' in request.resource.data)
+                     && !('crmWorkspaceId' in request.resource.data)
                      && !('welcomeEmailStatus' in request.resource.data)
                      // Membership is written only by Stripe checkout and the
                      // webhook; a user who could set it would open every
@@ -206,6 +229,7 @@ service cloud.firestore {
                      // CRM link + welcome-email bookkeeping — server-only, same reasoning as create.
                      && request.resource.data.get('crmContactId', null) == resource.data.get('crmContactId', null)
                      && request.resource.data.get('crmCompanyId', null) == resource.data.get('crmCompanyId', null)
+                     && request.resource.data.get('crmWorkspaceId', null) == resource.data.get('crmWorkspaceId', null)
                      && request.resource.data.get('welcomeEmailStatus', null) == resource.data.get('welcomeEmailStatus', null)
                      // Email: left as it is, or set to the account's own address.
                      && (request.resource.data.get('email', null) == resource.data.get('email', null)
@@ -483,14 +507,31 @@ service cloud.firestore {
                   || (isSignedIn() && request.auth.uid in resource.data.adminUids);
 
       // Create/delete: owner only.
-      allow create, delete: if isOwner();
+      // Agent workspaces are created and closed by callables only: a client
+      // that could write one could add itself to adminUids and open it.
+      allow create: if isOwner() && !('kind' in request.resource.data);
+      allow delete: if isOwner() && resource.data.get('kind', '') != 'agent';
 
       // Update: owner, or an admin currently in adminUids. Admins cannot change adminUids.
-      allow update: if isOwner()
-                    || (isSignedIn()
-                        && request.auth.uid in resource.data.adminUids
-                        && !request.resource.data.diff(resource.data).affectedKeys()
-                              .hasAny(['adminUids', 'seatCount', 'seatsUsed', 'tier']));
+      // `kind` is server-only for everyone. An agent may rename their workspace
+      // and edit their lead sources; nothing else on it is theirs to change.
+      allow update: if !request.resource.data.diff(resource.data).affectedKeys().hasAny(['kind'])
+                    && (resource.data.get('kind', '') == 'agent'
+                      ? (isSignedIn() && !isOwner()
+                         && request.auth.uid in resource.data.adminUids
+                         && request.resource.data.diff(resource.data).affectedKeys()
+                               .hasOnly(['name', 'crmSources', 'updatedAt']))
+                      : (isOwner()
+                         || (isSignedIn()
+                             && request.auth.uid in resource.data.adminUids
+                             && !request.resource.data.diff(resource.data).affectedKeys()
+                                   .hasAny(['adminUids', 'seatCount', 'seatsUsed', 'tier'])
+                             // The From address is the owner's to set: mail
+                             // goes out on the platform's domain, so a company
+                             // admin who could type one could write as anyone
+                             // on it. Saving the rest of the form is fine.
+                             && request.resource.data.get(['email', 'fromEmail'], '')
+                                == resource.data.get(['email', 'fromEmail'], ''))));
 
       // companies/{cid}/invites/{inviteId} — company admins and owner only.
       //
@@ -501,8 +542,8 @@ service cloud.firestore {
       // a company it already administers. Public read meant anyone who knew a
       // companyId could list every pending invite code and self-join with it.
       match /invites/{inviteId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create, update, delete: if isOwner() || isCompanyAdmin(cid);
+        allow read: if canOpenCrm(cid);
+        allow create, update, delete: if canUseSending(cid);
       }
 
       // companies/{cid}/members/{uid} — mirrored roster entries written by the
@@ -510,27 +551,29 @@ service cloud.firestore {
       // + any member of the same company (so members.html can render peers).
       // Members can read their own entry. Writes are server-only (admin SDK bypasses rules).
       match /members/{mUid} {
-        allow read: if isOwner()
-                     || isCompanyAdmin(cid)
-                     || (isSignedIn() && request.auth.uid == mUid)
+        allow read: if ownerOpens(cid)
+                     || (isCompanyAdmin(cid) && !isAgentWorkspace(cid))
+                     || (isSignedIn() && !isAgentWorkspace(cid) && request.auth.uid == mUid)
                      || (isSignedIn()
                          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-                         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.companyId == cid);
-        allow list: if isOwner()
-                     || isCompanyAdmin(cid)
+                         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.companyId == cid
+                         && !isAgentWorkspace(cid));
+        allow list: if ownerOpens(cid)
+                     || (isCompanyAdmin(cid) && !isAgentWorkspace(cid))
                      || (isSignedIn()
                          && exists(/databases/$(database)/documents/users/$(request.auth.uid))
-                         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.companyId == cid);
+                         && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.companyId == cid
+                         && !isAgentWorkspace(cid));
         // Allow the company admin/owner to delete a member entry when revoking a seat.
-        allow delete: if isOwner() || isCompanyAdmin(cid);
+        allow delete: if canUseSending(cid);
         // Owner can write freely; members can update their own aggregate digest fields
         // (completedCount, lastActiveAt, capstoneStatus) but not reassign their uid.
         // The caller must really belong to this company (companyId is frozen
         // against self-writes), and may only touch the digest fields the
         // course player mirrors. Without both checks any signed-in user could
         // plant a row, with any name or email, in any company's roster.
-        allow create: if isOwner()
-                       || (isSignedIn() && request.auth.uid == mUid
+        allow create: if ownerOpens(cid)
+                       || (isSignedIn() && !isAgentWorkspace(cid) && request.auth.uid == mUid
                            && exists(/databases/$(database)/documents/users/$(request.auth.uid))
                            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.companyId == cid
                            && request.resource.data.keys().hasOnly(
@@ -540,8 +583,8 @@ service cloud.firestore {
                            && request.resource.data.get('role', 'user') ==
                                 get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user')
                            && request.resource.data.get('email', null) in [null, request.auth.token.email]);
-        allow update: if isOwner()
-                       || (isSignedIn() && request.auth.uid == mUid
+        allow update: if ownerOpens(cid)
+                       || (isSignedIn() && !isAgentWorkspace(cid) && request.auth.uid == mUid
                            && exists(/databases/$(database)/documents/users/$(request.auth.uid))
                            && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.companyId == cid
                            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(
@@ -560,7 +603,7 @@ service cloud.firestore {
       // Activities are create-only from the client (immutable audit trail).
       // ──────────────────────────────────────────────────────────────
       match /contacts/{contactId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
+        allow read: if canOpenCrm(cid);
         // SMS consent is written only by the server (the lead form, the
         // recordSmsConsent callable), each of which leaves an activity naming
         // who granted it. A client write would bypass that trail, which is the
@@ -570,7 +613,7 @@ service cloud.firestore {
         // second (marketing) box, the record that someone texted first, and
         // a STOP. None can be granted, rewritten or cleared from a browser,
         // so an edit, an import or a merge on a CRM screen cannot change them.
-        allow create: if (isOwner() || isCompanyAdmin(cid))
+        allow create: if (canOpenCrm(cid))
                        && !request.resource.data.keys()
                              .hasAny(['smsConsent', 'smsConsentAt', 'smsConsentText', 'smsConsentDeclinedAt'])
                        && !request.resource.data.keys()
@@ -578,7 +621,7 @@ service cloud.firestore {
                                       'smsMarketingConsent', 'smsMarketingConsentAt', 'smsMarketingConsentText',
                                       'smsConversationalAt', 'smsConversationalFirstAt', 'smsConversationalText',
                                       'smsOptedOut', 'smsOptedOutAt', 'smsOptedInAt']);
-        allow update: if (isOwner() || isCompanyAdmin(cid))
+        allow update: if (canOpenCrm(cid))
                        && !request.resource.data.diff(resource.data).affectedKeys()
                              .hasAny(['smsConsent', 'smsConsentAt', 'smsConsentText', 'smsConsentDeclinedAt'])
                        && !request.resource.data.diff(resource.data).affectedKeys()
@@ -586,26 +629,26 @@ service cloud.firestore {
                                       'smsMarketingConsent', 'smsMarketingConsentAt', 'smsMarketingConsentText',
                                       'smsConversationalAt', 'smsConversationalFirstAt', 'smsConversationalText',
                                       'smsOptedOut', 'smsOptedOutAt', 'smsOptedInAt']);
-        allow delete: if isOwner() || isCompanyAdmin(cid);
+        allow delete: if canOpenCrm(cid);
 
         match /notes/{noteId} {
-          allow read: if isOwner() || isCompanyAdmin(cid);
-          allow create: if (isOwner() || isCompanyAdmin(cid))
+          allow read: if canOpenCrm(cid);
+          allow create: if (canOpenCrm(cid))
                          && request.resource.data.authorUid == request.auth.uid;
-          allow update: if (isOwner() || isCompanyAdmin(cid))
+          allow update: if (canOpenCrm(cid))
                          && resource.data.authorUid == request.auth.uid
                          && request.resource.data.authorUid == resource.data.authorUid;
-          allow delete: if isOwner() || isCompanyAdmin(cid);
+          allow delete: if canOpenCrm(cid);
         }
 
         match /activities/{activityId} {
-          allow read: if isOwner() || isCompanyAdmin(cid);
+          allow read: if canOpenCrm(cid);
           // Create-only: act as immutable audit trail. actorUid must match caller.
-          allow create: if (isOwner() || isCompanyAdmin(cid))
+          allow create: if (canOpenCrm(cid))
                          && request.resource.data.actorUid == request.auth.uid;
           allow update: if false;
           // Deletes only by owner — admins cannot tamper with history.
-          allow delete: if isOwner();
+          allow delete: if ownerOpens(cid);
         }
 
         // Two-way email. Every document here is written by a Cloud Function
@@ -616,7 +659,7 @@ service cloud.firestore {
         // sent, or mark an inbound message read without going through
         // markContactEmailsRead.
         match /emails/{emailId} {
-          allow read: if isOwner() || isCompanyAdmin(cid);
+          allow read: if canOpenCrm(cid);
           allow write: if false;
         }
       }
@@ -635,7 +678,7 @@ service cloud.firestore {
       // executed — which is the entire point of the two-phase design.
       // ──────────────────────────────────────────────────────────────
       match /aiPlans/{planId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
+        allow read: if canOpenCrm(cid);
         allow write: if false;
       }
       // Daily change budget. Server-only in both directions: a client that
@@ -645,30 +688,30 @@ service cloud.firestore {
       }
 
       match /pipelines/{pipelineId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create, update, delete: if isOwner() || isCompanyAdmin(cid);
+        allow read: if canOpenCrm(cid);
+        allow create, update, delete: if canOpenCrm(cid);
       }
       match /opportunities/{oppId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create, update, delete: if isOwner() || isCompanyAdmin(cid);
+        allow read: if canOpenCrm(cid);
+        allow create, update, delete: if canOpenCrm(cid);
       }
       match /tasks/{taskId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create, update, delete: if isOwner() || isCompanyAdmin(cid);
+        allow read: if canOpenCrm(cid);
+        allow create, update, delete: if canOpenCrm(cid);
       }
       match /appointments/{apptId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create, update, delete: if isOwner() || isCompanyAdmin(cid);
+        allow read: if canOpenCrm(cid);
+        allow create, update, delete: if canUseSending(cid);
       }
 
       // SMS conversations + messages. Messages are written only by the Twilio
       // Cloud Functions (Admin SDK), so client writes to messages are denied.
       match /conversations/{conversationId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create, update: if isOwner() || isCompanyAdmin(cid);
-        allow delete: if isOwner();
+        allow read: if canOpenCrm(cid);
+        allow create, update: if canUseSending(cid);
+        allow delete: if ownerOpens(cid);
         match /messages/{messageId} {
-          allow read: if isOwner() || isCompanyAdmin(cid);
+          allow read: if canOpenCrm(cid);
           allow write: if false;
         }
       }
@@ -682,41 +725,49 @@ service cloud.firestore {
       // is never taken from the client.
       // ──────────────────────────────────────────────────────────────
       match /calls/{callId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create: if (isOwner() || isCompanyAdmin(cid))
+        allow read: if canOpenCrm(cid);
+        // An agent CRM has no line of its own yet, so all it logs is a call made
+        // on the agent's own phone. The call id stays empty: the voice webhooks
+        // look calls up by it across every company.
+        function agentCallOk() {
+          return !isAgentWorkspace(cid)
+            || (request.resource.data.get('mode', '') == 'manual'
+                && request.resource.data.get('twilioCallSid', null) == null);
+        }
+        allow create: if canOpenCrm(cid) && agentCallOk()
                        && !request.resource.data.keys().hasAny(['recordingUrl', 'recordingStatus']);
-        allow update: if (isOwner() || isCompanyAdmin(cid))
+        allow update: if canOpenCrm(cid) && agentCallOk()
                        && !request.resource.data.diff(resource.data)
                              .affectedKeys().hasAny(['recordingUrl', 'recordingStatus']);
         // Deletes only by owner — call history is a compliance record.
-        allow delete: if isOwner();
+        allow delete: if ownerOpens(cid);
       }
 
       // Saved voicemail greetings for one-click drop. The audio itself lives
       // in Cloud Storage; playToken gates the public audio endpoint Twilio
       // fetches, so it is written server-side only.
       match /voicemailDrops/{dropId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
+        allow read: if canOpenCrm(cid);
         // storagePath is what the public audio endpoint streams, so it must
         // stay inside this company's voicemail folder and never move.
-        allow create: if (isOwner() || isCompanyAdmin(cid))
+        allow create: if (canUseSending(cid))
                        && !request.resource.data.keys().hasAny(['playToken'])
                        && (!('storagePath' in request.resource.data)
                            || request.resource.data.storagePath.matches('^companies/' + cid + '/voicemails/[^/]+$'));
-        allow update: if (isOwner() || isCompanyAdmin(cid))
+        allow update: if (canUseSending(cid))
                        && !request.resource.data.diff(resource.data).affectedKeys()
                              .hasAny(['playToken', 'storagePath']);
-        allow delete: if isOwner() || isCompanyAdmin(cid);
+        allow delete: if canUseSending(cid);
       }
 
       // SMS/email templates with merge fields, and saved contact filters.
       match /messageTemplates/{templateId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create, update, delete: if isOwner() || isCompanyAdmin(cid);
+        allow read: if canOpenCrm(cid);
+        allow create, update, delete: if canOpenCrm(cid);
       }
       match /smartLists/{listId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create, update, delete: if isOwner() || isCompanyAdmin(cid);
+        allow read: if canOpenCrm(cid);
+        allow create, update, delete: if canOpenCrm(cid);
       }
 
       // Follow-up sequences and per-contact enrollments. Enrollments are
@@ -724,22 +775,22 @@ service cloud.firestore {
       // and stop them but never move currentStep/nextRunAt, so a stale tab
       // cannot re-fire a step that already went out.
       match /sequences/{sequenceId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create, update, delete: if isOwner() || isCompanyAdmin(cid);
+        allow read: if canOpenCrm(cid);
+        allow create, update, delete: if canUseSending(cid);
       }
       match /enrollments/{enrollmentId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create: if isOwner() || isCompanyAdmin(cid);
-        allow update: if (isOwner() || isCompanyAdmin(cid))
+        allow read: if canOpenCrm(cid);
+        allow create: if canUseSending(cid);
+        allow update: if (canUseSending(cid))
                        && !request.resource.data.diff(resource.data)
                              .affectedKeys().hasAny(['currentStep', 'nextRunAt']);
-        allow delete: if isOwner() || isCompanyAdmin(cid);
+        allow delete: if canUseSending(cid);
       }
 
       // Third-party integration status (Google Calendar). Client-readable
       // mirror only — written by the OAuth callables on the Admin SDK.
       match /integrations/{integrationId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
+        allow read: if canOpenCrm(cid);
         allow write: if false;
       }
 
@@ -760,18 +811,18 @@ service cloud.firestore {
       // a sent campaign back into 'approved', where the tick would send it
       // again.
       match /campaigns/{campaignId} {
-        allow read: if isOwner() || isCompanyAdmin(cid);
-        allow create: if (isOwner() || isCompanyAdmin(cid))
+        allow read: if canOpenCrm(cid);
+        allow create: if (canUseSending(cid))
                        && request.resource.data.get('status', 'draft') in ['draft', 'approved'];
-        allow update: if (isOwner() || isCompanyAdmin(cid))
+        allow update: if (canUseSending(cid))
                        && resource.data.get('status', 'draft') in ['draft', 'approved', 'ready', 'rejected']
                        && request.resource.data.get('status', 'draft') in ['draft', 'approved', 'ready', 'rejected'];
-        allow delete: if isOwner() || isCompanyAdmin(cid);
+        allow delete: if canUseSending(cid);
 
         // Events subcollection — written by the webhook via Admin SDK (bypasses rules).
         // Clients get read access only.
         match /events/{eventId} {
-          allow read: if isOwner() || isCompanyAdmin(cid);
+          allow read: if canOpenCrm(cid);
           allow write: if false;
         }
       }

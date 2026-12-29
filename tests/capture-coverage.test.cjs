@@ -229,7 +229,7 @@ ok('a public page without the arrival script is one a visitor cannot land on fro
     'crm-ai-log', 'crm-dashboard', 'crm-import', 'crm-settings', 'crm', 'dashboard', 'dialer', 'digest-unsubscribe',
     'enrolled', 'invite', 'invoice', 'library', 'manage-affiliates', 'manage-announcements', 'manage-courses',
     'manage-library', 'manage-products', 'manage-store', 'members', 'onboarding', 'opportunities', 'owner', 'plan',
-    'profile', 'recruiting', 'review', 'scorecards', 'sequences', 'sign', 'tasks', 'unsubscribe']);
+    'profile', 'recruiting', 'review', 'scorecards', 'sequences', 'sign', 'agent-email', 'tasks', 'unsubscribe']);
   const without = fs.readdirSync(path.join(ROOT, 'public')).filter((f) => f.endsWith('.html'))
     .map((f) => f.replace(/\.html$/, ''))
     .filter((p) => !read(`public/${p}.html`).includes('/js/attribution.js'));

@@ -34,12 +34,14 @@ async function loadCompanies() {
   const body = $('companies-body');
   body.innerHTML = '';
   try {
-    const snap = await getDocs(collection(db, 'companies'));
-    if (snap.empty) {
+    // Agent CRMs are listed in their own card: nothing here applies to them.
+    const all = await getDocs(collection(db, 'companies'));
+    const docs = all.docs.filter((d) => d.data().kind !== 'agent');
+    if (!docs.length) {
       body.innerHTML = `<tr><td colspan="6" style="color:var(--gray-mid);">No companies yet.</td></tr>`;
       return;
     }
-    body.innerHTML = snap.docs.map((d) => {
+    body.innerHTML = docs.map((d) => {
       const c = d.data();
       return `<tr>
         <td>${escapeHtml(c.name || '—')}</td>
@@ -67,6 +69,106 @@ async function loadCompanies() {
   } catch (e) {
     body.innerHTML = `<tr><td colspan="6" style="color:var(--red);">Error: ${e.message || e}</td></tr>`;
   }
+}
+
+const agentMsg = (cls, text) => { $('agent-result').innerHTML = `<div class="${cls}">${escapeHtml(text)}</div>`; };
+
+async function loadAgents() {
+  const body = $('agents-body');
+  try {
+    const { max, workspaces } = (await httpsCallable(functions, 'listAgentCrms')({})).data;
+    const on = workspaces.filter((w) => w.on).length;
+    $('agent-add').disabled = on >= max;
+    $('agent-add').title = on >= max ? `All ${max} are in use. Turn one off first.` : '';
+    body.innerHTML = workspaces.length ? workspaces.map((w) => `<tr>
+        <td>${escapeHtml(w.agentName || (w.accountExists ? '—' : 'Deleted account'))}</td>
+        <td>${escapeHtml(w.agentEmail || '—')}</td>
+        <td>${w.on ? 'On' : 'Off'}</td>
+        <td>${w.accountExists ? `<button class="btn btn-ghost" data-agent="${escapeHtml(w.id)}" data-email="${escapeHtml(w.agentEmail || '')}" data-on="${w.on}" style="padding:2px 8px; font-size:11px;" ${!w.on && on >= max ? 'disabled' : ''}>Turn ${w.on ? 'off' : 'on'}</button>` : ''}</td>
+      </tr>`).join('')
+      : '<tr><td colspan="4" style="color:var(--gray-mid);">No agent CRMs yet.</td></tr>';
+    body.querySelectorAll('[data-agent]').forEach((b) => b.addEventListener('click', () => {
+      if (b.dataset.on !== 'true') { setAgent({ on: true, email: b.dataset.email }, b); return; }
+      if (confirm(`Turn off the CRM for ${b.dataset.email}? They lose access right away. Their contacts are kept.`)) {
+        setAgent({ on: false, id: b.dataset.agent }, b);
+      }
+    }));
+  } catch (e) {
+    body.innerHTML = `<tr><td colspan="4" style="color:var(--red);">Error: ${escapeHtml(e.message || e)}</td></tr>`;
+  }
+}
+
+async function setAgent(payload, btn) {
+  btn.disabled = true;
+  let done = false;
+  try {
+    const r = (await httpsCallable(functions, 'setAgentCrm')(payload)).data;
+    agentMsg('auth-ok', payload.on
+      ? (r.already ? `${r.name} already has a CRM.` : `${r.name} now has a CRM. It is in their sidebar as My CRM the next time they load a page.`)
+      : 'CRM turned off. Nothing in it was deleted.');
+    done = true;
+  } catch (e) {
+    agentMsg('auth-error', e.message || String(e));
+  }
+  btn.disabled = false;
+  await loadAgents();
+  return done;
+}
+
+// ── Emails agents may send as campaigns ──────────────────────────────────
+const ateCall = async (payload) => (await httpsCallable(functions, 'agentEmailTemplates')(payload)).data;
+const ateMsg = (cls, text) => { $('ate-result').innerHTML = `<div class="${cls}">${escapeHtml(text)}</div>`; };
+let ateEditing = null;
+
+function editAgentEmail(t) {
+  ateEditing = t ? t.id : null;
+  $('ate-name').value = t ? t.name : '';
+  $('ate-subject').value = t ? t.subject : '';
+  $('ate-text').value = t ? t.body : '';
+  $('ate-save').textContent = t ? 'Save changes' : 'Approve email';
+  $('ate-cancel').hidden = !t;
+  if (t) $('ate-name').focus();
+}
+
+async function loadAgentEmails() {
+  const body = $('ate-body');
+  try {
+    const { templates } = await ateCall({ action: 'list' });
+    body.innerHTML = templates.length ? templates.map((t, i) => `<tr>
+        <td>${escapeHtml(t.name)}</td><td>${escapeHtml(t.subject)}</td><td>${t.active ? 'Approved' : 'Withdrawn'}</td>
+        <td><button class="btn btn-ghost" data-ate-edit="${i}" style="padding:2px 8px; font-size:11px;">Edit</button>
+          <button class="btn btn-ghost" data-ate-active="${i}" style="padding:2px 8px; font-size:11px;">${t.active ? 'Withdraw' : 'Approve again'}</button></td>
+      </tr>`).join('')
+      : '<tr><td colspan="4" style="color:var(--gray-mid);">None yet. Agents cannot send campaigns until you add one.</td></tr>';
+    body.querySelectorAll('[data-ate-edit]').forEach((b) => b.addEventListener('click', () => editAgentEmail(templates[b.dataset.ateEdit])));
+    body.querySelectorAll('[data-ate-active]').forEach((b) => b.addEventListener('click', async () => {
+      const t = templates[b.dataset.ateActive];
+      b.disabled = true;
+      try {
+        await ateCall({ action: 'active', id: t.id, active: !t.active });
+        ateMsg('auth-ok', t.active ? `"${t.name}" is withdrawn.` : `"${t.name}" is approved again.`);
+      } catch (e) { ateMsg('auth-error', e.message || String(e)); }
+      await loadAgentEmails();
+    }));
+  } catch (e) {
+    body.innerHTML = `<tr><td colspan="4" style="color:var(--red);">Error: ${escapeHtml(e.message || e)}</td></tr>`;
+  }
+}
+
+function wireAgentEmails() {
+  $('ate-cancel').addEventListener('click', () => editAgentEmail(null));
+  $('ate-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('ate-save').disabled = true;
+    try {
+      const name = $('ate-name').value.trim();
+      await ateCall({ action: 'save', id: ateEditing, name, subject: $('ate-subject').value, body: $('ate-text').value });
+      ateMsg('auth-ok', `"${name}" is saved.`);
+      editAgentEmail(null);
+      await loadAgentEmails();
+    } catch (err) { ateMsg('auth-error', err.message || String(err)); }
+    $('ate-save').disabled = false;
+  });
 }
 
 async function createCompany(name, adminEmail, seats, tier) {
@@ -159,9 +261,11 @@ async function main() {
     }
   });
 
-  if (info.role === 'owner') {
-    await loadCompanies();
-  }
+  $('agent-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const email = $('agent-email').value.trim();
+    if (await setAgent({ on: true, email }, $('agent-add'))) $('agent-email').value = '';
+  });
 
   $('create-form').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -183,6 +287,16 @@ async function main() {
       $('create-result').innerHTML = `<div class="auth-error">${err.message || err}</div>`;
     }
   });
+
+  // Last, once every form above works: a click during loading would otherwise
+  // submit the page itself and do nothing.
+  if (info.role === 'owner') {
+    wireAgentEmails();
+    await Promise.all([loadCompanies(), loadAgents(), loadAgentEmails()]);
+  } else {
+    $('agent-crm-card').style.display = 'none';
+    $('agent-emails-card').style.display = 'none';
+  }
 }
 
 main();

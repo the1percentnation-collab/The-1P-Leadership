@@ -14,6 +14,7 @@
 
 import { signOut } from './auth.js';
 import { navIcon, privilegedNav } from './academy-shell.js';
+import { cachedRoleInfo } from './roles.js';
 
 function esc(s) {
   return String(s == null ? '' : s)
@@ -73,12 +74,14 @@ function sheetLink(item) {
 
 function sheetHtml(role) {
   const staff = privilegedNav(role);
+  const info = cachedRoleInfo();
+  const links = info && info.agentCrm ? [{ href: '/crm.html', label: 'My CRM', icon: 'crm' }, ...MORE] : MORE;
   return `
     <div class="mnav-sheet-head">
       <span class="mnav-sheet-title">More</span>
       <button class="mnav-sheet-close" type="button" data-mnav-close aria-label="Close">${navIcon('close')}</button>
     </div>
-    <div class="mnav-sheet-grid">${MORE.map(sheetLink).join('')}</div>
+    <div class="mnav-sheet-grid">${links.map(sheetLink).join('')}</div>
     ${staff.map((g) => `
       <div class="mnav-sheet-label">${esc(g.label)}</div>
       <div class="mnav-sheet-grid">${g.items.map(sheetLink).join('')}</div>`).join('')}

@@ -13,6 +13,7 @@
 import { renderTopbar } from './topbar.js';
 import { signOut } from './auth.js';
 import { privilegedNav } from './academy-shell.js';
+import { cachedRoleInfo } from './roles.js';
 
 function esc(s) {
   return String(s == null ? '' : s)
@@ -32,10 +33,21 @@ const NAV = [
   { key: 'conversations', href: '/conversations.html', label: 'Conversations', icon: '✉' },
   { key: 'calendar',      href: '/calendar.html',      label: 'Calendar',      icon: '◷' },
   { key: 'campaigns',     href: '/campaigns.html',     label: 'Campaigns',     icon: '❏' },
+  { key: 'agent-email',   href: '/agent-email.html',   label: 'Email',         icon: '✉', agentOnly: true },
   { key: 'sequences',     href: '/sequences.html',     label: 'Sequences',     icon: '⇶' },
   { key: 'ai-log',        href: '/crm-ai-log.html',    label: 'AI Activity',   icon: '◎' },
   { key: 'settings',      href: '/crm-settings.html',  label: 'Settings',      icon: '⚙' }
 ];
+
+// What an agent's private CRM has today. Email runs on the agent's own Gmail.
+// The rest sends or spends on the platform's accounts, so it stays out until
+// agents connect their own.
+const AGENT_NAV = ['dashboard', 'contacts', 'opportunities', 'tasks', 'agent-email'];
+
+function navFor() {
+  const info = cachedRoleInfo();
+  return info && info.agentCrm ? NAV.filter((i) => AGENT_NAV.includes(i.key)) : NAV.filter((i) => !i.agentOnly);
+}
 
 // The staff tools, listed under the CRM's own nav in the same groups as the
 // Academy sidebar. The CRM keeps its own rail rather than taking the Academy
@@ -85,7 +97,7 @@ export function renderCrmShell({ active = 'contacts', title = 'CRM', user = null
           <span class="crm-sidebar-brandtext">CRM</span>
         </a>
         <nav class="crm-nav">
-          ${NAV.map((i) => navItemHtml(i, active)).join('')}
+          ${navFor().map((i) => navItemHtml(i, active)).join('')}
           ${privilegedHtml(role)}
         </nav>
         <div class="crm-sidebar-foot">

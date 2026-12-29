@@ -114,7 +114,7 @@ async function run() {
 
   const companies = ONLY_COMPANY
     ? [await db.collection('companies').doc(ONLY_COMPANY).get()]
-    : (await db.collection('companies').get()).docs;
+    : (await db.collection('companies').get()).docs.filter((d) => d.data().kind !== 'agent');
 
   let totalContacts = 0, totalStamped = 0, totalNever = 0, totalSkipped = 0;
 

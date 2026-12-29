@@ -31,6 +31,8 @@ ENV
 [ "$WHICH" = sms-rules ] && printf "TELNYX_PUBLIC_KEY=Ak5i84uXNu9rb7YpeaPIhhopLtZ5G66V5ATM4+vxh0s=\nSMS_HELP_REPLY=Stand-in Brand: help at example.test or help@example.test. Reply STOP to opt out.\n" >> functions/.env.local
 # The inbound e2e signs Telnyx webhooks with a test-only keypair.
 [ "$WHICH" = inbound ] && printf "TELNYX_PUBLIC_KEY=Ak5i84uXNu9rb7YpeaPIhhopLtZ5G66V5ATM4+vxh0s=\nINBOUND_EMAIL_TOKEN=e2e-inbound-token\n" >> functions/.env.local
+# Agent email: Google's sign-in, token and Gmail endpoints are a local stand-in.
+{ [ "$WHICH" = agent-email ] || [ "$WHICH" = agent-crm-ui ]; } && printf "GOOGLE_OAUTH_CLIENT_ID=e2e-client\nGOOGLE_OAUTH_CLIENT_SECRET=e2e-client-secret\nGOOGLE_API_TEST_BASE=http://127.0.0.1:8766/google\n" >> functions/.env.local
 cat > functions/.secret.local <<SEC
 STRIPE_SECRET_KEY=sk_test_fake
 STRIPE_WEBHOOK_SECRET=whsec_e2e_fake
