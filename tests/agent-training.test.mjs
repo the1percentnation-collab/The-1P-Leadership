@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import { createRequire } from 'node:module';
 import { loadPure } from './_load-pure.mjs';
 
-const { schedule, dayLabel, timeLabel, videoEmbed, STORIES } = await loadPure('agent-training-data.js');
+const { schedule, dayLabel, timeLabel, videoEmbed, tickerLines, STORIES } = await loadPure('agent-training-data.js');
 const require = createRequire(import.meta.url);
 const careers = require('../functions/careers.js');
 const T = require('../functions/agent-training.js');
@@ -39,6 +39,28 @@ ok('it counts to night one, then night two, then stops by itself', () => {
 ok('days and times are written in Central, with Eastern beside it', () => {
   assert.strictEqual(dayLabel(cfg.night1), 'Tue, Feb 2');
   assert.strictEqual(timeLabel(cfg.night1), '7 PM Central / 8 PM Eastern');
+});
+ok('the banner says only what is true, and counts seats only once there are enough', () => {
+  const day = 86400000;
+  assert.deepStrictEqual(tickerLines({}, 0), ['Next dates are being set', 'Save a free seat now and you are the first to hear them', 'VIP seats open when the dates are set']);
+  assert.ok(!tickerLines({ seats: 3 }, 0).some((l) => /3 agents/.test(l)), 'a small count is not worth saying');
+  assert.ok(tickerLines({ seats: 20 }, 0).includes('20 agents already have a seat'));
+  const t = { ...cfg, vipOpen: true, seats: 41 };
+  assert.deepStrictEqual(tickerLines(t, cfg.night1 - 10 * day), [
+    'Live on Zoom: Tue, Feb 2 + Wed, Feb 3, 7 PM Central, 8 PM Eastern',
+    'Night one starts in 10 days',
+    'VIP seats close one hour before night one',
+    'Recordings come only with the VIP seat',
+    '41 agents already have a seat',
+    'Free seat: both nights, no card needed'
+  ]);
+  assert.ok(tickerLines(t, cfg.night1 - 5 * HOUR).includes('Night one starts in 5 hours'));
+  assert.ok(tickerLines(t, cfg.night1 - 30 * 60 * 1000).includes('Night one starts within the hour'));
+  assert.ok(tickerLines(t, cfg.night1 + HOUR).includes('We are live right now'));
+  assert.ok(tickerLines(t, cfg.night2 - 2 * HOUR).includes('Night two starts in 2 hours'));
+  assert.ok(!tickerLines({ ...t, vipOpen: false }, 0).some((l) => /VIP/.test(l)), 'VIP is mentioned while it is not for sale');
+  assert.strictEqual(tickerLines(t, cfg.night2 + 2 * day)[0], 'Next dates are being set', 'after the training the banner goes back to "dates coming"');
+  for (const l of tickerLines(t, 0)) assert.ok(!/—|\$|only \d+ (seats|left)|hurry|last chance/i.test(l), l);
 });
 ok('a video link becomes an embed only for YouTube, Vimeo or a media file', () => {
   assert.deepStrictEqual(videoEmbed('https://youtu.be/dQw4w9WgXcQ'), { type: 'iframe', src: 'https://www.youtube-nocookie.com/embed/dQw4w9WgXcQ?rel=0&playsinline=1' });

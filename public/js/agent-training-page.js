@@ -7,7 +7,7 @@
 // Callback-only: this page is not one of the declared SMS opt-in points, so
 // it shows no text-message boxes and asserts no consent.
 
-import { STORIES, schedule, dayLabel, timeLabel, videoEmbed } from './agent-training-data.js';
+import { STORIES, schedule, dayLabel, timeLabel, videoEmbed, tickerLines } from './agent-training-data.js';
 import { friendlyError } from './friendly-error.js';
 import './attribution.js';
 
@@ -45,6 +45,23 @@ function renderDates() {
   timer = setInterval(tick, 1000);
   tick();
   box.hidden = false;
+}
+
+// The scrolling banner at the top. Two copies of the lines, so the loop has
+// no gap; the speed follows the length, so it reads the same however many
+// lines there are. Redrawn each minute so "starts in 3 hours" stays true.
+function renderTicker() {
+  const lines = tickerLines(training);
+  const track = $('bo-ticker-track');
+  const copy = (hidden) => lines.map((t) => {
+    const s = document.createElement('span');
+    s.textContent = t;
+    if (hidden) s.setAttribute('aria-hidden', 'true');
+    return s;
+  });
+  track.replaceChildren(...copy(false), ...copy(true));
+  // About 70 pixels a second.
+  track.style.setProperty('--bo-ticker-s', `${Math.max(14, Math.round(track.scrollWidth / 2 / 70))}s`);
 }
 
 // VIP buttons wait for the switch: nobody can pay for nights with no dates.
@@ -191,6 +208,8 @@ function renderReturn() {
 
 renderStories();
 renderVip();
+renderTicker();
+setInterval(renderTicker, 60000);
 renderReturn();
 all('[data-seat]').forEach((b) => b.addEventListener('click', () => openSeat(b.dataset.seat)));
 all('input[name="seat"]').forEach((r) => r.addEventListener('change', labelSubmit));
@@ -212,4 +231,5 @@ loadServer().then((m) => m.loadTraining()).then((t) => {
   renderDates();
   renderVideo();
   renderVip();
+  renderTicker();
 }).catch((e) => console.warn('[be-the-one] settings did not load', e));
