@@ -177,7 +177,7 @@ console.log('every page sends it');
 
 const CALLERS = {
   registerServiceInterest: ['public/js/financial-services.js'],
-  registerForEvent: ['public/js/events-page.js', 'public/js/webinar-register.js'],
+  registerForEvent: ['public/js/events-page.js', 'public/js/webinar-register.js', 'public/js/agent-training-signup.js'],
   registerProductInterest: ['public/js/products.js'],
   joinEarlyAccess: ['public/js/products.js'],
   requestArcLink: ['public/js/arc-page.js'],

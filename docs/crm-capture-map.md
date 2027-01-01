@@ -48,6 +48,7 @@ Every place on the site where someone hands over a name or an email, what the CR
 | Where | Contact source and tags | Source kept | Alert to you | Follow-up |
 |---|---|---|---|---|
 | `/join` coach, financial team or not sure | Join the Team. Tags `Recruiting` plus the role | Yes | Email | The three recruit tracks, then the stage sequences |
+| `/be-the-one` agent training | Agent Training. Tag `Agent Training`. Asking for a conversation adds `Recruiting` and `Recruit: Life Insurance`, plus `Aligned Wealth: Recruit` when they are not licensed yet | Yes | Email | None for a plain seat or a licensed agent. The financial team track for a recruit who is not licensed |
 | Indeed applicants | Indeed. Tags `Indeed applicant`, `Recruiting` | No. The source reads Indeed | None | Indeed Applicant |
 | Recruiting board stages | Set by you on the board | Not applicable | None | One sequence per stage |
 | License renewal | The coach's own record | Not applicable | A task at 7 days | Renewal reminders, off until you turn them on |

@@ -32,7 +32,7 @@ ok('the root apple-touch-icon is a 180px square PNG (iMessage asks for it by nam
   assert.ok(fs.existsSync(path.join(PUB, 'favicon.ico')), 'favicon.ico');
 });
 
-const SHARED = ['index', 'about', 'books', 'membership', 'join', 'start', 'clc', 'listen', 'speaking'];
+const SHARED = ['index', 'about', 'books', 'membership', 'join', 'start', 'clc', 'listen', 'speaking', 'be-the-one'];
 ok('every shared page names a preview card that ships with the site', () => {
   for (const n of SHARED) {
     const html = fs.readFileSync(path.join(PUB, `${n}.html`), 'utf8');

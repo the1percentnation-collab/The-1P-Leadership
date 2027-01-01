@@ -18557,7 +18557,10 @@ const LEAD_FORMS = {
   // /join — someone asking about a coaching or financial team role. Tagged
   // "Recruiting" plus one tag per role (functions/careers.js), so each hiring
   // track is its own CRM filter. A recruit is not a buyer, so no sales tags.
-  'careers': { source: 'Join the Team', tags: [] }
+  'careers': { source: 'Join the Team', tags: [] },
+  // /be-the-one: an agent saving a seat at the free training. A plain seat is
+  // not a recruit. One who also asks to talk about the team is (submitLeadForm).
+  'agent-training': { source: 'Agent Training', tags: ['Agent Training'] }
 };
 
 /**
@@ -19076,6 +19079,14 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
   // A financial-team inquiry is an Aligned Wealth recruit, not a client.
   const awRecruit = formType === 'careers' && isAlignedWealthRole(fields.role_key);
   if (awRecruit) tags.push(ALIGNED_WEALTH_RECRUIT_TAG);
+  // An agent at the training who asks to talk about the team joins the
+  // recruiting board. The Aligned Wealth tag starts emails on how to earn a
+  // license, so someone already licensed is left for the owner to sort.
+  const trainingRecruit = formType === 'agent-training' && fields.seat === 'conversation';
+  if (trainingRecruit) {
+    tags.push(...careerTags('life-insurance'));
+    if (fields.licensed !== 'yes') tags.push(ALIGNED_WEALTH_RECRUIT_TAG);
+  }
   // Someone who read a preview end to end is further down the funnel than
   // someone who only opened it, and the book they finished is the offer to
   // put in front of them.
@@ -19130,7 +19141,8 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
   // which would drop an in-flight send.
   await notifyOwnerOfLead({
     // The role title comes from the server's own list, never from the form.
-    source: awRecruit ? `Aligned Wealth RECRUIT (${ALIGNED_WEALTH_ROLES[fields.role_key]})` : form.source,
+    source: awRecruit ? `Aligned Wealth RECRUIT (${ALIGNED_WEALTH_ROLES[fields.role_key]})`
+      : trainingRecruit ? 'Agent Training RECRUIT (wants to talk)' : form.source,
     name, email, phone,
     fields: Object.assign(
       awRecruit ? { 'Lead type': 'Recruit (wants to join the team)' } : {},
