@@ -19356,11 +19356,16 @@ async function sendAgentTrainingEmails(db, { dryRun = false, now = new Date(), l
 
 /** getAgentTraining: what /be-the-one shows. Public, so never the Zoom links. */
 exports.getAgentTraining = onCall(async () => {
-  const cfg = await trainingConfig(admin.firestore());
+  const db = admin.firestore();
+  const cfg = await trainingConfig(db);
   const s = training.scheduleOf(cfg, Date.now());
+  // How many have a seat, for the banner. A count, never who.
+  let seats = 0;
+  try { seats = (await db.collection('agentTrainingSeats').where('open', '==', true).count().get()).data().count || 0; }
+  catch (e) { /* the banner just says nothing about it */ }
   return {
     night1: s ? s.night1 : null, night2: s ? s.night2 : null,
-    videoUrl: cfg.videoUrl || '', vipOpen: training.vipOnSale(cfg, Date.now())
+    videoUrl: cfg.videoUrl || '', vipOpen: training.vipOnSale(cfg, Date.now()), seats
   };
 });
 

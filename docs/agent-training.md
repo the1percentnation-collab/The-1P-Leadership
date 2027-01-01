@@ -27,6 +27,10 @@ Everything is in **CRM > Settings > Agent training**. Nothing on the page is edi
 
 The emails need the automation clock (`docs/crm-clock.md`). The confirmation goes out the moment someone signs up; everything else waits for the clock, which runs every 5 minutes.
 
+## The banner
+
+The red scrolling bar at the top is built from the same settings: the dates, how long until the next night, that VIP closes an hour before night one, and how many agents have a seat (only once that is 20 or more). Nothing in it is typed by hand, so it is never out of date and never claims a seat count or a deadline that is not real. Pressing it opens the sign-up. It stops scrolling for anyone who has asked their device for less motion.
+
 ## What a person gets
 
 | | Free seat | VIP seat |

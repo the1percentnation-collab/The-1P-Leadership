@@ -31,6 +31,38 @@ export function timeLabel(ms) {
   return `${at(ZONE)} Central / ${at('America/New_York')} Eastern`;
 }
 
+// The banner shows how many agents have a seat once it is a number worth
+// saying. Below this it says nothing about the count.
+const SEATS_WORTH_SAYING = 20;
+
+/**
+ * The lines in the scrolling banner at the top. Every one is a fact the page
+ * can stand behind: the dates, how long until night one, when VIP closes,
+ * and how many have a seat.
+ */
+export function tickerLines({ night1, night2, vipOpen, seats } = {}, now = Date.now()) {
+  const s = schedule({ night1, night2 }, now);
+  const count = Number(seats) >= SEATS_WORTH_SAYING ? `${Number(seats)} agents already have a seat` : '';
+  if (!s) {
+    return ['Next dates are being set', 'Save a free seat now and you are the first to hear them', count, 'VIP seats open when the dates are set'].filter(Boolean);
+  }
+  const left = s.next - now;
+  const hours = Math.ceil(left / 3600000);
+  const which = s.next === s.night1 ? 'one' : 'two';
+  const soon = left <= 0 ? 'We are live right now'
+    : hours <= 1 ? `Night ${which} starts within the hour`
+      : hours < 24 ? `Night ${which} starts in ${hours} hours`
+        : `Night ${which} starts in ${Math.ceil(left / 86400000)} days`;
+  return [
+    `Live on Zoom: ${dayLabel(s.night1)} + ${dayLabel(s.night2)}, ${timeLabel(s.night1).replace(' / ', ', ')}`,
+    soon,
+    vipOpen ? 'VIP seats close one hour before night one' : '',
+    vipOpen ? 'Recordings come only with the VIP seat' : '',
+    count,
+    'Free seat: both nights, no card needed'
+  ].filter(Boolean);
+}
+
 /** How to show a video link: { type: 'iframe' | 'file', src }, or null. */
 export function videoEmbed(link) {
   let u;

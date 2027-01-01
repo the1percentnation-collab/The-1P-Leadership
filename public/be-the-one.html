@@ -39,7 +39,20 @@
        title, video, the two seats, then cards. Dates, the video and VIP sales
        are set in CRM > Settings > Agent training. */
     .bo-page { --wrap: 1040px; }
-    .bo-topbar { position: relative; z-index: 2; background: var(--black-2); border-bottom: 1px solid var(--line); text-align: center; padding-block: 11px; font-size: 15px; font-weight: 600; }
+    .bo-ticker { position: sticky; top: 0; z-index: 20; display: block; width: 100%; overflow: hidden; padding: 12px 0; border: 0; background: var(--red); color: var(--white); font: inherit; font-size: 15px; font-weight: 600; letter-spacing: 0.01em; white-space: nowrap; text-align: left; cursor: pointer; }
+    .bo-ticker:hover, .bo-ticker:focus-visible { background: var(--red-dark); outline-offset: -3px; }
+    .bo-ticker-track { display: inline-flex; animation: bo-scroll var(--bo-ticker-s, 30s) linear infinite; }
+    .bo-ticker:hover .bo-ticker-track, .bo-ticker:focus-visible .bo-ticker-track { animation-play-state: paused; }
+    .bo-ticker-track span { display: inline-block; padding: 0 16px 0 20px; }
+    .bo-ticker-track span::before { content: '\25C6'; margin-right: 20px; font-size: 9px; vertical-align: 2px; opacity: 0.8; }
+    @keyframes bo-scroll { to { transform: translateX(-50%); } }
+    @media (prefers-reduced-motion: reduce) {
+      .bo-ticker { white-space: normal; text-align: center; padding-inline: 16px; }
+      .bo-ticker-track { display: block; animation: none; }
+      .bo-ticker-track span[aria-hidden] { display: none; }
+      .bo-ticker-track span::before { content: ''; margin: 0; }
+      .bo-ticker-track span { padding: 0 10px; }
+    }
     .bo-sec { padding-block: clamp(44px, 6vw, 72px); border-top: 1px solid var(--line); }
     .bo-narrow { max-width: 760px; margin: 0 auto; }
     .bo-center { text-align: center; }
@@ -155,7 +168,12 @@
 </head>
 <body class="bo-page">
 
-<div class="bo-topbar band" data-dates>Live on Zoom. Next dates announced soon.</div>
+<!-- The scrolling banner. Its lines come from js/agent-training-data.js
+     (tickerLines) and are all facts: dates, time left, when VIP closes, how
+     many have a seat. Pressing it opens the sign-up. -->
+<button class="bo-ticker" type="button" data-seat="free" aria-label="Save my free seat">
+  <div class="bo-ticker-track" id="bo-ticker-track"><span>Live on Zoom</span><span>Next dates announced soon</span><span>Save a free seat and you are the first to hear them</span></div>
+</button>
 
 <main id="top">
 
