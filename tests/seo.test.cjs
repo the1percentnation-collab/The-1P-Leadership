@@ -66,4 +66,27 @@ ok('staff consoles are kept out of search', () => {
     .forEach((p) => assert(/name="robots" content="noindex/.test(read(p + '.html')), `${p} is indexable`));
 });
 
+ok('sign-in, the course player and the reader are kept out of search', () => {
+  ['login', 'course', 'read'].forEach((p) => assert(/name="robots" content="noindex/.test(read(p + '.html')), `${p} is indexable`));
+});
+
+ok('the service pages people search for exist, are in the sitemap, and say where we are', () => {
+  ['life-coach-oklahoma-city', 'executive-coaching-oklahoma-city', 'how-to-become-a-life-coach-in-oklahoma'].forEach((p) => {
+    const html = read(p + '.html');
+    assert(locs.includes(`${BASE}/${p}`), `${p} is not in the sitemap`);
+    assert(/Oklahoma/.test((html.match(/<title>([^<]+)/) || [])[1] || ''), `${p}: the title does not name Oklahoma`);
+    assert.strictEqual((html.match(/<h1/g) || []).length, 1, `${p}: one h1`);
+    assert(/"@type":"FAQPage"/.test(html), `${p}: no FAQ structured data`);
+    assert(!/\u2014/.test(html.split('<main')[1].split('</main>')[0]), `${p}: em dash in the copy`);
+  });
+});
+
+ok('every structured data block on a sitemap page is valid JSON', () => {
+  locs.forEach((loc) => {
+    [...read(fileFor(loc)).matchAll(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/g)].forEach((m) => {
+      try { JSON.parse(m[1]); } catch (e) { assert.fail(`${loc}: ${e.message}`); }
+    });
+  });
+});
+
 console.log(`\n${passed} checks passed.`);

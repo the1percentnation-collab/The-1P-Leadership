@@ -466,3 +466,17 @@ details.dim summary .tag{font-style:normal;font-family:var(--font-mono);font-siz
   .gap-area{break-inside:avoid;}
   .panel.gaps{break-inside:auto;}
 }
+
+/* What the assessment measures: plain HTML under the intro on each built
+   /assessments/<slug> page. Hidden once the quiz or a result is on screen. */
+.a-about{display:none;padding:8px 0 80px;border-top:1px solid rgba(255,255,255,.08);}
+#s-intro.on ~ .a-about{display:block;}
+.a-about h2{font-size:clamp(30px,6vw,44px);margin:36px 0 12px;}
+.a-about h3{font-size:16px;font-weight:600;color:var(--white);margin:34px 0 12px;}
+.a-about p{margin:0 0 18px;font-size:16px;}
+.a-dims{display:grid;gap:14px;margin:0 0 24px;}
+.a-dims dt{color:var(--white);font-weight:600;}
+.a-dims dd{margin:2px 0 0;color:var(--gray-300);}
+.a-related{list-style:none;display:grid;gap:12px;margin:0 0 24px;padding:0;}
+.a-related a{color:var(--white);font-weight:600;text-decoration:underline;text-underline-offset:3px;}
+.a-related span{display:block;color:var(--gray-300);font-size:15px;margin-top:2px;}

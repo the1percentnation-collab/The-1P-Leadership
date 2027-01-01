@@ -46,6 +46,14 @@
               ],
               "rewrites": [
                         {
+                                    "source": "/assessments",
+                                    "destination": "/assessments.html"
+                        },
+                        {
+                                    "source": "/assessments/",
+                                    "destination": "/assessments.html"
+                        },
+                        {
                                     "source": "/assessments/**",
                                     "destination": "/assessment.html"
                         },

@@ -789,9 +789,14 @@ async function showSavedResult(user) {
 if (!def) {
   show('s-missing');
 } else {
-  document.title = `${def.title} | Free Assessment | The One Percent Nation`;
-  const desc = document.querySelector('meta[name="description"]');
-  if (desc) desc.setAttribute('content', `${def.hook} ${def.short}`);
+  // /assessments/<slug> is a built page with its own title and description
+  // (scripts/build-assessment-pages.mjs), marked by its canonical tag. Only
+  // the bare shell, reached as /assessment?a=<slug>, is titled here.
+  if (!document.querySelector('link[rel="canonical"]')) {
+    document.title = `${def.title} | Free Assessment | The One Percent Nation`;
+    const desc = document.querySelector('meta[name="description"]');
+    if (desc) desc.setAttribute('content', `${def.hook} ${def.short}`);
+  }
   utm();
   markVisited();
   track('assessment_view', { assessment: slug });
