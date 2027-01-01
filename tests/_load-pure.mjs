@@ -22,7 +22,7 @@ function toDataUrl(relPath) {
   const file = new URL(relPath, ROOT);
   let src = fs.readFileSync(file, 'utf8');
 
-  src = src.replace(/(from\s+|import\s*\(\s*)(['"])(\.\/[^'"]+)\2/g, (m, lead, q, spec) => {
+  src = src.replace(/(from\s+|import\s*\(\s*|import\s+)(['"])(\.\/[^'"]+)\2/g, (m, lead, q, spec) => {
     const target = path.posix.normalize(path.posix.join(path.posix.dirname(relPath), spec));
     return `${lead}${q}${toDataUrl(target)}${q}`;
   });
