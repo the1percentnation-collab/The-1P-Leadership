@@ -105,11 +105,11 @@ Every fact about you in here is already on your About page or your Financial Ser
 
 *Pull out the empty chair.*
 
-> The button's right below this video. Save your seat. Takes a minute.
+> The buttons are right below this video. The free seat gets you both nights. The VIP seat is ninety-nine dollars, and it gets you an hour with me before each night, in a smaller room, plus the recordings of both nights to keep.
 >
-> **I'll pull up a chair for you.**
+> Either one takes a minute. **I'll pull up a chair for you.**
 
-**On screen:** Save my free seat
+**On screen:** Free seat: both nights. VIP seat, $99: VIP hour each night + both recordings.
 
 **Last frame, hold 3 seconds:** Aligned Wealth is a separate company from The One Percent Nation. Representatives are independent contractors. No salary or guaranteed income. Results vary. Not an offer of employment.
 

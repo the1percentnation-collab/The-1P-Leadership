@@ -1,31 +1,32 @@
 // Be the One They Call (/be-the-one): dates, countdown, video and sign-up.
 //
-// The form goes through submitLeadForm as formType 'agent-training'. A plain
-// seat is tagged "Agent Training". Someone who also asks to talk about the
-// team is tagged as a recruit by the server (functions/index.js).
+// The form goes through submitLeadForm as formType 'agent-training', which
+// saves the lead and a free seat. A VIP seat is that, then a Stripe checkout,
+// so someone who stops at the payment page still has their free seat.
 //
 // Callback-only: this page is not one of the declared SMS opt-in points, so
 // it shows no text-message boxes and asserts no consent.
 
-import { TRAINING, schedule, dayLabel, timeLabel } from './agent-training-data.js';
+import { STORIES, schedule, dayLabel, timeLabel, videoEmbed } from './agent-training-data.js';
 import { friendlyError } from './friendly-error.js';
 import './attribution.js';
 
 const $ = (id) => document.getElementById(id);
 const all = (sel) => [...document.querySelectorAll(sel)];
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const SUBMIT = { free: 'Save my free seat', vip: 'Continue to payment, $99' };
 
-// Loads in the background, so the page reads fine without Firebase. A failed
-// load is forgotten, so pressing the button again tries again.
-let signup = null;
-function loadSignup() {
-  if (!signup) signup = import('./agent-training-signup.js').catch((e) => { signup = null; throw e; });
-  return signup;
+let training = {};
+let server = null;
+// A failed load is forgotten, so pressing the button again tries again.
+function loadServer() {
+  if (!server) server = import('./agent-training-signup.js').catch((e) => { server = null; throw e; });
+  return server;
 }
 
 // ── Dates and countdown ──────────────────────────────────────────────────
 function renderDates() {
-  const s = schedule();
+  const s = schedule(training);
   if (!s) return;
   all('[data-dates]').forEach((el) => {
     el.textContent = `${dayLabel(s.night1)} + ${dayLabel(s.night2)} · ${timeLabel(s.night1)}`;
@@ -46,23 +47,33 @@ function renderDates() {
   box.hidden = false;
 }
 
+// VIP buttons wait for the switch: nobody can pay for nights with no dates.
+function renderVip() {
+  all('[data-seat="vip"]').forEach((b) => { b.disabled = !training.vipOpen; });
+  all('[data-vip-note]').forEach((el) => { el.hidden = !!training.vipOpen; });
+  $('bo-pick-vip').hidden = !training.vipOpen;
+}
+
 // ── Video and stories ────────────────────────────────────────────────────
 function renderVideo() {
-  if (!TRAINING.videoUrl) return;
-  const v = document.createElement('video');
-  Object.assign(v, { src: TRAINING.videoUrl, poster: '/assets/founder-stage-banner.jpg', controls: true, playsInline: true, preload: 'metadata' });
-  if (TRAINING.captionsUrl) {
-    const t = document.createElement('track');
-    Object.assign(t, { kind: 'captions', srclang: 'en', label: 'English', src: TRAINING.captionsUrl, default: true });
-    v.append(t);
+  const v = videoEmbed(training.videoUrl);
+  if (!v) return;
+  const el = document.createElement(v.type === 'iframe' ? 'iframe' : 'video');
+  el.src = v.src;
+  el.title = 'Anthony Brown Sr. on Be the One They Call';
+  if (v.type === 'iframe') {
+    el.allow = 'autoplay; encrypted-media; picture-in-picture; fullscreen';
+    el.allowFullscreen = true;
+    el.referrerPolicy = 'strict-origin-when-cross-origin';
+  } else {
+    Object.assign(el, { controls: true, playsInline: true, preload: 'metadata' });
   }
-  $('bo-media').classList.add('has-video');
-  $('bo-media').replaceChildren(v);
+  $('bo-video').replaceChildren(el);
 }
 
 function renderStories() {
-  if (!TRAINING.stories.length) return;
-  $('stories-list').replaceChildren(...TRAINING.stories.map((s) => {
+  if (!STORIES.length) return;
+  $('stories-list').replaceChildren(...STORIES.map((s) => {
     const fig = document.createElement('figure');
     const quote = document.createElement('blockquote');
     const who = document.createElement('figcaption');
@@ -76,15 +87,31 @@ function renderStories() {
 
 // ── Sign-up ──────────────────────────────────────────────────────────────
 const dialog = $('seat-dialog');
+const seatPicked = () => document.querySelector('input[name="seat"]:checked').value;
+const labelSubmit = () => { $('bo-submit').textContent = SUBMIT[seatPicked()]; };
 
 function openSeat(seat) {
   document.querySelector(`input[name="seat"][value="${seat}"]`).checked = true;
+  labelSubmit();
   dialog.showModal();
 }
 
 function say(text, isErr) {
   $('bo-msg').textContent = text || '';
   $('bo-msg').classList.toggle('is-error', !!isErr);
+}
+
+/** Swap the form for a message. */
+function finish(title, lines, { talk = false, zoom = '' } = {}) {
+  $('seat-title').textContent = title;
+  $('bo-lines').replaceChildren(...lines.map((t) => { const p = document.createElement('p'); p.textContent = t; return p; }));
+  $('bo-talk').hidden = !talk;
+  if (zoom) $('bo-zoom').href = zoom;
+  $('bo-zoom').hidden = !zoom;
+  $('bo-form').hidden = true;
+  $('bo-done').hidden = false;
+  if (!dialog.open) dialog.showModal();
+  $('bo-done').focus();
 }
 
 async function submit(e) {
@@ -95,52 +122,94 @@ async function submit(e) {
   const phone = $('bo-phone').value.trim();
   const state = $('bo-state').value.trim();
   const licensed = $('bo-licensed').value;
-  const stuck = $('bo-stuck').value;
-  const seat = document.querySelector('input[name="seat"]:checked').value;
+  const talk = $('bo-wants-talk').checked;
+  const seat = seatPicked();
   if (!name) { say('Please enter your name.', true); $('bo-name').focus(); return; }
   if (!EMAIL_RE.test(email)) { say('Please enter a valid email address.', true); $('bo-email').focus(); return; }
   if (!licensed) { say('Please tell us where you are with your license.', true); $('bo-licensed').focus(); return; }
 
   const btn = $('bo-submit');
-  const label = btn.textContent;
   btn.disabled = true;
   btn.textContent = 'Saving your seat…';
+  const again = (err, fallback) => {
+    console.warn('[be-the-one] sign-up failed', err);
+    say(friendlyError(err, fallback), true);
+    btn.disabled = false;
+    labelSubmit();
+  };
 
-  const s = schedule();
-  const fields = { seat, licensed, training: s ? dayLabel(s.night1) : 'next dates' };
+  const fields = { seat, licensed, talk: talk ? 'yes' : 'no' };
   if (state) fields.state = state;
-  if (stuck) fields.stuck_on = stuck;
 
-  let zoom = '';
+  let calls;
+  let saved;
   try {
-    const { saveSeat } = await loadSignup();
-    zoom = await saveSeat({ name, email, phone, fields, eventId: TRAINING.eventId });
+    calls = await loadServer();
+    saved = await calls.saveSeat({ name, email, phone, fields });
   } catch (err) {
     // Never confirm a seat that was not saved.
-    console.warn('[be-the-one] sign-up failed', err);
-    say(friendlyError(err, 'We could not save that. Check your connection and try again, or reach us through the Contact page.'), true);
-    btn.disabled = false;
-    btn.textContent = label;
+    again(err, 'We could not save that. Check your connection and try again, or reach us through the Contact page.');
     return;
   }
 
-  $('bo-when').textContent = s
-    ? `${dayLabel(s.night1)} and ${dayLabel(s.night2)}, ${timeLabel(s.night1)}. Put both on your calendar now.`
-    : 'The next dates are being set. We will email you the dates and the Zoom link.';
-  $('bo-talk').hidden = seat !== 'conversation';
-  if (zoom) $('bo-zoom').href = zoom;
-  $('bo-zoom').hidden = !zoom;
-  $('bo-form').hidden = true;
-  $('seat-title').textContent = 'Your seat is saved.';
-  $('bo-done').hidden = false;
-  $('bo-done').focus();
+  if (seat === 'vip') {
+    try {
+      btn.textContent = 'Opening checkout…';
+      const url = await calls.vipCheckout(email);
+      if (!/^https:\/\//.test(url || '')) throw new Error('no checkout address');
+      location.assign(url);
+    } catch (err) {
+      again(err, 'Your free seat is saved, but the payment page did not open. Press the button to try again.');
+    }
+    return;
+  }
+
+  const s = schedule(training);
+  const mailed = !!(saved && saved.emailed);
+  finish('Your seat is saved.', s ? [
+    `${dayLabel(s.night1)} and ${dayLabel(s.night2)}, ${timeLabel(s.night1)}. Put both on your calendar now.`,
+    mailed ? 'Check your email for the details. If you do not see it, look in spam and mark it as safe.' : ''
+  ].filter(Boolean) : [
+    `The next dates are being set. We will email you the dates and the Zoom link.${mailed ? ' A first note is on its way to you now.' : ''}`
+  ], { talk, zoom: saved && /^https:\/\//.test(saved.zoomUrl || '') ? saved.zoomUrl : '' });
 }
 
-renderDates();
-renderVideo();
+// Back from Stripe.
+function renderReturn() {
+  const back = new URLSearchParams(location.search).get('vip');
+  if (!back) return;
+  if (back === 'paid') {
+    finish('Your VIP seat is confirmed.', [
+      'Thank you. Your VIP link, the Zoom link and the times are on their way to your email. Give it a few minutes, and check spam if you do not see it.'
+    ]);
+  } else if (back === 'open') {
+    finish('Your free seat is saved.', ['You were not charged. If you still want the VIP seat, close this and choose it again.']);
+  }
+  // A refresh should show the page, not this message again.
+  history.replaceState(null, '', location.pathname);
+}
+
 renderStories();
+renderVip();
+renderReturn();
 all('[data-seat]').forEach((b) => b.addEventListener('click', () => openSeat(b.dataset.seat)));
+all('input[name="seat"]').forEach((r) => r.addEventListener('change', labelSubmit));
 $('seat-close').addEventListener('click', () => dialog.close());
 dialog.addEventListener('click', (e) => { if (e.target === dialog) dialog.close(); });
+dialog.addEventListener('close', () => {
+  // After a finished sign-up, the next press starts a fresh form.
+  if ($('bo-form').hidden) {
+    $('bo-form').hidden = false;
+    $('bo-done').hidden = true;
+    $('seat-title').textContent = 'Save your seat';
+    $('bo-submit').disabled = false;
+  }
+});
 $('bo-form').addEventListener('submit', submit);
-loadSignup().catch((e) => console.warn('[be-the-one] sign-up did not load yet', e));
+
+loadServer().then((m) => m.loadTraining()).then((t) => {
+  training = t || {};
+  renderDates();
+  renderVideo();
+  renderVip();
+}).catch((e) => console.warn('[be-the-one] settings did not load', e));

@@ -1,26 +1,28 @@
-// Be the One They Call (/be-the-one): saves the seat.
+// Be the One They Call (/be-the-one): the calls to the server.
 //
 // Kept apart from agent-training-page.js, which loads it in the background,
-// so the dates, countdown and video never wait on Firebase.
+// so the page never waits on Firebase to be readable.
 
 import { functions, firebaseReady } from './firebase.js';
 import { httpsCallable } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-functions.js';
-import { sendLead, withArrival } from './lead-submit.js';
+import { sendLead } from './lead-submit.js';
 
-/** Saves the lead, then returns the Zoom link if there is one, else ''. */
-export async function saveSeat({ name, email, phone, fields, eventId }) {
+/** { night1, night2, videoUrl, vipOpen } */
+export async function loadTraining() {
+  if (!firebaseReady) return {};
+  return (await httpsCallable(functions, 'getAgentTraining')()).data || {};
+}
+
+/** Saves the lead and the seat. Returns { emailed, vip, night1, night2, zoomUrl }, or null. */
+export async function saveSeat({ name, email, phone, fields }) {
   if (!firebaseReady) throw new Error('Firebase is not configured.');
-  await sendLead(functions)({
+  const res = await sendLead(functions)({
     formType: 'agent-training', name, email, phone: phone || undefined, fields, consent: false
   });
-  if (!eventId) return '';
-  try {
-    const res = await httpsCallable(functions, 'registerForEvent')(withArrival({ eventId, name, email, phone }));
-    const url = (res && res.data && res.data.joinUrl) || '';
-    return /^https:\/\//.test(url) ? url : '';
-  } catch (e) {
-    // The seat is already saved. The link can still go out by email.
-    console.warn('[be-the-one] event registration skipped', e && e.message);
-    return '';
-  }
+  return (res && res.data && res.data.training) || null;
+}
+
+/** The address of the VIP checkout for this email. */
+export async function vipCheckout(email) {
+  return (await httpsCallable(functions, 'createTrainingCheckout')({ email })).data.url;
 }

@@ -1409,6 +1409,17 @@ export async function sendHotLeadTestText(companyId) {
 }
 
 /**
+ * The agent training (/be-the-one): its settings, seats and test emails.
+ * Reads with {}, saves with { settings }, sends every email to you with
+ * { test: true }.
+ */
+export async function agentTrainingSettings(companyId, change = {}) {
+  if (!firebaseReady) throw new Error('Offline');
+  const res = await httpsCallable(functions, 'agentTrainingSettings', { timeout: 120000 })({ companyId, ...change });
+  return res.data || {};
+}
+
+/**
  * Class and mastermind sign-ups (/matrix, /class) that arrived before the CRM
  * kept them. dryRun counts them and changes nothing. Returns
  * { classes, signups, synced, skipped, failed, dryRun }.
