@@ -307,7 +307,7 @@ ok('assessments send it too', () => {
 
 ok('every page with a lead form, and the pages ads land on, record the arrival', () => {
   const pages = ['index', 'corporate', 'speaking', 'join', 'contact-us', 'book-a-call', 'webinar', 'financial-services',
-    'assessment', 'assessments', 'focus-tax-calculator', 'goal-planning', 'read', 'book', 'book-bonus', 'beta', 'about', 'programs'];
+    'assessment', 'assessments', 'focus-tax-calculator', 'goal-planning', 'read', 'book', 'book-bonus', 'beta', 'about', 'programs', 'be-the-one'];
   const missing = pages.filter((p) => !read(`public/${p}.html`).includes('<script type="module" src="/js/attribution.js"></script>'));
   assert.deepStrictEqual(missing, []);
 });
@@ -316,7 +316,7 @@ ok('the pixel still loads only after a visitor accepts, on the pages that ask', 
   const banner = read('public/js/consent-banner.js');
   assert(/if \(choice === 'accepted'\) loadMetaPixel\(\);/.test(banner));
   assert(/if \(!META_PIXEL_ID \|\| window\.fbq\) return;/.test(banner), 'a blank pixel id must load nothing');
-  const lead = ['corporate', 'speaking', 'join', 'contact-us', 'book-a-call', 'webinar', 'financial-services'];
+  const lead = ['corporate', 'speaking', 'join', 'contact-us', 'book-a-call', 'webinar', 'financial-services', 'be-the-one'];
   const none = lead.filter((p) => !read(`public/${p}.html`).includes('/js/consent-banner.js'));
   assert.deepStrictEqual(none, [], 'a lead page never asks, so the pixel can never see its leads');
 });

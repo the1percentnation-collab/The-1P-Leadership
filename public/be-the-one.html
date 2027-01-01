@@ -1,0 +1,478 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <!-- Google Analytics 4 -->
+  <script async src="https://www.googletagmanager.com/gtag/js?id=G-RBH536HRZE"></script>
+  <script>
+    window.dataLayer = window.dataLayer || [];
+    function gtag(){dataLayer.push(arguments);}
+    gtag("js", new Date());
+    gtag("config", "G-RBH536HRZE");
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <title>Be the One They Call | Live Training for Life Insurance Agents</title>
+  <meta name="description" content="Two live nights for life insurance agents: how families get to know you before you ask for an appointment, and how to build coverage around their life. Free, with a VIP seat.">
+  <link rel="canonical" href="https://the1pnation.com/be-the-one">
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="The One Percent Nation">
+  <meta property="og:title" content="Be the One They Call">
+  <meta property="og:description" content="Two live nights for life insurance agents, with Anthony Brown Sr. and Aligned Wealth. Free, with a VIP seat.">
+  <meta property="og:url" content="https://the1pnation.com/be-the-one">
+  <meta property="og:image" content="https://the1pnation.com/assets/og-default.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Be the One They Call">
+  <meta name="twitter:description" content="Two live nights for life insurance agents, with Anthony Brown Sr. and Aligned Wealth. Free, with a VIP seat.">
+  <meta name="twitter:image" content="https://the1pnation.com/assets/og-default.jpg">
+  <meta name="theme-color" content="#080808">
+  <link rel="icon" type="image/jpeg" href="/assets/favicon.jpg">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Bebas+Neue&family=Outfit:wght@300;400;500;600;700&family=Space+Mono:wght@400;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/site.css">
+  <style>
+    /* On the shared marketing shell (assets/site.css). Everything here is the
+       page's own layout, prefixed bo-. One centered column, top to bottom:
+       title, video, the two seats, then cards. Dates, the video and VIP sales
+       are set in CRM > Settings > Agent training. */
+    .bo-page { --wrap: 1040px; }
+    .bo-topbar { position: relative; z-index: 2; background: var(--black-2); border-bottom: 1px solid var(--line); text-align: center; padding-block: 11px; font-size: 15px; font-weight: 600; }
+    .bo-sec { padding-block: clamp(44px, 6vw, 72px); border-top: 1px solid var(--line); }
+    .bo-narrow { max-width: 760px; margin: 0 auto; }
+    .bo-center { text-align: center; }
+    .bo-h2 { font-size: clamp(36px, 4.6vw, 56px); margin: 0 0 24px; }
+    .bo-t { margin: 0 0 12px; font-family: var(--font-display); font-weight: 400; font-size: clamp(28px, 3.2vw, 36px); line-height: 1; letter-spacing: 0.01em; }
+    .bo-k { margin: 0 0 10px; font-size: 15px; font-weight: 600; color: #FF4B4E; }
+    .bo-p { margin: 0; color: var(--gray-300); }
+    .bo-page [hidden] { display: none; }
+
+    /* Title, then video, then the buttons */
+    .bo-hero { position: relative; text-align: center; padding-block: clamp(28px, 4vw, 48px) clamp(40px, 5vw, 64px); background: radial-gradient(ellipse 60% 420px at 50% 0, rgba(230,3,6,0.16), transparent 75%); }
+    .bo-pre { margin: 0 auto; max-width: 720px; font-size: clamp(16px, 1.9vw, 20px); font-weight: 500; }
+    .bo-hero h1 { font-size: clamp(54px, 9vw, 112px); margin: 14px 0 16px; }
+    .bo-sub { margin: 0 auto 28px; max-width: 760px; font-size: clamp(17px, 1.9vw, 21px); line-height: 1.5; color: #D6D6D6; }
+    .bo-video { position: relative; aspect-ratio: 16 / 9; max-width: 900px; margin: 0 auto; border: 1px solid var(--line-strong); border-radius: 12px; overflow: hidden; background: #000; }
+    .bo-video > video, .bo-video > iframe, .bo-video > img { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; object-fit: cover; object-position: 50% 20%; }
+    .bo-video > video { object-fit: contain; }
+    .bo-video > p { position: absolute; inset: auto 0 0; margin: 0; padding: 60px 20px 18px; background: linear-gradient(transparent, rgba(0,0,0,0.9)); font-weight: 600; }
+    .bo-count { display: inline-flex; gap: 22px; margin: 26px 0 0; padding: 14px 22px; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--charcoal); font-size: 14px; }
+    .bo-count span { display: flex; flex-direction: column; color: var(--gray-400); }
+    .bo-count b { font-family: var(--font-display); font-weight: 400; font-size: 36px; line-height: 1; color: var(--white); font-variant-numeric: tabular-nums; }
+    .bo-ctas { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; max-width: 760px; margin: 26px auto 0; }
+    .bo-btn { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; min-height: 72px; padding: 14px 18px; border-radius: 10px; border: 1px solid var(--red); background: var(--red); color: var(--white); font-size: 18px; font-weight: 700; line-height: 1.25; cursor: pointer; transition: background .2s, border-color .2s; }
+    .bo-btn:hover:not(:disabled) { background: var(--red-dark); }
+    .bo-btn small { font-size: 14px; font-weight: 400; }
+    .bo-btn.is-ghost { background: transparent; border-color: rgba(255,255,255,0.4); }
+    .bo-btn.is-ghost:hover { border-color: var(--white); background: rgba(255,255,255,0.06); }
+    .bo-btn:disabled { background: var(--surface); border-color: var(--line-strong); color: var(--gray-400); cursor: default; }
+    .bo-under { margin: 14px 0 0; font-size: 15px; color: var(--gray-400); }
+    .bo-one-cta { max-width: 420px; margin: 32px auto 0; text-align: center; }
+    .bo-one-cta .bo-btn { width: 100%; }
+
+    /* Cards */
+    .bo-two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+    .bo-three { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+    .bo-two > *, .bo-three > * { min-width: 0; }
+    .bo-card { display: flex; flex-direction: column; background: var(--charcoal); border: 1px solid var(--line-strong); border-radius: 14px; padding: 26px 24px; }
+    .bo-card.is-key { border-color: var(--red); }
+    .bo-card h3.sm { margin: 0 0 8px; font-size: 20px; font-weight: 600; line-height: 1.3; }
+    .bo-price { margin: 0; font-family: var(--font-display); font-size: 64px; line-height: 1; }
+    .bo-price + .bo-p { margin: 4px 0 20px; }
+    .bo-card .bo-btn { margin-top: auto; }
+    .bo-card .bo-btn + .bo-under { text-align: center; }
+    .bo-list { list-style: none; margin: 0 0 24px; padding: 0; display: grid; gap: 12px; }
+    .bo-list:last-child { margin-bottom: 0; }
+    .bo-list li { position: relative; padding-left: 28px; color: #D6D6D6; }
+    .bo-list li::before { content: '\2713'; position: absolute; left: 0; color: #FF4B4E; font-weight: 700; }
+    .bo-list.is-no li::before, .bo-list li.no::before { content: '\2715'; color: var(--gray-500); }
+    .bo-list li.no { color: var(--gray-400); }
+    .bo-steps { list-style: none; margin: 18px 0 0; padding: 0; counter-reset: bo; }
+    .bo-steps li { counter-increment: bo; display: grid; grid-template-columns: 40px 1fr; padding: 14px 0; border-top: 1px solid var(--line-strong); }
+    .bo-steps li::before { content: counter(bo); font-family: var(--font-display); font-size: 30px; line-height: 1; color: var(--red); }
+    .bo-steps strong { display: block; font-size: 17px; }
+    .bo-steps span { color: var(--gray-300); }
+
+    /* Letter */
+    .bo-letter > p { margin: 0 0 18px; font-size: 18px; line-height: 1.7; color: #D6D6D6; }
+    .bo-letter > p.big { margin: 30px 0; padding: 20px 22px; background: var(--charcoal); border-radius: 12px; font-size: clamp(21px, 2.4vw, 26px); line-height: 1.35; font-weight: 600; color: var(--white); }
+    .bo-letter > p.sign { font-weight: 600; color: var(--white); }
+
+    .bo-facts { margin: 0; display: grid; gap: 10px; }
+    .bo-facts > div { display: grid; grid-template-columns: 90px 1fr; gap: 14px; padding: 16px 18px; background: var(--charcoal); border: 1px solid var(--line-strong); border-radius: 12px; }
+    .bo-facts dt { font-weight: 600; color: #FF4B4E; }
+    .bo-facts dd { margin: 0; color: #D6D6D6; }
+    .bo-page .faq { max-width: none; }
+    .bo-stories { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+    .bo-stories figure { margin: 0; padding: 24px; background: var(--charcoal); border: 1px solid var(--line-strong); border-radius: 14px; }
+    .bo-stories blockquote { margin: 0 0 14px; }
+    .bo-stories figcaption { color: var(--gray-400); }
+    .bo-note { margin: 0; font-size: 14px; line-height: 1.65; color: var(--gray-400); }
+    .bo-note + .bo-note { margin-top: 12px; }
+    .bo-foot { padding-block: 24px 56px; border-top: 1px solid var(--line); text-align: center; font-size: 14px; color: var(--gray-400); }
+    .bo-foot a { margin: 0 8px; }
+
+    /* Sign-up */
+    .bo-dialog { width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); margin: auto; padding: 28px; border: 1px solid var(--line-strong); border-top: 3px solid var(--red); border-radius: 12px; background: var(--charcoal); color: var(--white); overflow: auto; }
+    .bo-dialog::backdrop { background: rgba(0,0,0,0.78); }
+    .bo-dialog-top { display: flex; justify-content: space-between; align-items: start; gap: 16px; }
+    .bo-dialog-top .bo-t { margin: 0; }
+    .bo-close { width: 44px; height: 44px; margin: -10px -10px 0 0; flex: 0 0 auto; background: none; border: 0; color: var(--white); font-size: 26px; line-height: 1; cursor: pointer; }
+    .bo-form { display: grid; grid-template-columns: 1fr 1fr; gap: 16px 14px; margin-top: 18px; }
+    .bo-form > * { min-width: 0; }
+    .bo-form .wide { grid-column: 1 / -1; }
+    .bo-form label.f, .bo-form legend { display: block; padding: 0; margin-bottom: 6px; font-size: 14px; font-weight: 500; }
+    .bo-form label.f span { font-weight: 400; color: var(--gray-400); }
+    .bo-form input:not([type=radio]):not([type=checkbox]), .bo-form select { width: 100%; min-height: 48px; padding: 10px 14px; font: inherit; font-size: 16px; color: var(--white); background: var(--black-2); border: 1px solid rgba(255,255,255,0.24); border-radius: 6px; }
+    .bo-form fieldset { border: 0; margin: 0; padding: 0; }
+    .bo-pick { display: flex; gap: 12px; align-items: start; padding: 11px 14px; border: 1px solid rgba(255,255,255,0.24); border-radius: 6px; cursor: pointer; }
+    .bo-pick + .bo-pick { margin-top: 8px; }
+    .bo-pick:has(input:checked) { border-color: var(--red); background: rgba(230,3,6,0.12); }
+    .bo-pick input, .bo-check input { margin: 3px 0 0; width: 18px; height: 18px; accent-color: var(--red); flex: 0 0 auto; }
+    .bo-check { display: flex; gap: 12px; align-items: start; cursor: pointer; color: #D6D6D6; }
+    .bo-msg { margin: 0; }
+    .bo-msg:empty { display: none; }
+    .bo-msg.is-error { color: #FF8A8C; }
+    .bo-legal { margin: 0; font-size: 13px; line-height: 1.55; color: var(--gray-400); }
+    .bo-done { outline: none; }
+    .bo-done p { color: #D6D6D6; }
+
+    @media (max-width: 820px) {
+      .bo-two, .bo-three { grid-template-columns: minmax(0, 1fr); }
+    }
+    @media (max-width: 560px) {
+      .bo-ctas, .bo-form { grid-template-columns: minmax(0, 1fr); }
+      .bo-card { padding: 22px 18px; }
+      .bo-dialog { padding: 22px 18px; }
+      .bo-facts > div { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+      .bo-letter > p { font-size: 17px; }
+      .bo-video > p { padding: 30px 14px 12px; font-size: 14px; }
+    }
+  </style>
+  <script type="module" src="/js/attribution.js"></script>
+</head>
+<body class="bo-page">
+
+<div class="bo-topbar band" data-dates>Live on Zoom. Next dates announced soon.</div>
+
+<main id="top">
+
+<section class="bo-hero band">
+  <div class="wrap">
+    <p class="bo-pre">For life insurance agents who are good with people and tired of hunting for them</p>
+    <h1 class="display">Be the one <span class="red">they call.</span></h1>
+    <p class="bo-sub">Two live nights. How families get to know you before you ask for an appointment, and how to build coverage around their life once you sit down.</p>
+
+    <!-- The video goes here once its link is saved in CRM > Settings. -->
+    <div class="bo-video" id="bo-video">
+      <img src="/assets/founder-stage-banner.jpg" alt="Anthony Brown Sr. speaking on stage" width="900" height="593">
+      <p>Video from Anthony coming soon</p>
+    </div>
+
+    <div class="bo-count" id="countdown" role="timer" aria-label="Time until we start" hidden></div>
+
+    <div class="bo-ctas">
+      <button class="bo-btn" type="button" data-seat="vip" disabled>Get the VIP seat, $99<small>VIP hour each night + both recordings</small></button>
+      <button class="bo-btn is-ghost" type="button" data-seat="free">Save my free seat<small>Both live nights</small></button>
+    </div>
+    <p class="bo-under" data-vip-note>VIP seats open when the dates are announced.</p>
+    <p class="bo-under" data-dates>Live on Zoom. Next dates announced soon.</p>
+  </div>
+</section>
+
+<section class="bo-sec band">
+  <div class="wrap">
+    <div class="bo-two">
+      <div class="bo-card">
+        <p class="bo-k" data-night="1">Night 1</p>
+        <h2 class="bo-t">Build a longer table</h2>
+        <p class="bo-p">Teach one clear lesson to a room full of families, so the ones who need you raise a hand.</p>
+      </div>
+      <div class="bo-card">
+        <p class="bo-k" data-night="2">Night 2</p>
+        <h2 class="bo-t">Sit down the right way</h2>
+        <p class="bo-p">Start with what a family needs, explain the options in plain words, and write coverage they understand well enough to keep.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="bo-sec band" id="seats">
+  <div class="wrap">
+    <h2 class="display bo-h2 bo-center">Pick <span class="red">your seat.</span></h2>
+    <div class="bo-two">
+      <div class="bo-card">
+        <h3 class="bo-t">Free seat</h3>
+        <p class="bo-price">$0</p>
+        <p class="bo-p">Everything we teach, live.</p>
+        <ul class="bo-list">
+          <li>Both nights, live on Zoom</li>
+          <li>Questions answered as we go</li>
+          <li>Bring a real situation, names left out, and we will work it together</li>
+          <li class="no">VIP hour with Anthony</li>
+          <li class="no">Recordings</li>
+        </ul>
+        <button class="bo-btn is-ghost" type="button" data-seat="free">Save my free seat</button>
+      </div>
+      <div class="bo-card is-key">
+        <h3 class="bo-t">VIP seat</h3>
+        <p class="bo-price">$99</p>
+        <p class="bo-p">One time, for both nights.</p>
+        <ul class="bo-list">
+          <li>Everything in the free seat</li>
+          <li>A VIP hour with Anthony before each night, in a smaller room, for your questions</li>
+          <li>Send your question ahead so he has it in front of him</li>
+          <li>Recordings of both nights, yours to keep</li>
+        </ul>
+        <button class="bo-btn" type="button" data-seat="vip" disabled>Get my VIP seat</button>
+        <p class="bo-under" data-vip-note>Opens when the dates are announced.</p>
+        <p class="bo-under">All sales are final.</p>
+      </div>
+    </div>
+    <p class="bo-under bo-center">You never need a VIP seat to talk about joining the team. That conversation is free.</p>
+  </div>
+</section>
+
+<section class="bo-sec band" id="letter">
+  <div class="wrap">
+    <div class="bo-narrow bo-letter">
+      <h2 class="display bo-h2">You already know <span class="red">how to work.</span></h2>
+      <p>I left high school without finishing. What I did have was the work ethic my grandfather gave me in the summers I spent working for him. Hard work has never been the thing that scares me, and if you have lasted any time at all in this business, it does not scare you either.</p>
+      <p>So let's leave effort out of it and look at what a normal week asks of you.</p>
+      <p>You pay for a stack of names. You dial them. Half have forgotten they filled anything out, and the rest thought it was for something else. You finally get one good appointment, you drive across town, you sit at one kitchen table, and you drive home. On Monday the board is empty again.</p>
+      <p>You tell someone it is not working, and they tell you to make more calls.</p>
+      <p class="big">A kitchen table seats about four. If every family has to hear you one table at a time, your calendar decides how many people you get to help.</p>
+      <p>Build a longer table. Take one thing families are confused about and teach it well, to a whole room. That room can be a Zoom call, a church hall, a break room at lunch, or a two-minute video. Ask for nothing. Some of those people will have a reason to talk to you, and now they know your name, your face, and how you explain things.</p>
+      <p>Then comes the part that matters most, which is what you do when they sit down.</p>
+      <p>A lot of agents are taught to open with "What can you afford each month?" Think about how hard that is to answer. They do not know yet what the coverage is supposed to do. So start with who counts on them. Work out together what it would take to keep that household standing. Budget comes after that, and it is a much better conversation when it does.</p>
+      <p>Last thing, and I would rather say it here than surprise you with it later. I am building a team at Aligned Wealth, and I want to meet agents who would like to work this way. I will talk about it at the end of night two. If all you want is the training, take the training and go help somebody with it.</p>
+      <p class="sign">Anthony Brown Sr.</p>
+      <div class="bo-one-cta">
+        <button class="bo-btn" type="button" data-seat="free">Save my seat</button>
+        <p class="bo-under" data-dates>Live on Zoom. Next dates announced soon.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="bo-sec band" id="fit">
+  <div class="wrap bo-two">
+    <div class="bo-card">
+      <h2 class="bo-t">You will feel at home if</h2>
+      <ul class="bo-list">
+        <li>You want families to know who you are before you ever call them.</li>
+        <li>You keep spending more on leads and your calendar does not fill.</li>
+        <li>You have already talked to everyone you know.</li>
+        <li>You have posted online, somebody replied, and you were not sure what to do next.</li>
+        <li>The camera makes you nervous. You do not have to love it.</li>
+        <li>You write small policies mostly because nobody showed you how to have the larger conversation.</li>
+        <li>You want to explain an indexed universal life policy honestly, including when it is the wrong fit.</li>
+        <li>You are newly licensed, or close, and want to learn it right the first time.</li>
+      </ul>
+    </div>
+    <div class="bo-card">
+      <h2 class="bo-t">This is probably not for you if</h2>
+      <ul class="bo-list is-no">
+        <li>You are looking for somebody to promise you a number. I will not give you one.</li>
+        <li>You want it done for you.</li>
+        <li>You would sell a family something you could not explain to your own mother.</li>
+        <li>You are not open to practicing in front of other people.</li>
+      </ul>
+      <p class="bo-p">You will not get a list of names to buy or a script for cold calls. There are plenty of places to find those.</p>
+    </div>
+  </div>
+</section>
+
+<section class="bo-sec band" id="nights">
+  <div class="wrap">
+    <h2 class="display bo-h2 bo-center">What we do <span class="red">each night.</span></h2>
+    <div class="bo-two">
+      <div class="bo-card">
+        <p class="bo-k" data-night="1">Night 1</p>
+        <h3 class="bo-t">Build a longer table</h3>
+        <p class="bo-p">How to go from a stranger to a familiar face, one useful lesson at a time.</p>
+        <ol class="bo-steps">
+          <li><div><strong>Pick your people</strong><span>New parents, truck drivers, teachers, your church. Choose a group you understand and care about.</span></div></li>
+          <li><div><strong>Teach one thing</strong><span>Turn a question families ask into a short lesson you can give live or on video. Know what your company has to approve before you post it.</span></div></li>
+          <li><div><strong>Answer like a neighbor</strong><span>What to say when someone comments or messages, so it reads like a person and not a pitch.</span></div></li>
+          <li><div><strong>Make the invitation</strong><span>A simple way to offer a sit-down, so they know exactly what the meeting is about.</span></div></li>
+        </ol>
+      </div>
+      <div class="bo-card">
+        <p class="bo-k" data-night="2">Night 2</p>
+        <h3 class="bo-t">Sit down the right way</h3>
+        <p class="bo-p">How to run the conversation so the family leads it and the coverage fits.</p>
+        <ol class="bo-steps">
+          <li><div><strong>Ask before you advise</strong><span>Who counts on them, for how long, and what is already in place.</span></div></li>
+          <li><div><strong>Do the math out loud</strong><span>Income, debts, and goals on one page, worked out with them and not for them.</span></div></li>
+          <li><div><strong>Say it plain</strong><span>Term, whole life, and indexed universal life in everyday words: what each one does, what it costs, and what can go wrong.</span></div></li>
+          <li><div><strong>Come back every year</strong><span>The yearly review that keeps a policy doing its job and keeps you in that family's life.</span></div></li>
+        </ol>
+      </div>
+    </div>
+    <div class="bo-one-cta">
+      <button class="bo-btn" type="button" data-seat="free">Save my seat</button>
+      <p class="bo-under" data-dates>Live on Zoom. Next dates announced soon.</p>
+    </div>
+  </div>
+</section>
+
+<section class="bo-sec band" id="shift">
+  <div class="wrap bo-two">
+    <div class="bo-card">
+      <h2 class="bo-t">Most weeks now</h2>
+      <ul class="bo-list is-no">
+        <li>You start with a list of people who do not know you.</li>
+        <li>You explain the same thing one family at a time.</li>
+        <li>Someone comments and the conversation dies there.</li>
+        <li>The meeting opens with price.</li>
+        <li>You hope nobody asks a hard question about the policy.</li>
+      </ul>
+    </div>
+    <div class="bo-card is-key">
+      <h2 class="bo-t">What we are working toward</h2>
+      <ul class="bo-list">
+        <li>You start with people who have already heard you teach.</li>
+        <li>You explain it once, to a room, and do it again next week.</li>
+        <li>You know what to say next and how to invite them to sit down.</li>
+        <li>The meeting opens with the people they love.</li>
+        <li>You bring up the hard questions yourself.</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- Hidden until js/agent-training-data.js has real stories in it. -->
+<section class="bo-sec band" id="stories" hidden>
+  <div class="wrap">
+    <h2 class="display bo-h2 bo-center">From agents <span class="red">on the team.</span></h2>
+    <div class="bo-stories" id="stories-list"></div>
+    <p class="bo-note bo-center" style="margin-top:20px">These are individual experiences. Yours will depend on your effort, skill, market, and other things nobody can promise.</p>
+  </div>
+</section>
+
+<section class="bo-sec band" id="ground-rules">
+  <div class="wrap">
+    <h2 class="display bo-h2 bo-center">What you can <span class="red">hold me to.</span></h2>
+    <div class="bo-three">
+      <div class="bo-card">
+        <h3 class="sm">You know why I am doing this</h3>
+        <p class="bo-p">I am building a team and I would like to meet you. The training comes first, and it is useful whether or not we ever work together.</p>
+      </div>
+      <div class="bo-card">
+        <h3 class="sm">No income talk</h3>
+        <p class="bo-p">I will not flash a check or quote you a number. What you earn depends on your work, your market, and plenty nobody controls.</p>
+      </div>
+      <div class="bo-card">
+        <h3 class="sm">Your agreement gets respected</h3>
+        <p class="bo-p">If you are with another company, read your contract before you consider any move. I will not ask you to break it, or to replace coverage that is already doing its job.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="bo-sec band" id="when">
+  <div class="wrap">
+    <div class="bo-narrow">
+      <h2 class="display bo-h2">When and <span class="red">where.</span></h2>
+      <dl class="bo-facts">
+        <div><dt>What</dt><dd>Be the One They Call. Two live working nights for life insurance agents.</dd></div>
+        <div><dt>When</dt><dd data-dates>The next dates are being set. Save a seat and we will email them to you.</dd></div>
+        <div><dt>Where</dt><dd>Zoom. We send the link to everyone with a seat.</dd></div>
+        <div><dt>Cost</dt><dd>Free for both nights, or $99 for a VIP seat.</dd></div>
+        <div><dt>Bring</dt><dd>Something to write with, and one family situation you got stuck on. Leave the names out.</dd></div>
+      </dl>
+      <div class="bo-one-cta">
+        <button class="bo-btn" type="button" data-seat="free">Save my seat</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="bo-sec band" id="questions">
+  <div class="wrap">
+    <div class="bo-narrow">
+      <h2 class="display bo-h2">Fair <span class="red">questions.</span></h2>
+      <div class="faq">
+        <details><summary>What do I get for $99 that I do not get for free?</summary><div class="answer">A smaller VIP hour with me before each night, and the recordings of both nights. The teaching on both nights is the same for everyone.</div></details>
+        <details><summary>Can I get a refund on a VIP seat?</summary><div class="answer">All sales are final, as our <a href="/terms">terms</a> say. If we change the dates and the new ones do not work for you, reply to the email and we will make it right.</div></details>
+        <details><summary>Are you going to try to recruit me?</summary><div class="answer">I am going to invite you, once, at the end of night two. If you want to talk about the team sooner, tick that box when you save your seat. If you do not, you still get both nights in full.</div></details>
+        <details><summary>Do I have to come both nights?</summary><div class="answer">Come to both if you can, because the second builds on the first. If you can only make one, come to that one.</div></details>
+        <details><summary>I am not licensed yet. Can I come?</summary><div class="answer">Yes. Listening in is a good way to see what the work is like. You will need your state life insurance license before you can sell, and the team helps its people prepare for it. <a href="/join?role=life-insurance#team-financial">Here is how that path works</a>.</div></details>
+        <details><summary>I already work with another company. Is that a problem?</summary><div class="answer">No. Use what you learn where you are, and follow your own company's rules on advertising and social media. If you ever think about a move, read your current agreement first.</div></details>
+        <details><summary>Do I need a big following online?</summary><div class="answer">No. A room can be six people at a church or a Zoom with your neighbors. We start with the people you can already reach.</div></details>
+        <details><summary>What does it cost to join the team?</summary><div class="answer">Nothing here is a fee to join. If you decide to join, any onboarding fee is explained to you in writing before you commit to anything.</div></details>
+        <details><summary>Will this work for me?</summary><div class="answer">I do not know, and I would be careful of anyone who says they do. It takes practice, and the first few times may be rough. You will leave with something to try that same week.</div></details>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="bo-sec band bo-center">
+  <div class="wrap">
+    <h2 class="display bo-h2">Save a seat. <span class="red">Bring a friend.</span></h2>
+    <p class="bo-p">If you know another agent who is tired, send them this page. I will see you both on night one.</p>
+    <div class="bo-ctas">
+      <button class="bo-btn" type="button" data-seat="vip" disabled>Get the VIP seat, $99<small>VIP hour each night + both recordings</small></button>
+      <button class="bo-btn is-ghost" type="button" data-seat="free">Save my free seat<small>Both live nights</small></button>
+    </div>
+    <p class="bo-under" data-dates>Live on Zoom. Next dates announced soon.</p>
+  </div>
+</section>
+
+<section class="bo-sec band" id="disclosure">
+  <div class="wrap">
+    <div class="bo-narrow">
+      <p class="bo-note">This training is general education. It is not tax, legal, or investment advice, and nothing on this page offers or recommends any insurance or securities product. Follow your state's rules and your company's policies before using any material with the public.</p>
+      <p class="bo-note">Aligned Wealth is a separate company from The One Percent Nation. Financial representatives are independent contractors, not employees. There is no salary and no guaranteed income, and results vary. This page is not an offer of employment or a contract. A VIP seat buys training only. It is not a condition of joining the team.</p>
+    </div>
+  </div>
+</section>
+
+</main>
+
+<dialog class="bo-dialog" id="seat-dialog" aria-labelledby="seat-title">
+  <div class="bo-dialog-top">
+    <h2 class="bo-t" id="seat-title">Save your seat</h2>
+    <button class="bo-close" id="seat-close" type="button" aria-label="Close">&times;</button>
+  </div>
+  <form class="bo-form" id="bo-form" novalidate>
+    <fieldset class="wide">
+      <legend>Which seat?</legend>
+      <label class="bo-pick"><input type="radio" name="seat" value="free" checked> <span>Free seat, both nights</span></label>
+      <label class="bo-pick" id="bo-pick-vip" hidden><input type="radio" name="seat" value="vip"> <span>VIP seat, $99: VIP hour each night and both recordings</span></label>
+    </fieldset>
+    <div><label class="f" for="bo-name">Your name</label><input id="bo-name" type="text" required maxlength="120" autocomplete="name"></div>
+    <div><label class="f" for="bo-email">Email</label><input id="bo-email" type="email" required maxlength="160" autocomplete="email"></div>
+    <div><label class="f" for="bo-phone">Phone <span>(optional)</span></label><input id="bo-phone" type="tel" maxlength="40" autocomplete="tel"></div>
+    <div><label class="f" for="bo-state">State <span>(optional)</span></label><input id="bo-state" type="text" maxlength="40" autocomplete="address-level1"></div>
+    <div class="wide"><label class="f" for="bo-licensed">Are you licensed to sell life insurance?</label>
+      <select id="bo-licensed" required>
+        <option value="">Choose one</option>
+        <option value="yes">Yes</option>
+        <option value="studying">Studying for the exam</option>
+        <option value="no">Not yet</option>
+      </select></div>
+    <label class="bo-check wide"><input id="bo-wants-talk" type="checkbox"> <span>I would also like to talk with Anthony about joining the team. It is free, and I will not be asked to decide on that call.</span></label>
+    <p class="bo-msg wide" id="bo-msg" role="status" aria-live="polite"></p>
+    <button class="bo-btn wide" id="bo-submit" type="submit">Save my free seat</button>
+    <p class="bo-legal wide">We will email you about this training. A phone number, if you add one, is only used to call you about it. By sending this you agree to our <a href="/privacy">Privacy Policy</a> and <a href="/terms">Terms of Service</a>.</p>
+  </form>
+  <div class="bo-done" id="bo-done" hidden tabindex="-1">
+    <div id="bo-lines"></div>
+    <p id="bo-talk" hidden>We will reach out to set a time to talk. If you would rather pick it yourself, <a href="/book-a-call">choose a time here</a>.</p>
+    <a class="btn btn-red" id="bo-zoom" href="#" target="_blank" rel="noopener" hidden>Your Zoom link</a>
+  </div>
+</dialog>
+
+<footer class="bo-foot band" id="footer">
+  <p><a href="/">The One Percent Nation</a><a href="/privacy">Privacy Policy</a><a href="/terms">Terms of Service</a><a href="/contact-us">Contact</a></p>
+  <p>&copy; <span id="yr">2027</span> The One Percent Nation. All rights reserved.</p>
+</footer>
+<script>document.getElementById("yr").textContent = new Date().getFullYear();</script>
+<script type="module" src="/js/agent-training-page.js"></script>
+<script src="/js/consent-banner.js" defer></script>
+</body>
+</html>

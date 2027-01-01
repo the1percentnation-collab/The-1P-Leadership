@@ -58,6 +58,8 @@ const messenger = require('./messenger.js');
 const audioCore = require('./audio-core.js');
 const shippingCore = require('./shipping-core.js');
 const certCore = require('./cert-core.js');
+// The agent training on /be-the-one: its dates, its emails and when each is due.
+const training = require('./agent-training.js');
 const emailLayout = require('./email-layout-core.js');
 
 admin.initializeApp();
@@ -9703,7 +9705,16 @@ async function handleRefundOrDispute(db, stripe, event) {
   const m = (session && session.metadata) || {};
   const uid = m.uid || (session && session.client_reference_id) || null;
 
-  if (!session || !uid) {
+  if (session && m.kind === 'agent-training') {
+    // No account behind a VIP seat, so it is found by its checkout.
+    const seats = await db.collection('agentTrainingSeats').where('vipSessionId', '==', session.id).limit(1).get();
+    if (fullRefund && !seats.empty) {
+      await seats.docs[0].ref.update({ vip: false });
+      notes.push('Their VIP seat is now a free seat. They may still have the VIP link from an earlier email.');
+    } else {
+      notes.push('Their VIP seat was left in place.');
+    }
+  } else if (!session || !uid) {
     notes.push('No one-time checkout matched this charge (a subscription payment, or a sale made outside the site). Nothing was changed automatically.');
   } else {
     const status = isDispute ? 'disputed' : (fullRefund ? 'refunded' : 'partially_refunded');
@@ -9908,6 +9919,11 @@ exports.stripeWebhook = onRequest(
         // ── Hand-sale invoice paid by card (see manageHandSale) ─────
         if (session.metadata && session.metadata.kind === 'invoice') {
           await handleInvoiceCheckout(db, session);
+        }
+
+        // ── VIP seat at the agent training (/be-the-one) ─────────────
+        if (session.metadata && session.metadata.kind === 'agent-training') {
+          await handleTrainingCheckout(db, session);
         }
 
         // ── License renewal ──────────────────────────────────────────
@@ -10208,7 +10224,7 @@ exports.stripeWebhook = onRequest(
               }
             }
           } catch (e) { console.warn('[stripeWebhook] deal tie-in skipped:', e && e.message); }
-        } else if (!(session.metadata && ['membership', 'invoice'].includes(session.metadata.kind))) {
+        } else if (!(session.metadata && ['membership', 'invoice', 'agent-training'].includes(session.metadata.kind))) {
           console.warn('[stripeWebhook] session missing uid/courseSlug metadata', session.id);
         }
 
@@ -13690,7 +13706,7 @@ async function runTick(db, { dryRun = false, now = new Date() } = {}) {
   // are one list written three times. They are matched by position, so a step
   // added to the calls alone shifts every later result onto the wrong name
   // and drops the last one. tests/tick-steps.test.cjs fails when they differ.
-  const [sequences, quietLeads, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns] = await Promise.all([
+  const [sequences, quietLeads, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns, agentTraining] = await Promise.all([
     step('sequences', processDueEnrollments(db, { dryRun })),
     // Leads nobody has reached, and who have not reached us, for a sequence's
     // number of days. Once a day per sequence; a dry run counts them.
@@ -13713,10 +13729,12 @@ async function runTick(db, { dryRun = false, now = new Date() } = {}) {
     // Keeps each course's published-lesson count honest, whoever edited it.
     step('lessonCounts', syncLessonCounts(db, { dryRun })),
     // Approved campaigns whose send time has arrived.
-    step('campaigns', sendDueCampaigns(db, { dryRun }))
+    step('campaigns', sendDueCampaigns(db, { dryRun })),
+    // The emails around the agent training. Off until switched on.
+    step('agentTraining', sendAgentTrainingEmails(db, { dryRun, now }))
   ]);
 
-  const steps = { sequences, quietLeads, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns };
+  const steps = { sequences, quietLeads, watches, reminders, courseReminders, launches, announcements, reviewNudges, communityDigest, storeDigest, planReminders, licenses, licenseReminders, lessonCounts, campaigns, agentTraining };
   const failedSteps = Object.keys(steps).filter((k) => steps[k] && steps[k].error);
   const summary = { ok: failedSteps.length === 0, dryRun, ms: Date.now() - startedAt, ...steps };
   if (failedSteps.length) summary.failedSteps = failedSteps;
@@ -18557,7 +18575,10 @@ const LEAD_FORMS = {
   // /join — someone asking about a coaching or financial team role. Tagged
   // "Recruiting" plus one tag per role (functions/careers.js), so each hiring
   // track is its own CRM filter. A recruit is not a buyer, so no sales tags.
-  'careers': { source: 'Join the Team', tags: [] }
+  'careers': { source: 'Join the Team', tags: [] },
+  // /be-the-one: an agent saving a seat at the free training. A plain seat is
+  // not a recruit. One who also asks to talk about the team is (submitLeadForm).
+  'agent-training': { source: 'Agent Training', tags: ['Agent Training'] }
 };
 
 /**
@@ -19076,6 +19097,14 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
   // A financial-team inquiry is an Aligned Wealth recruit, not a client.
   const awRecruit = formType === 'careers' && isAlignedWealthRole(fields.role_key);
   if (awRecruit) tags.push(ALIGNED_WEALTH_RECRUIT_TAG);
+  // An agent at the training who asks to talk about the team joins the
+  // recruiting board. The Aligned Wealth tag starts emails on how to earn a
+  // license, so someone already licensed is left for the owner to sort.
+  const trainingRecruit = formType === 'agent-training' && fields.talk === 'yes';
+  if (trainingRecruit) {
+    tags.push(...careerTags('life-insurance'));
+    if (fields.licensed !== 'yes') tags.push(ALIGNED_WEALTH_RECRUIT_TAG);
+  }
   // Someone who read a preview end to end is further down the funnel than
   // someone who only opened it, and the book they finished is the offer to
   // put in front of them.
@@ -19130,7 +19159,8 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
   // which would drop an in-flight send.
   await notifyOwnerOfLead({
     // The role title comes from the server's own list, never from the form.
-    source: awRecruit ? `Aligned Wealth RECRUIT (${ALIGNED_WEALTH_ROLES[fields.role_key]})` : form.source,
+    source: awRecruit ? `Aligned Wealth RECRUIT (${ALIGNED_WEALTH_ROLES[fields.role_key]})`
+      : trainingRecruit ? 'Agent Training RECRUIT (wants to talk)' : form.source,
     name, email, phone,
     fields: Object.assign(
       awRecruit ? { 'Lead type': 'Recruit (wants to join the team)' } : {},
@@ -19170,8 +19200,324 @@ exports.submitLeadForm = onCall({ secrets: [sendgridKey] }, async (request) => {
     }
   }
 
+  // A seat at the agent training: saved against the dates, and confirmed by
+  // email when those emails are on. Best-effort: the lead is already saved.
+  if (formType === 'agent-training') {
+    try {
+      const seat = await saveTrainingSeat(db, companyId, ref.id, {
+        talk: fields.talk === 'yes', licensed: fields.licensed || null, buyingVip: fields.seat === 'vip'
+      });
+      return { ok: true, training: seat };
+    } catch (e) {
+      console.error('[submitLeadForm] training seat failed:', e && e.message);
+    }
+  }
+
   return { ok: true };
 });
+
+// ════════════════════════════════════════════════════════════════
+// The agent training on /be-the-one
+//
+// config/agentTraining holds the dates, the links and the switches (the card
+// in CRM > Settings). agentTrainingSeats/{contactId} holds one seat per
+// person, read and written only here. What is due when, and every word of
+// every email, is in agent-training.js.
+// ════════════════════════════════════════════════════════════════
+
+const trainingSeatRef = (db, contactId) => db.collection('agentTrainingSeats').doc(String(contactId));
+
+async function trainingConfig(db) {
+  const snap = await db.collection('config').doc('agentTraining').get();
+  return snap.exists ? snap.data() : {};
+}
+
+/**
+ * Send one training email to a seat's contact, down the same path as a
+ * sequence email: the opt-out is honoured and linked, replies go where the
+ * CRM's replies go, and the send is on the contact's timeline.
+ * Returns true when it went out, false when the contact cannot be emailed.
+ * Throws when the send failed and is worth trying again.
+ */
+async function sendTrainingEmail(db, seat, kind, cfg, nowMs) {
+  const contact = await db.collection('companies').doc(seat.companyId).collection('contacts').doc(seat.contactId).get();
+  if (!contact.exists) return false;
+  const msg = training.trainingEmail(kind, {
+    name: contact.data().name, dates: seat.told || null, cfg, vip: seat.vip === true, talk: seat.talk === true, nowMs
+  });
+  const outcome = await executeSequenceStep(db, seat.companyId,
+    { contactId: seat.contactId, sequenceId: 'agent-training' },
+    { channel: 'email', subject: msg.subject, body: msg.body, order: 0 },
+    { name: 'Agent training', createdBy: cfg.setBy || null });
+  if (outcome === 'skipped: email not configured') throw new Error(outcome);
+  return outcome === 'email sent';
+}
+
+/**
+ * Save a seat from the form. Someone who signs up twice in a day is not
+ * emailed twice: the form is public, so it must not be a way to fill a
+ * stranger's inbox. A paid seat is never downgraded by a second sign-up.
+ */
+async function saveTrainingSeat(db, companyId, contactId, { talk, licensed, buyingVip }, nowMs = Date.now()) {
+  const cfg = await trainingConfig(db);
+  const schedule = training.scheduleOf(cfg, nowMs);
+  const ref = trainingSeatRef(db, contactId);
+  const holding = buyingVip && training.vipOnSale(cfg, nowMs);
+  const plan = await db.runTransaction(async (tx) => {
+    const snap = await tx.get(ref);
+    const have = snap.exists ? snap.data() : null;
+    const over = !!(have && have.told && nowMs > have.told.night2 + 3 * training.HOUR);
+    if (have && have.open && !over) {
+      const recent = nowMs - (Number(have.mailedAt) || 0) < 24 * training.HOUR;
+      const keep = { talk: talk || have.talk === true, licensed: licensed || have.licensed || null };
+      if (have.vip === true || recent || holding) {
+        // Nothing sent yet and now buying: wait for the payment.
+        tx.set(ref, { ...keep, ...(holding && !have.told ? { holdUntil: nowMs + training.HOLD_MS } : {}) }, { merge: true });
+        return { mail: false, seat: { ...have, ...keep } };
+      }
+    }
+    const seat = {
+      companyId, contactId, talk: talk === true, licensed, vip: false, open: true,
+      told: null, toldAt: null, sent: {}, tries: {},
+      holdUntil: holding ? nowMs + training.HOLD_MS : null,
+      signedUpAt: nowMs, mailedAt: null
+    };
+    tx.set(ref, seat);
+    return { mail: cfg.emailsOn === true && !holding, seat };
+  });
+
+  let emailed = false;
+  if (plan.mail) {
+    const kind = schedule ? 'confirm' : 'confirmWaiting';
+    const patch = schedule ? training.seatAfter(plan.seat, kind, cfg, nowMs) : {};
+    try {
+      emailed = await sendTrainingEmail(db, { ...plan.seat, ...patch }, kind, cfg, nowMs);
+      await ref.set({ ...patch, mailedAt: nowMs }, { merge: true });
+    } catch (e) {
+      // Left as "not told", so the clock sends it.
+      console.warn('[agent training] confirmation failed:', e && e.message);
+    }
+  }
+  return {
+    emailed, vip: plan.seat.vip === true,
+    night1: schedule ? schedule.night1 : null, night2: schedule ? schedule.night2 : null,
+    zoomUrl: schedule && !holding ? (cfg.zoomUrl || null) : null
+  };
+}
+
+/** Tick step: every training email that is due right now. */
+async function sendAgentTrainingEmails(db, { dryRun = false, now = new Date(), limitN = 150 } = {}) {
+  const cfg = await trainingConfig(db);
+  const nowMs = now.getTime();
+  const out = { on: cfg.emailsOn === true, due: 0, sent: 0, notEmailed: 0, failed: 0, closed: 0 };
+  if (!out.on && !dryRun) return out;
+  const snap = await db.collection('agentTrainingSeats').where('open', '==', true).get();
+  const due = snap.docs.map((d) => ({ ref: d.ref, next: training.nextForSeat(d.data(), cfg, nowMs) })).filter((x) => x.next);
+  out.due = due.filter((x) => x.next.kind).length;
+  if (dryRun) {
+    out.would = {};
+    due.forEach((x) => { const k = x.next.kind || 'close'; out.would[k] = (out.would[k] || 0) + 1; });
+    return out;
+  }
+
+  const one = async ({ ref }) => {
+    // Claimed before it is sent, so two runs cannot both send it.
+    const claim = await db.runTransaction(async (tx) => {
+      const s = await tx.get(ref);
+      const seat = s.exists ? s.data() : null;
+      const next = seat && seat.open ? training.nextForSeat(seat, cfg, nowMs) : null;
+      if (!next) return null;
+      if (next.close) { tx.update(ref, { open: false }); return { closed: true }; }
+      const patch = training.seatAfter(seat, next.kind, cfg, nowMs);
+      const tries = (Number((seat.tries || {})[next.kind]) || 0) + 1;
+      tx.update(ref, { ...patch, tries: { ...(seat.tries || {}), [next.kind]: tries } });
+      return { kind: next.kind, before: seat, seat: { ...seat, ...patch }, tries };
+    });
+    if (!claim) return;
+    if (claim.closed) { out.closed++; return; }
+    try {
+      if (await sendTrainingEmail(db, claim.seat, claim.kind, cfg, nowMs)) out.sent++; else out.notEmailed++;
+      await ref.update({ mailedAt: nowMs });
+    } catch (e) {
+      out.failed++;
+      console.warn('[tick] training email failed', claim.kind, e && e.message);
+      if (claim.tries < training.MAX_TRIES) {
+        const b = claim.before;
+        await ref.update({ told: b.told || null, toldAt: b.toldAt || null, holdUntil: b.holdUntil || null, sent: b.sent || {} });
+      }
+    }
+  };
+  const queue = due.slice(0, limitN);
+  for (let i = 0; i < queue.length; i += 8) {
+    await Promise.all(queue.slice(i, i + 8).map((x) => one(x).catch((e) => { out.failed++; console.warn('[tick] training seat failed', e && e.message); })));
+  }
+  return out;
+}
+
+/** getAgentTraining: what /be-the-one shows. Public, so never the Zoom links. */
+exports.getAgentTraining = onCall(async () => {
+  const cfg = await trainingConfig(admin.firestore());
+  const s = training.scheduleOf(cfg, Date.now());
+  return {
+    night1: s ? s.night1 : null, night2: s ? s.night2 : null,
+    videoUrl: cfg.videoUrl || '', vipOpen: training.vipOnSale(cfg, Date.now())
+  };
+});
+
+/**
+ * agentTrainingSettings: the card in CRM > Settings. Pass { companyId } to
+ * read, add { settings } to save, or { test: true } to send every email to
+ * yourself. An admin of the academy CRM only.
+ */
+exports.agentTrainingSettings = onCall({ secrets: [sendgridKey], timeoutSeconds: 120 }, async (request) => {
+  const db = admin.firestore();
+  const { companyId, settings, test } = request.data || {};
+  if (!companyId) throw new HttpsError('invalid-argument', 'companyId is required.');
+  await assertCompanyAdmin(db, String(companyId), request);
+  if (await resolveAcademyCompanyId(db) !== String(companyId)) {
+    throw new HttpsError('permission-denied', 'The agent training belongs to the academy CRM.');
+  }
+  const cfgRef = db.collection('config').doc('agentTraining');
+  const nowMs = Date.now();
+
+  if (settings && typeof settings === 'object') {
+    const clean = training.cleanSettings(settings, await trainingConfig(db), nowMs);
+    if (clean.error) throw new HttpsError('invalid-argument', clean.error);
+    await cfgRef.set({ ...clean.value, setBy: request.auth.uid, setAt: admin.firestore.FieldValue.serverTimestamp() });
+  }
+
+  const cfg = await trainingConfig(db);
+  let tested = 0;
+  let testedTo = null;
+  if (test === true) {
+    await rateLimitCaller(db, request, { action: 'agentTrainingTest', max: 5, windowSec: 3600 });
+    testedTo = normalizeEmail(request.auth.token && request.auth.token.email);
+    if (!testedTo) throw new HttpsError('failed-precondition', 'Your account has no email address to send a test to.');
+    if (!emailConfigured()) throw new HttpsError('failed-precondition', 'Email sending is not set up yet, so a test cannot be sent.');
+    // Sample dates and links stand in for whatever is not set yet.
+    const dates = training.scheduleOf(cfg, nowMs) || { night1: nowMs + 7 * 24 * training.HOUR, night2: nowMs + 8 * 24 * training.HOUR };
+    const sample = 'https://example.com/your-link-goes-here';
+    const filled = { zoomUrl: cfg.zoomUrl || sample, vipZoomUrl: cfg.vipZoomUrl || sample, recordings: cfg.recordings || { url: sample } };
+    const name = (request.auth.token && request.auth.token.name) || '';
+    for (const kind of training.EMAIL_KINDS) {
+      const vip = ['vipConfirm', 'recordings'].includes(kind);
+      const msg = training.trainingEmail(kind, { name, dates, cfg: filled, vip, nowMs });
+      await sendEmail({
+        to: testedTo, from: { email: FROM_EMAIL, name: FROM_NAME_DEFAULT }, replyTo: REPLY_TO,
+        subject: `[Test] ${msg.subject}`, text: msg.body, html: textToHtml(msg.body),
+        customArgs: { type: 'sequence-test', companyId: String(companyId) }
+      });
+      tested++;
+    }
+  }
+
+  const open = (await db.collection('agentTrainingSeats').where('open', '==', true).get()).docs.map((d) => d.data())
+    .filter((s) => !(s.told && nowMs > s.told.night2 + 3 * training.HOUR));
+  const local = (ms) => (ms ? training.msToCentral(ms) : '');
+  return {
+    ok: true, tested, testedTo,
+    settings: {
+      night1: local(cfg.night1), night2: local(cfg.night2),
+      zoomUrl: cfg.zoomUrl || '', vipZoomUrl: cfg.vipZoomUrl || '', videoUrl: cfg.videoUrl || '',
+      recordingsUrl: (cfg.recordings && cfg.recordings.url) || '',
+      vipOn: cfg.vipOn === true, emailsOn: cfg.emailsOn === true
+    },
+    seats: open.length, vip: open.filter((s) => s.vip === true).length, waiting: open.filter((s) => !s.told).length
+  };
+});
+
+/**
+ * createTrainingCheckout({ email }): the $99 VIP seat. The form has already
+ * saved a free seat by the time this is called, so someone who does not pay
+ * still has one. No account is needed: the payment is matched back to the
+ * person by the email on the checkout, which Stripe does not let them edit.
+ */
+exports.createTrainingCheckout = onCall({ secrets: STRIPE_SECRETS }, async (request) => {
+  const db = admin.firestore();
+  await rateLimitCaller(db, request, { action: 'createTrainingCheckout', max: 10, windowSec: 600 });
+  const email = normalizeEmail(request.data && request.data.email);
+  if (!EMAIL_RE.test(email || '')) throw new HttpsError('invalid-argument', 'Please enter a valid email.');
+  const cfg = await trainingConfig(db);
+  if (!training.vipOnSale(cfg, Date.now())) throw new HttpsError('failed-precondition', 'VIP seats are not open right now.');
+  const stripe = getStripe();
+  if (!stripe) throw new HttpsError('failed-precondition', 'Online checkout isn\'t available yet.');
+
+  const companyId = await resolveAcademyCompanyId(db);
+  const found = await db.collection('companies').doc(companyId).collection('contacts').where('email', '==', email).limit(1).get();
+  const seat = found.empty ? null : (await trainingSeatRef(db, found.docs[0].id).get()).data();
+  if (seat && seat.open && seat.vip === true && training.sameDates(seat.told, training.scheduleOf(cfg, Date.now()))) {
+    throw new HttpsError('already-exists', 'That email already has a VIP seat. Check your inbox for the details.');
+  }
+
+  const session = await stripe.checkout.sessions.create({
+    // Close to Stripe's shortest lifetime, and shorter than HOLD_MS, so a
+    // forgotten tab cannot be paid once VIP has closed.
+    expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
+    mode: 'payment',
+    line_items: [{
+      price_data: {
+        currency: 'usd', unit_amount: training.VIP_PRICE * 100,
+        product_data: { name: 'Be the One They Call: VIP seat', description: 'Both live nights, a VIP hour before each night, and both recordings.' }
+      },
+      quantity: 1
+    }],
+    customer_email: email,
+    metadata: { kind: 'agent-training' },
+    success_url: `${APP_BASE_URL}/be-the-one?vip=paid`,
+    cancel_url: `${APP_BASE_URL}/be-the-one?vip=open`
+  });
+  return { ok: true, url: session.url };
+});
+
+/** A VIP seat was paid for: mark it, record the sale, send what they need. */
+async function handleTrainingCheckout(db, session) {
+  const email = normalizeEmail(session.customer_email || (session.customer_details && session.customer_details.email));
+  const companyId = await resolveAcademyCompanyId(db);
+  if (!email || !companyId) throw new Error('training checkout has no email or company');
+  const nowMs = Date.now();
+  const cfg = await trainingConfig(db);
+  const contactRef = await upsertCrmContact(db, companyId, {
+    name: (session.customer_details && session.customer_details.name) || null, email,
+    source: 'Agent Training', tags: ['Agent Training', 'Agent Training VIP'], publicForm: true
+  });
+  const ref = trainingSeatRef(db, contactRef.id);
+  const have = (await ref.get()).data() || {};
+  // Told the dates here, in the VIP confirmation. When that cannot be sent
+  // now, the seat is left "not told" and the clock sends the details.
+  const seat = {
+    companyId, contactId: contactRef.id, talk: have.talk === true, licensed: have.licensed || null,
+    signedUpAt: have.signedUpAt || nowMs, mailedAt: have.mailedAt || null, tries: {},
+    open: true, vip: true, vipSessionId: session.id, vipAmount: (session.amount_total || 0) / 100, vipPaidAt: nowMs,
+    told: null, toldAt: null, holdUntil: null, sent: {}
+  };
+  await ref.set(seat);
+  await recordCrmPurchase(db, {
+    companyId, contactId: contactRef.id, email, label: 'Be the One They Call: VIP seat', kind: 'training',
+    amount: seat.vipAmount, ref: 'stripe_' + session.id, via: 'Stripe'
+  });
+  if (training.scheduleOf(cfg, nowMs)) {
+    const patch = training.seatAfter(seat, 'vipConfirm', cfg, nowMs);
+    try {
+      const sent = await sendTrainingEmail(db, { ...seat, ...patch }, 'vipConfirm', cfg, nowMs);
+      await ref.update({ ...patch, mailedAt: nowMs });
+      // They opted out of email at some point, so none of this reaches them.
+      // They paid, so a person has to.
+      if (!sent) {
+        await db.collection('companies').doc(companyId).collection('tasks').add({
+          title: 'VIP seat paid, but this person is opted out of email',
+          description: 'Send them the VIP link, the Zoom link and the recordings yourself. The links are in CRM > Settings > Agent training.',
+          contactId: contactRef.id, contactName: (session.customer_details && session.customer_details.name) || email,
+          assigneeUid: cfg.setBy || null, status: 'open', priority: 'high',
+          dueAt: admin.firestore.Timestamp.fromMillis(nowMs + 24 * training.HOUR), remindedAt: null,
+          createdBy: 'agent-training',
+          createdAt: admin.firestore.FieldValue.serverTimestamp(), updatedAt: admin.firestore.FieldValue.serverTimestamp()
+        });
+      }
+    } catch (e) {
+      console.warn('[agent training] VIP confirmation failed:', e && e.message);
+    }
+  }
+}
 
 // The Focus Tax report: the visitor's numbers, the one fix to run first, and
 // the two tools from How to Work Less and Gain More that make the fix stick

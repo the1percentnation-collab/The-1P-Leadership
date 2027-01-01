@@ -19,7 +19,7 @@ import {
   listVoicemailDrops, registerVoicemailDrop, setDefaultVoicemailDrop, deleteVoicemailDrop,
   fmtDateTime, SOURCES, SOURCE_MAX, listCustomSources, addSource, removeSource,
   DEFAULT_ALERT_SETTINGS, normalizeAlertPhone, getAlertSettings, updateAlertSettings, sendHotLeadTestText,
-  syncClassSignups
+  syncClassSignups, agentTrainingSettings
 } from './crm.js';
 import { MERGE_FIELDS, renderTemplate } from './merge-fields.js';
 import { signatureBlockHtml, DEFAULT_SIGNATURE } from './email-layout-core.js';
@@ -79,6 +79,7 @@ function render() {
 
     ${sourcesCardHtml()}
     ${alertsCardHtml()}
+    ${agentTrainingCardHtml()}
     ${classSignupsCardHtml()}
     ${callingCardHtml()}
     ${emailCardHtml()}
@@ -720,6 +721,94 @@ async function testAlerts() {
   }
 }
 
+// ── Agent training (/be-the-one) ─────────────────────────────────────────
+// The dates, links and switches the page and its emails both read. The server
+// checks everything that is typed here (functions/agent-training.js).
+const TRAINING_FIELDS = [
+  ['night1', 'Night 1 starts (Central time)', 'datetime-local', ''],
+  ['night2', 'Night 2 starts (Central time)', 'datetime-local', ''],
+  ['zoomUrl', 'Zoom link for both nights', 'url', 'https://'],
+  ['vipZoomUrl', 'Zoom link for the VIP hour', 'url', 'A separate meeting. It starts an hour before each night.'],
+  ['videoUrl', 'Video at the top of the page', 'url', 'YouTube, Vimeo or .mp4 link'],
+  ['recordingsUrl', 'Recordings, after night 2', 'url', 'Emailed to VIP seats as soon as you save it']
+];
+
+function agentTrainingCardHtml() {
+  return `
+    <div class="card" style="max-width:760px;" id="agent-training">
+      <label class="crm-field-label" style="display:block;margin-bottom:8px;">Agent training</label>
+      <div class="crm-import-note" style="margin-top:0;">
+        Runs <a href="/be-the-one" target="_blank" rel="noopener">the1pnation.com/be-the-one</a> and
+        every email about it. Leave the dates empty and the page says they are coming soon.
+      </div>
+      <div class="crm-form-row-grid" style="margin-top:14px;">
+        ${TRAINING_FIELDS.map(([k, label, type, hint]) => `
+        <div class="crm-field">
+          <label for="at-${k}">${label}</label>
+          <input class="c-input" id="at-${k}" type="${type}" placeholder="${hint}" title="${hint}" disabled />
+        </div>`).join('')}
+      </div>
+      <label class="crm-consent-check" style="margin-top:14px;"><input type="checkbox" id="at-emailsOn" disabled /> Send the emails: confirmation, reminders and follow-up</label>
+      <label class="crm-consent-check" style="margin-top:8px;"><input type="checkbox" id="at-vipOn" disabled /> Sell VIP seats at $99</label>
+      <div class="crm-import-note" id="at-seats" style="margin-top:14px;"></div>
+      <div class="crm-save-row" style="margin-top:16px;">
+        <span id="at-status" class="crm-save-status"></span>
+        <button class="btn btn-ghost" id="at-test" type="button" style="white-space:nowrap;" disabled>Email me every message</button>
+        <button class="btn btn-primary" id="at-save" type="button" disabled>Save</button>
+      </div>
+    </div>`;
+}
+
+function showAgentTraining(r) {
+  state.training = r;
+  const s = r.settings;
+  TRAINING_FIELDS.forEach(([k]) => { $('at-' + k).value = s[k] || ''; });
+  $('at-emailsOn').checked = s.emailsOn;
+  $('at-vipOn').checked = s.vipOn;
+  $('at-seats').textContent = r.seats
+    ? `${r.seats} seat${r.seats === 1 ? '' : 's'} saved, ${r.vip} VIP. ${r.waiting ? `${r.waiting} have not been sent the dates yet.` : ''}`
+    : 'No seats saved yet.';
+  document.querySelectorAll('#agent-training input, #agent-training button').forEach((el) => { el.disabled = false; });
+}
+
+async function callAgentTraining(change, working, done) {
+  const st = $('at-status');
+  const buttons = [$('at-save'), $('at-test')];
+  buttons.forEach((b) => { b.disabled = true; });
+  st.textContent = working; st.className = 'crm-save-status';
+  try {
+    const r = await agentTrainingSettings(state.companyId, change);
+    showAgentTraining(r);
+    st.textContent = done(r); st.className = 'crm-save-status ok';
+  } catch (e) {
+    st.textContent = (e && e.message) || String(e); st.className = 'crm-save-status err';
+  } finally {
+    // Nothing to save or test until the saved settings have loaded once:
+    // saving an empty card would wipe them.
+    buttons.forEach((b) => { b.disabled = !state.training; });
+  }
+}
+
+function saveAgentTraining() {
+  const settings = { emailsOn: $('at-emailsOn').checked, vipOn: $('at-vipOn').checked };
+  TRAINING_FIELDS.forEach(([k]) => { settings[k] = $('at-' + k).value.trim().slice(0, k.startsWith('night') ? 16 : 600); });
+  // New dates, or switching the emails on, writes to people. Say so first.
+  const was = state.training;
+  const newDates = settings.night1 && (settings.night1 !== was.settings.night1 || settings.night2 !== was.settings.night2);
+  const people = newDates ? was.seats : (!was.settings.emailsOn ? was.waiting : 0);
+  if (settings.emailsOn && settings.night1 && people
+    && !confirm(`${people} ${people === 1 ? 'person has' : 'people have'} a seat and will be emailed these dates within a few minutes. Save?`)) return;
+  callAgentTraining({ settings }, 'Saving…', () => 'Saved.');
+}
+
+function wireAgentTraining() {
+  $('at-save').addEventListener('click', saveAgentTraining);
+  $('at-test').addEventListener('click', () => callAgentTraining({ test: true }, 'Sending…', (r) => `${r.tested} test emails sent to ${r.testedTo}.`));
+  // The settings page redraws itself; the card is filled from what it has.
+  if (state.training) showAgentTraining(state.training);
+  else callAgentTraining({}, 'Loading…', () => '');
+}
+
 // ── Class sign-ups ───────────────────────────────────────────────────────
 // New sign-ups on /matrix and /class reach the CRM on their own. This card is
 // for the ones that arrived before that: count them, then bring them in.
@@ -853,6 +942,7 @@ function syncFromInputs() {
 
 function wire() {
   wireSources();
+  wireAgentTraining();
   $('class-sync-count').addEventListener('click', () => runClassSync(true));
   $('class-sync-run').addEventListener('click', () => runClassSync(false));
   $('add-stage').addEventListener('click', () => {
