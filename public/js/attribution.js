@@ -21,6 +21,11 @@
 // channel. Storage being blocked, or anything else going wrong here, never
 // breaks a page or a form: the lead is simply recorded without a source.
 
+// Every public page loads this file, so it is also what switches on click
+// reporting to Google Analytics (which button or link was pressed, on which
+// page). That lives in its own file and shares nothing with the code below.
+import './click-tracking.js';
+
 const SESSION_KEY = '1p-attr';
 const FIRST_KEY = '1p-attr-first';
 const LEGACY_SESSION_KEY = '1p-utm';      // written by the assessment pages
