@@ -133,6 +133,9 @@ ok('a picture link falls back to the picture\'s description, and a bare one stil
   const pic = h('a', { href: '/books' }, h('img', { alt: 'I CAN\'T book cover', src: '/x.jpg' }));
   assert.strictEqual(describeClick(pic, HOME).button_text, 'I CAN\'T book cover');
   assert.strictEqual(describeClick(h('a', { href: '/books' }), HOME).button_text, '(no label)');
+  const cover = h('a', { href: '/clc', class: 'card-link' });
+  h('article', {}, cover, h('div', {}, h('h4', {}, 'Get certified.')));
+  assert.strictEqual(describeClick(cover, HOME).button_text, 'Get certified.', 'an empty link over a card is named by the card');
 });
 
 ok('data-click-name and data-click-area name a button and a region by hand', () => {
@@ -208,6 +211,16 @@ ok('the signed-in name chip is reported as the account menu, with no name, id or
   assert.deepStrictEqual(describeClick(link, at('/book-a-call')), {
     button_text: 'Account menu', button_area: 'main', click_type: 'link'
   });
+});
+
+ok('a press inside a chat conversation is counted as a chat message and nothing in it is read', () => {
+  const link = h('a', { id: 'm-9', href: '/courses?course=the-focus-tax' }, 'Something a person typed');
+  h('div', { role: 'dialog', 'aria-label': '1PN' }, h('div', { role: 'log', id: 'opn-msgs' }, link));
+  assert.deepStrictEqual(describeClick(link, HOME), {
+    button_text: 'Chat message', button_area: 'popup', click_type: 'link'
+  });
+  const open = h('button', { id: 'opn-fab', 'aria-label': 'Open course advisor' });
+  assert.strictEqual(describeClick(open, HOME).button_text, 'Open course advisor', 'the chat\'s own buttons keep their names');
 });
 
 ok('the value of a field is never read, only the label of a button', () => {

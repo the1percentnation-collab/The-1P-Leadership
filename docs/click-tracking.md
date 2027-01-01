@@ -20,7 +20,7 @@ The page the click happened on needs no parameter. Analytics records the page ad
 
 - **Links that leave the site, and links to files.** Enhanced measurement in Analytics counts those as `click` and `file_download`. Sending them here too would count them twice.
 - **Member and admin pages.** The CRM, dashboards, sequences, admin and the other signed-in pages do not load the file, and `PRIVATE_PAGES` in the file is a second lock.
-- **Anything a visitor typed.** Only the label the page shows on a button or link is read. A field's value is never read. The signed-in name chip is reported as `Account menu`. An email address or a number of seven digits or more inside a label is blanked. Links keep only the tags that name a thing (`book`, `program`, `course`, `role`, `source`); every other tag is dropped.
+- **Anything a visitor typed.** Only the label the page shows on a button or link is read. A field's value is never read. The signed-in name chip is reported as `Account menu`, and a press inside a chat conversation as `Chat message`, with no label, link or id. An email address or a number of seven digits or more inside a label is blanked. Links keep only the tags that name a thing (`book`, `program`, `course`, `role`, `source`); every other tag is dropped.
 - **Visitors who declined cookies** on the consent banner.
 - **The cookie banner's own buttons**, and anything inside an element marked `data-click-off`.
 
@@ -50,7 +50,7 @@ A dimension shows data from the day it is registered, not for earlier days. `lin
 
 ## Trying it without sending anything
 
-Open any public page with `?clicktest=1` on the end of the address. A small panel in the top left lists what each click would send, and stays on from page to page in that tab. While the panel is on, nothing reaches Analytics. `?clicktest=0`, or closing the tab, turns it off.
+Open any public page with `?clicktest=1` on the end of the address. A small panel in the bottom left lists what each click would send, and stays on from page to page in that tab. While the panel is on, nothing reaches Analytics. `?clicktest=0`, or closing the tab, turns it off.
 
 ## Tests
 

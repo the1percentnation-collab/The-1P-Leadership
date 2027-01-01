@@ -24,9 +24,10 @@
 //     rest of PRIVATE_PAGES). They do not load this file, and the list is a
 //     second lock in case one ever does.
 //   - Anything a visitor typed. Only the label the page itself shows on a
-//     button or link is read: never a field's value, and the signed-in
-//     name chip is reported as "Account menu". An email address or a long
-//     number inside a label is blanked before it is sent.
+//     button or link is read: never a field's value. The signed-in name
+//     chip is reported as "Account menu" and anything inside a chat
+//     conversation as "Chat message", with no label, link or id. An email
+//     address or a long number inside a label is blanked before it is sent.
 //   - A visitor who declined cookies on the consent banner.
 //   - Anything inside an element marked data-click-off.
 //
@@ -122,13 +123,27 @@ export function destination(href, loc) {
   return { kind: 'internal', url: url.slice(0, MAX) };
 }
 
+// Regions whose words can come from a person, not from the page. A press
+// inside one is counted under a fixed name, and nothing in it is read.
+const PERSONAL = [
+  ['.user-chip, #user-chip', 'Account menu'],
+  ['[role="log"]', 'Chat message']
+];
+
 const attr = (el, name) => (el && typeof el.getAttribute === 'function' ? el.getAttribute(name) : null) || '';
 const up = (el, selector) => { try { return el && typeof el.closest === 'function' ? el.closest(selector) : null; } catch (e) { return null; } };
 const tag = (el) => String((el && el.tagName) || '').toLowerCase();
 
+/** The fixed name for a press inside a personal region, or ''. */
+function personalName(el) {
+  for (const [selector, name] of PERSONAL) if (up(el, selector)) return name;
+  return '';
+}
+
 /** The label a visitor saw on the thing they pressed. */
 export function labelOf(el) {
-  if (up(el, '.user-chip, #user-chip')) return 'Account menu';
+  const personal = personalName(el);
+  if (personal) return personal;
   const named = attr(el, 'data-click-name');
   if (named) return cleanLabel(named);
   const aria = attr(el, 'aria-label');
@@ -142,7 +157,13 @@ export function labelOf(el) {
   if (title) return cleanLabel(title);
   let img = null;
   try { img = typeof el.querySelector === 'function' ? el.querySelector('img[alt]') : null; } catch (e) { /* none */ }
-  return cleanLabel(img ? attr(img, 'alt') : '');
+  const alt = cleanLabel(img ? attr(img, 'alt') : '');
+  if (alt) return alt;
+  // A card covered by one empty link: the card's heading is what was pressed.
+  const card = up(el, 'article');
+  let cardHeading = null;
+  try { cardHeading = card && typeof card.querySelector === 'function' ? card.querySelector('h1, h2, h3, h4, h5, h6') : null; } catch (e) { /* none */ }
+  return cleanLabel(cardHeading ? cardHeading.textContent : '');
 }
 
 /** Where on the page the thing sits. */
@@ -170,7 +191,7 @@ export function describeClick(target, loc) {
   if (el.disabled || attr(el, 'aria-disabled') === 'true') return null;
 
   const name = tag(el);
-  const inChip = !!up(el, '.user-chip, #user-chip');
+  const inChip = !!personalName(el);
   const params = {};
   let type = 'button';
 
@@ -223,7 +244,7 @@ function showTest(entry) {
       box = document.createElement('div');
       box.id = 'click-test-panel';
       box.setAttribute('data-click-off', '');
-      box.style.cssText = 'position:fixed;left:12px;top:12px;z-index:100000;max-width:360px;max-height:60vh;overflow:auto;'
+      box.style.cssText = 'position:fixed;left:12px;bottom:96px;z-index:100000;max-width:360px;max-height:60vh;overflow:auto;'
         + 'background:#111;color:#fff;border:2px solid #E60306;border-radius:10px;padding:10px 12px;'
         + 'font:12px/1.45 ui-monospace,Menlo,Consolas,monospace;box-shadow:0 10px 30px rgba(0,0,0,.5);';
       document.body.appendChild(box);
