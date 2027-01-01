@@ -33,6 +33,7 @@ unknown slug. That shell is marked noindex.
 | `/clc` | life coach certification online | Enroll or inquire |
 | `/corporate` | leadership training, corporate programs | Alignment Audit request |
 | `/financial-services` | life insurance (Aligned Wealth) | Request a conversation |
+| `/life-insurance-agents` | join a life insurance team, life insurance agent opportunity | Book a 30-minute call |
 
 These are plain HTML files like the rest of the site. Keep prices, packages
 and any claim about results to what the main pages already say.
